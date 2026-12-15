@@ -38,6 +38,9 @@ export const DEFAULTS = {
   docs: { records: ['CHANGELOG.md', '.github/**', 'docs/archive/**'], alwaysLoadedLimit: 4500, settings: null, impact: [], changelog: null },
   where: { text: [], locale: 'en' },
   hygiene: { ignore: [], largeFile: 800 },
+  memory: { file: 'LESSONS.md', days: 180 },
+  // Off until the owner turns it on. Kinds: those of discover.mjs.
+  autonomy: { enabled: false, kinds: ['unused definition', 'unused file', 'skipped test', 'false statement', 'stale lesson', 'untested hotspot'], maxRisk: 'low', maxTasks: 3, maxMinutes: 60, maxLines: 200 },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export function merge(defaults, own, path = '') {

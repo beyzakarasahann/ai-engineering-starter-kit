@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerprint, git, isCode, needsAudit, readState, writeState, isMain } from '../lib.mjs'
 import { worktrees } from '../parallel.mjs'
+import { lessons, line, relevant } from '../memory.mjs'
+import { load, log, slug } from '../state.mjs'
 
 export function stopDecision({ id, risk, seen, receipt, audit }) {
   if (!id || !seen || seen.start === id || seen.asked?.includes(id)) return null
@@ -68,6 +70,23 @@ export function brief({ branch, commits, files, risk, receipt, audit, notes, unc
   ].filter(Boolean).join('\n').slice(0, 4000)
 }
 
+/** Work that was started with the kit's scripts and lessons about the changed files: lost otherwise after a compaction. */
+export function pending(branch, files, cwd) {
+  try {
+    const plan = load(`plans/${slug(branch || 'detached')}`)
+    const loop = load(`loops/${slug(branch || 'detached')}`)
+    const cases = load('cases')
+    const open = cases?.cases[cases.current]
+    const fits = files.length ? relevant(lessons(cwd), { files, limit: 4 }) : []
+    return [
+      plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done. Go on with: node .ai-kit/plan.mjs next` : '',
+      loop ? `Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}. See: node .ai-kit/loop.mjs show` : '',
+      open && !open.decision && Date.now() - Date.parse(open.at) < 3 * 86_400_000 ? `Open question: ${open.question} See: node .ai-kit/case.mjs show` : '',
+      fits.length ? `Lessons about these files:\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
+    ].filter(Boolean)
+  } catch { return [] }
+}
+
 /** Instructions for the compaction summary. Git state and the batch notes come back by themselves afterwards. */
 const keep = () => `Keep in the summary, in this order:
 1. The user's goal and every requirement, limit and approval still in force, in their own words. What is on hold or not approved stays marked so.
@@ -97,7 +116,8 @@ function main(event) {
       receipt: id && readState(`verify-${id}`), audit: id && readState(`audit-${id}`),
       notes: existsSync(progress) ? batchNotes(readFileSync(progress, 'utf8'), branch) : null,
     })
-    if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }))
+    const context = [text, ...pending(branch, files.map((f) => f.path), cwd)].filter(Boolean).join('\n')
+    if (context) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }))
     return
   }
   if (event === 'audit') {
@@ -112,6 +132,7 @@ function main(event) {
       console.log(JSON.stringify(input.stop_hook_active ? { systemMessage: `No audit verdict was filed. ${error}` } : { decision: 'block', reason: error }))
       return
     }
+    log('audits', { id: reviewed, verdict, findings: report.split('\n').filter((l) => /[\w./-]+\.\w+:\d+/.test(l)).slice(0, 12).map((l) => l.trim().slice(0, 300)) })
     writeState(`audit-${reviewed}`, { id: reviewed, verdict, agent: input.agent_id, report: report.slice(0, 6000), at: new Date().toISOString() })
     return
   }
