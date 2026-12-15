@@ -1,0 +1,18 @@
+name: AI kit gates
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  gates:
+    name: Gates (integrity, documentation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .ai-kit/integrity.mjs --ci --base "origin/$GITHUB_BASE_REF"
+      - run: node .ai-kit/docs.mjs --base "origin/$GITHUB_BASE_REF"

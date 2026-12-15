@@ -1,0 +1,13 @@
+{
+  "name": "ai-engineering-starter-kit",
+  "version": "0.1.0",
+  "description": "Portable engineering system for Claude Code: guarded commands, verified batches, independent review, context loaded when needed.",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": { "ai-kit": "bin/ai-kit.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test"
+  }
+}
