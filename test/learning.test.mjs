@@ -27,6 +27,11 @@ test('quality: a check that fails and passes on equal code is named', () => {
   assert.deepEqual(r.flaky, ['test'])
   assert.equal(r.first, 0.5)
 })
+test('learn: a failure is named by the test that failed, not by a passing one or a count of zero', () => {
+  assert.equal(signature('t', 'ok 1 - shows an error\nfail 0\nerrors: 0\nnot ok 2 - totals'), 't: not ok # - totals')
+  assert.equal(signature('t', '\x1b[32m✔ refuses a missing file\x1b[39m\n\x1b[31m✖ totals\x1b[39m'), 't: ✖ totals')
+  assert.equal(signature('t', '12: ✔ refuses a missing file\n13: ✖ totals'), 't: #: ✖ totals', 'condensed output has line numbers')
+})
 test('learn: equal failures are one, also with other numbers; ten runs of one state count once', () => {
   assert.equal(signature('t', 'ok\n/Users/a/x/src/a.js:12 Error: 5 of 7 deadbeef1'), signature('t', '/home/b/src/a.js:99 Error: 1 of 2 cafebabe2'))
   const one = proposals({ runs: Array(10).fill(run('1', '01', true)), audits: [], commits: [], known: [] })

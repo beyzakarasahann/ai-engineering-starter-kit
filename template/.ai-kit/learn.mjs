@@ -6,14 +6,15 @@
 import { isMain, isTest } from './lib.mjs'
 import { lessons } from './memory.mjs'
 import { history } from './quality.mjs'
+import { suspicious } from './run.mjs'
 import { cli, options, readLog, shortId } from './state.mjs'
 
 const FAILURE = /\b(error|exception|fail(ed|ure)?|not ok|assert\w*|cannot|missing|undefined|expected)\b|\w+Error\b|✖|✗/i
 /** The same failure twice gives the same text: without numbers, times, ids and folders of one run. */
 export const signature = (check, output) => {
-  const lines = output.split('\n').map((l) => l.trim()).filter(Boolean)
-  const first = lines.find((l) => FAILURE.test(l) && !/\b0 (errors?|failed)\b/.test(l)) ?? lines.at(-1) ?? 'no output'
-  return `${check}: ${first.replace(/\x1b\[[\d;]*m/g, '').replace(/(\/[\w.@-]+)+\/(?=[\w.-]+)/g, '').replace(/\b[0-9a-f]{7,}\b/gi, '#').replace(/\d+(\.\d+)?/g, '#').slice(0, 140)}`
+  const lines = output.replace(/\x1b\[[\d;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const first = lines.find((l) => FAILURE.test(suspicious(l.replace(/^\d+: /, '')))) ?? lines.at(-1) ?? 'no output'
+  return `${check}: ${first.replace(/(\/[\w.@-]+)+\/(?=[\w.-]+)/g, '').replace(/\b[0-9a-f]{7,}\b/gi, '#').replace(/\d+(\.\d+)?/g, '#').slice(0, 140)}`
 }
 /** Repetition counts per content and branch: ten runs of the same broken state are one failure. */
 export function repeated(runs) {

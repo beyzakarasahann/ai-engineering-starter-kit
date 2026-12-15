@@ -13,6 +13,8 @@ const FAILURE = /\b(fail(ed|ure|ures|ing|s)?|error(s|ed)?|\w*(Error|Exception)|p
 // "0 failed", "fail 0" and "errors: 0" say nothing; a passing test may have "error" in its title.
 const HARMLESS = /\b(0|no) (fail\w*|errors?)\b|\b(fail\w*|errors?)\W{1,3}0\b/gi
 const PASSED = /^\s*(ok \d|✓|✔|PASS\b|# Subtest)/
+/** What of a line can speak of a failure: nothing of a passing test, and no count of zero. */
+export const suspicious = (line) => (PASSED.test(line) ? '' : line.replace(HARMLESS, ''))
 const LONG = 300
 /** Without colours; a progress line that rewrote itself counts as its last state. */
 const clean = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((line) => { const l = line.replace(/\r$/, ''); return l.slice(l.lastIndexOf('\r') + 1) }).join('\n').trimEnd()
@@ -33,7 +35,7 @@ export function condense(output, ok) {
     for (let i = 0; i < from && picked.size < 45; i++) {
       // A line of a minified file can have a million characters; the start is enough to judge it.
       const start = lines[i].slice(0, 500)
-      if (!PASSED.test(start) && FAILURE.test(start.replace(HARMLESS, ''))) for (let j = i; j < Math.min(i + 4, from); j++) picked.add(j)
+      if (FAILURE.test(suspicious(start))) for (let j = i; j < Math.min(i + 4, from); j++) picked.add(j)
     }
   }
   const out = []
