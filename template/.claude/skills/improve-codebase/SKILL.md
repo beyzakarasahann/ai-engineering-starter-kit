@@ -1,14 +1,24 @@
 ---
 name: improve-codebase
-description: Finds what in this codebase is worth improving without being told what - dead and doubled code, untested hotspots, failures that repeat, outdated lessons - ranks it with evidence and prepares or does the chosen tasks. Use when asked what to improve, clean up or do next, or for a periodic check of code health. Not for a task that is already named.
-allowed-tools: Bash(node .ai-kit/discover.mjs) Bash(true)
+description: Finds by itself what is worth building, improving, simplifying or removing in this product - new features, gaps in workflows, user experience, innovation, performance, architecture, reliability - ranks it with evidence, keeps it in a backlog and writes ready-to-use tasks. Use when asked what to build, improve, clean up or do next, for ideas, or for a periodic look at the product. Not for a task that is already named.
+argument-hint: "[a perspective or area, or nothing]"
+allowed-tools: Bash(node .ai-kit/discover.mjs look) Bash(node .ai-kit/discover.mjs) Bash(true)
 ---
-Ranked list now:
+Asked for: $ARGUMENTS
 
+!`node .ai-kit/discover.mjs look || true`
+
+# Ranked list now
 !`node .ai-kit/discover.mjs || true`
 
-1. Scripts found this by comparing names and history; they do not understand it. Open the evidence of the top entries and throw out what is wrong: `node .ai-kit/discover.mjs dismiss <id> --why "..."`. Later rankings learn from it.
-2. Look for what scripts cannot see. First compare what the documents promise with what the code does, unit by unit (time zones, rounding, limits, permissions): a wrong result that nothing reports is worth more than any cleanup. Then, in the hotspots: a concept with two names, a layer that only passes things on, an error that is swallowed, a feature half removed. Add those with the same standard of evidence.
-3. Tell the owner the best three to five: what, why it matters here, effort, risk, and the proof in one line each. Recommend one. When the owner left the choice to you, do that one and name the others at the end. Do not pad the list; "nothing is worth it now" is a valid result.
-4. For each one chosen: `accept <id>`, then `node .ai-kit/discover.mjs brief <id>` prints the whole task. Do it here, or hand it to a separate session. Larger ones go through `plan-work`.
-5. `node .ai-kit/learn.mjs` shows failures that repeat. Find the shared cause before writing a lesson: a lesson that only describes the symptom helps nobody. `--effect` shows lessons that did not help; those become a check or go.
+This changes nothing in the project. Building starts only when the owner chose an entry, or left the choice to you.
+
+1. **Understand the product first**: read its purpose, the aims named above and one main workflow from start to end in the code. Who uses it, for what, and what do they do right before and after?
+2. **Look from the chosen sides**, yourself, in one pass. The questions are the work; the places are where to start. Do not stop at faults: at least ask what the product could become with what it already has. An agent per side is not worth its cost; use `investigate` when one question needs many files.
+3. **Throw out** what would fit any project, what exists already under another name, and what only sounds impressive. Ask of each addition whether removing or simplifying something would do more. Three good entries are better than ten; none is a valid result.
+4. **Hand in** the rest as a list in a file in the scratch folder, with `propose`. Rate honestly: 3 is a normal good improvement, 5 changes why people use the product. A refusal names what to correct; do not bend a quote to get past it. `despite` is only for something that is really different or has changed.
+5. **Check the top entries that scripts found**: they compare names and history and understand nothing. Wrong ones: `dismiss <id> --why "..."`. Later rankings learn from it.
+6. **Tell the owner** the best three to five of the new ranking, in their words: what gets better for whom, the proof in one line, effort, risk. Recommend one.
+7. **For a chosen entry**: `accept <id>`, then `node .ai-kit/discover.mjs prompt <id>` prints the whole task. Do it here or give it to a separate session unchanged. `done <id>` at the end.
+
+`node .ai-kit/learn.mjs` shows failures that repeat. Find the shared cause before writing a lesson: one that only describes the symptom helps nobody. `--effect` shows lessons that did not help; those become a check or go.

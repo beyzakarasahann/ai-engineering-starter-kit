@@ -7,7 +7,7 @@
 //   node .ai-kit/autopilot.mjs halt         the owner's brake, from any terminal
 //   node .ai-kit/autopilot.mjs report       what happened; also ends the run
 import { config, git, isMain, readState, snapshot } from './lib.mjs'
-import { brief, decide, survey } from './discover.mjs'
+import { decide, prompt, survey } from './discover.mjs'
 import { cli, currentBranch, load, log, options, save } from './state.mjs'
 
 const LEVEL = { none: 0, low: 1, medium: 2, high: 3 }
@@ -66,7 +66,7 @@ export function main(argv) {
     run.tasks.push({ id: x.id, kind: x.kind, files: x.files, state: 'open' })
     run.open = x.id
     save('autopilot', run)
-    return brief(x, s)
+    return prompt(x, s)
   }
   if (command === 'done' || command === 'skip') {
     if (!run.open || id !== run.open) throw new Error(`the open task is ${run.open ?? 'none'}`)

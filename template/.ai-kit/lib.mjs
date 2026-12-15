@@ -39,6 +39,8 @@ export const DEFAULTS = {
   where: { text: [], locale: 'en' },
   hygiene: { ignore: [], largeFile: 800 },
   memory: { file: 'LESSONS.md', days: 180 },
+  // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
+  discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
   // Off until the owner turns it on. Kinds: those of discover.mjs.
   autonomy: { enabled: false, kinds: ['unused definition', 'unused file', 'skipped test', 'false statement', 'stale lesson', 'untested hotspot'], maxRisk: 'low', maxTasks: 3, maxMinutes: 60, maxLines: 200 },
 }

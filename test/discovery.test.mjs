@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { admit, refusals, twin, untrue, worth } from '../template/.ai-kit/backlog.mjs'
+import { choose, fromIdeas, prompt, rank, specification } from '../template/.ai-kit/discover.mjs'
+import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
+import { leads, profile, select } from '../template/.ai-kit/perspectives.mjs'
+import { using } from './helpers.mjs'
+
+const repo = (files) => ({ paths: Object.keys(files), text: (p) => files[p] ?? '' })
+const SHOP = {
+  'README.md': '# Shop\n\nSmall shops take orders from their customers and keep track of them.\n',
+  'src/orders.js': "app.post('/api/orders', create)\napp.get('/api/orders', list)\nfor (const o of orders) {\n  await db.query(o)\n}\n",
+  'src/Page.jsx': "const x = fetch('/api/orders')\nreturn <div onClick={go}><img src={a}></div>\n",
+  'src/db.sql': 'CREATE TABLE orders (id int);\n',
+  '.env': 'SECRET_WORD=abcdefgh\n',
+}
+const R = repo(SHOP)
+const NONE = { hot: [], coupled: [], commits: 10, repairs: 0 }
+const IDEA = {
+  title: 'Cancel an order', type: 'missing functionality', who: 'a customer who ordered the wrong thing', problem: 'An order can be created and listed, nothing takes it back.', solution: 'A cancel action while the order has not been sent.', instead: 'Telling people to phone: it exists today and costs the shop time.',
+  evidence: [{ at: 'src/orders.js:1', has: "app.post('/api/orders', create)", says: 'orders are created' }, { absent: 'cancel|refund', in: 'src/**', says: 'no way back' }],
+  goal: 'keep track of them', value: 4, impact: 4, innovation: 2, technical: 1, effort: 2, risk: 'medium', files: ['src/orders.js', 'new:src/cancel.js'], requirements: ['only before it was sent'], notDoing: ['money back'], criteria: [{ text: 'an open order can be cancelled', check: 'node --test' }],
+}
+const why = (change, r = R, c = DEFAULTS) => refusals({ ...IDEA, ...change }, r, c).join('\n')
+
+test('perspectives: chosen from what the project is, and places to start', () => {
+  const p = profile(R, { c: DEFAULTS })
+  assert.deepEqual(Object.keys(p.traits).sort(), ['data', 'outside', 'ui'])
+  assert.match(p.purpose, /Small shops/)
+  assert.equal(profile(repo({ 'CLAUDE.md': 'These are instructions for an agent and they describe no product.' }), { c: DEFAULTS }).purpose, null)
+  const chosen = select({ p, q: NONE, c: DEFAULTS })
+  assert.equal(chosen[0].side, 'experience')
+  assert.ok(!chosen.some((x) => x.side === 'simplification'), 'no reason, no look')
+  const l = leads(R, p, { q: NONE })
+  assert.match([...l.product.get('can be created only')].join(), /"orders" has post, get/)
+  assert.deepEqual(l.performance.get('waits inside a loop'), ['src/orders.js:3'])
+  for (const name of ['image without a text for those who do not see it', 'reacts to a click and not to the keyboard', 'loads data and never mentions an error']) assert.ok(l.experience.has(name), name)
+  const tool = select({ p: profile(repo({ 'package.json': '{"bin":"cli.js"}', 'cli.js': 'process.argv\n' }), { c: DEFAULTS }), q: NONE, c: DEFAULTS })
+  assert.match(tool.find((x) => x.side === 'experience').because.join(), /command line/)
+})
+test('perspectives: one that was looked at rests until something changed; the owner can force or forbid one', () => {
+  const p = profile(R, { c: DEFAULTS })
+  const looked = { experience: { at: new Date().toISOString(), commit: 'x' } }
+  assert.notEqual(select({ p, q: NONE, looked, changed: () => 2, c: DEFAULTS })[0].side, 'experience')
+  assert.equal(select({ p, q: NONE, looked, changed: () => 50, c: DEFAULTS })[0].side, 'experience')
+  const c = merge(DEFAULTS, { discovery: { always: ['architecture'], never: ['experience'] } })
+  const own = select({ p, q: NONE, c }).map((x) => x.side)
+  assert.equal(own[0], 'architecture')
+  assert.ok(!own.includes('experience'))
+  assert.throws(() => select({ p, q: NONE, c: merge(DEFAULTS, { discovery: { never: ['beauty'] } }) }), /no perspective "beauty"/)
+})
+test('backlog: refuses what is general, invented, already there or not checkable', () => {
+  assert.equal(why({}), '')
+  assert.match(why({ evidence: [{ absent: 'cancel' }] }), /would fit any project/)
+  assert.match(why({ evidence: [IDEA.evidence[0]] }), /evidence that it does not exist yet/)
+  assert.match(why({ evidence: [{ at: 'src/orders.js', has: 'app.delete(cancel)' }, IDEA.evidence[1]] }), /does not contain/)
+  assert.match(why({ evidence: [IDEA.evidence[0], { absent: 'refund|list' }] }), /said to be missing and stands in src\/orders\.js:2/)
+  assert.match(why({ evidence: [IDEA.evidence[0], { absent: 'cancel', in: 'lib/**' }] }), /nothing was searched/)
+  assert.match(why({ evidence: [{ at: '.env', has: 'SECRET_WORD=abcdefgh' }, IDEA.evidence[1]] }), /private/)
+  assert.match(why({ goal: 'conquer the world' }), /no document/)
+  assert.equal(why({ goal: 'fewer calls' }, R, merge(DEFAULTS, { discovery: { goals: ['We want fewer calls.'] } })), '')
+  assert.match(why({ instead: undefined }), /smaller change/)
+  assert.equal(why({ instead: undefined, type: 'incomplete workflow' }), '')
+  assert.match(why({ criteria: [{ text: 'works well' }] }), /needs "check"/)
+  assert.match(why({ files: ['src/gone.js'] }), /does not exist/)
+  assert.match(why({ value: 9, type: 'toString', solution: 'x'.repeat(1000) }), /type must be[\s\S]*solution: a text of at most[\s\S]*value: a whole number/)
+  assert.deepEqual(refusals(null, R, DEFAULTS), ['not an object'])
+})
+test('backlog: the same idea in other words is refused, also after it was rejected or done', () => {
+  const on = (state, reason) => [{ ...IDEA, id: 'aaaaaaaa', state, why: reason }]
+  const again = { ...IDEA, title: 'Let customers cancel orders', solution: 'Cancelling while it was not sent.' }
+  const go = (x, known) => admit([x], { repo: R, known, ideas: {}, c: DEFAULTS })
+  assert.match(go(again, on('dismissed', 'shops want to be phoned')).refused[0].because[0], /said no: shops want to be phoned/)
+  assert.match(go(again, on('done')).refused[0].because[0], /it is done/)
+  const despite = go({ ...again, despite: { id: 'aaaaaaaa', because: 'the phone line was closed' } }, on('dismissed', 'x'))
+  assert.equal(despite.added.length, 1)
+  assert.equal(go({ ...again, despite: { id: 'bbbbbbbb', because: 'x' } }, on('dismissed', 'x')).added.length, 0)
+  assert.equal(admit([IDEA, again], { repo: R, known: [], ideas: {}, c: DEFAULTS }).refused.length, 1, 'within one hand-in')
+  const other = { ...IDEA, title: 'Export orders for the tax office', problem: 'Totals are copied by hand each month.', solution: 'A CSV file per month.' }
+  assert.equal(twin(other, on()), null)
+  // A known limit, named in the README: other words for the same thing.
+  assert.equal(twin({ title: 'Take back a purchase', problem: 'Somebody bought by mistake.', solution: 'A button.', files: [] }, on()), null)
+  assert.ok(twin({ ...other, title: 'CSV export of all orders for tax' }, [{ ...other, id: 'x' }]))
+})
+test('ranking: meaning before ease, proof and aims count, removing beats adding at equal gain', () => {
+  const x = { value: 3, impact: 3, innovation: 2, technical: 2, effort: 2, risk: 'low', sure: 0.8, aligned: true }
+  const w = (change) => worth({ ...x, ...change }, { weights: DEFAULTS.discovery.weights })
+  assert.ok(w({ value: 5, impact: 5, effort: 5 }) > 2 * w({ value: 1, impact: 1, innovation: 1, effort: 1 }))
+  assert.ok(w({ upkeep: 'less' }) > w({}) && w({}) > w({ upkeep: 'more' }))
+  for (const worse of [{ sure: 0.5 }, { aligned: false }, { risk: 'high' }, { effort: 5 }, { innovation: 1 }, { technical: 1 }]) assert.ok(w(worse) < w({}), JSON.stringify(worse))
+})
+const listOf = (...ideas) => rank(fromIdeas(admit(ideas, { repo: R, known: [], ideas: {}, c: DEFAULTS }).added.reduce((m, x) => ({ ...m, [x.id]: x }), {})), { q: NONE, c: DEFAULTS })
+const REMOVE = { ...IDEA, title: 'Drop the picture nobody sees', type: 'simplification', problem: 'An unlabelled image.', solution: 'Remove it from the page.', evidence: [{ at: 'src/Page.jsx', has: '<img src={a}>' }], files: ['src/orders.js'] }
+test('ranking: what adds to a place says which simplification of it comes first', () => {
+  const list = listOf(IDEA, REMOVE)
+  assert.equal(list.find((x) => x.title === IDEA.title).first, list.find((x) => x.title === REMOVE.title).id)
+})
+test('task: complete as text and as data, with the code it is about, and the owner decides on new functions', () => {
+  const [x] = listOf(IDEA)
+  const context = { q: NONE, repo: R, c: merge(DEFAULTS, { checks: [{ name: 'unit', run: 'npm test', when: ['src/**'] }] }) }
+  const s = specification(x, context)
+  for (const part of ['objective', 'context', 'problem', 'solution', 'requirements', 'constraints', 'acceptance', 'verification', 'risk', 'done']) assert.ok(s[part]?.length || Object.keys(s[part]).length, part)
+  assert.equal(s.needsOwner, true)
+  assert.equal(specification({ ...x, state: 'accepted' }, context).needsOwner, false)
+  assert.equal(specification({ ...x, state: 'accepted', risk: 'high' }, context).needsOwner, false)
+  const text = prompt(x, context)
+  for (const part of [/OWNER HAS NOT AGREED/, /not found in src\/\*\*: cancel\|refund/, /from line 1:\n~~~\napp\.post/, /src\/cancel\.js \(new\)/, /Not part of it: money back/, /`node --test` passes/, /it runs unit \(`npm test`\)/, /auditor approves/, /smallest version/, /## Report/]) assert.match(text, part)
+  assert.match(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /Make it fail first/)
+  assert.doesNotMatch(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /NOT AGREED/)
+})
+test('next: what the owner accepted goes first, within the allowed risk', () => {
+  const list = [{ id: 'a', risk: 'high' }, { id: 'b', risk: 'low' }, { id: 'c', risk: 'low', state: 'accepted' }]
+  assert.deepEqual(choose(list, { count: 2 }).map((x) => x.id), ['c', 'a'])
+  assert.deepEqual(choose(list, { count: 5, maxRisk: 'low' }).map((x) => x.id), ['c', 'b'])
+})
+test('installed: look, propose, answer, do; the project stays untouched and nothing comes back', () => using({ ...SHOP, '.gitignore': '.env\n' }, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const d = (...args) => r.node('.ai-kit/discover.mjs', args)
+  const hand = (list, ...more) => r.node('.ai-kit/discover.mjs', ['propose', '-', ...more], JSON.stringify(list))
+  assert.match(d('look').out, /Small shops[\s\S]*## experience[\s\S]*Known already[\s\S]*Do not search the web/)
+  assert.equal(hand([{ ...IDEA, evidence: [] }]).code, 1)
+  const added = hand([IDEA], '--looked', 'product,experience')
+  assert.equal(added.code, 0, added.out)
+  const id = /added +(\w{8})/.exec(added.out)[1]
+  assert.match(d('look').out, /little has changed|Not now:[^\n]*experience/)
+  assert.match(d('backlog').out, /Cancel an order/)
+  const [task] = JSON.parse(d('next', '--json').stdout)
+  assert.deepEqual([task.id, task.version, task.needsOwner], [id, 1, true])
+  assert.match(task.prompt, /# Cancel an order/)
+  assert.equal(d('accept', id).code, 0)
+  assert.doesNotMatch(d('prompt', id).out, /NOT AGREED/)
+  assert.equal(r.run('status', '--porcelain'), '', 'read-only for the project')
+  r.write('src/orders.js', `${SHOP['src/orders.js']}function cancel() {}\n`)
+  assert.match(d('backlog').out, /NO LONGER TRUE +Cancel an order/)
+  assert.match(d('brief', id).out, /is no longer true/)
+  r.run('checkout', '-q', '--', '.')
+  assert.equal(d('dismiss', id).code, 2)
+  d('dismiss', id, '--why', 'shops want to be phoned')
+  assert.match(d('look').out, /Rejected:\n- \w{8} Cancel an order - shops want to be phoned/)
+  assert.match(hand([{ ...IDEA, title: 'Order can be cancelled' }]).out, /refused[\s\S]*said no: shops want/)
+  assert.match(d('next', '--count', '0').out, /--count/)
+}))

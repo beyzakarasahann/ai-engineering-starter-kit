@@ -5,10 +5,10 @@
 //   node .ai-kit/quality.mjs --json
 import { config, git, isCode, isMain, isTest, matches } from './lib.mjs'
 import { tree } from './docs.mjs'
+import { SOURCE } from './hygiene.mjs'
 import { cli, load, options, readLog, save, today } from './state.mjs'
 
 const DAYS = 180
-const SOURCE = /\.([cm]?[jt]sx?|py|go|rs|rb|java|kt|cs|php|swift|dart|scala|vue|svelte)$/
 const REPAIR = /^(fix|hotfix|revert|bug)\b|\b(bug|regression|hotfix)\b/i
 const BRANCH = /\b(if|elif|for|while|case|when|catch|except|match)\b|&&|\|\||\?\s/g
 

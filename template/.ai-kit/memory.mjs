@@ -13,7 +13,7 @@ import { cli, daysSince, log, options, shortId, today } from './state.mjs'
 
 const HEAD = '# Lessons\n\nKept by `node .ai-kit/memory.mjs`. One lesson per section: what to do, when it applies, why.\n'
 const COMMON = new Set('the a an and or of to in on for with from is are be was were not no it this that when if then always never use do does before after by as at must should ve bir bu ile icin için'.split(' '))
-const wordsOf = (text) => new Set(text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((w) => w.length > 2 && !COMMON.has(w)))
+export const wordsOf = (text) => new Set(text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((w) => w.length > 2 && !COMMON.has(w)))
 const overlap = (a, b) => { const x = wordsOf(a); const y = wordsOf(b); const both = [...x].filter((w) => y.has(w)).length; return both / Math.max(1, Math.min(x.size, y.size)) }
 const isGlob = (w) => /[/*]/.test(w) || /\.\w{1,5}$/.test(w)
 

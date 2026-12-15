@@ -48,6 +48,10 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `where.text`, `where.locale` | JSON translation files; language for lower case | none; `en` |
 | `hygiene.ignore`, `hygiene.largeFile` | files the scan leaves out; lines from which a file is reported as large | none; 800 |
 | `memory.file`, `memory.days` | where lessons are kept; days after which one has to be confirmed again | `LESSONS.md`; 180 |
+| `discovery.goals` | what you want from the product, in sentences; entries can name the one they serve | none |
+| `discovery.perspectives`, `discovery.always`, `discovery.never` | how many sides one look takes; sides that always or never take part: `product`, `experience`, `innovation`, `architecture`, `performance`, `reliability`, `simplification` | 3; none; none |
+| `discovery.weights` | what counts how much in the ranking: `value`, `impact`, `technical`, `innovation` | 0.35, 0.3, 0.2, 0.15 |
+| `discovery.web` | the agent may look at other products on the internet. An instruction, not a lock | `false` |
 | `autonomy` | `enabled`, `kinds` (names as `discover.mjs` prints them), `maxRisk`, `maxTasks`, `maxMinutes`, `maxLines`. Changing this file is itself high risk, so it has to be merged into `base` before a run can start on it | off |
 
 ## Learning and planning
@@ -55,7 +59,7 @@ Each script explains its commands in its first lines.
 
 | Script | Use |
 |---|---|
-| `discover.mjs` | ranked list of improvements; `brief <id>` writes the task; `accept`, `done`, `dismiss` |
+| `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`; `backlog`. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | lessons: `find`, `add`, `confirm`, `drop`, `check` |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
@@ -63,7 +67,21 @@ Each script explains its commands in its first lines.
 
 They keep their records in `.git/ai-kit-learning`, shared by all worktrees of this clone. Check commands written into a plan or loop pass the command guard first.
 
+### How an opportunity gets on the list
+Scripts find what can be counted. An agent finds the rest, with the skill `improve-codebase`, and hands it in. `propose` refuses an entry that
+- quotes nothing from this project, or quotes what is not there;
+- says something is missing that the code has, or adds something without naming a smaller way;
+- repeats an entry that is open, done or rejected, also in other words;
+- has no acceptance criterion that a command or a person can check.
+
+The rank grows with the square of the gain and falls gently with effort, so a large improvement beats several trifles. Proof is counted by the script. An equal gain ranks higher when it comes from less code. An entry whose proof is no longer true leaves the list by itself.
+
+Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `version`, `id`, `risk`, `needsOwner`, `acceptance` (`check` is a command), `constraints`, `verification` and the finished `prompt`. `needsOwner` is true for high risk and for everything that adds a function, until the entry is accepted. Reading a task changes nothing; `done` and `dismiss` report the result back.
+
 ## Limits
+- `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists, not that the conclusion is right, and the ratings are the agent's.
+- The places `look` names come from patterns for common languages and frameworks; an unusual project gets fewer of them.
+- The backlog is in this clone only. A new clone knows no earlier answers.
 - `hygiene.mjs` compares names. Code that is found only at run time looks unused; a finding is a question, not an order to delete.
 - `quality.mjs` reads commit subjects: without words like "fix" it sees no repairs.
 - `autopilot.mjs` holds back the next task. It cannot stop an agent in the middle of one; the guard still applies there.

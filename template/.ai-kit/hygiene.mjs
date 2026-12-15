@@ -9,7 +9,7 @@ import { config, git, isCode, isMain, isPrivate, isTest, matches } from './lib.m
 import { tree } from './docs.mjs'
 import { cli, load, options, save, shortId, today } from './state.mjs'
 
-const SOURCE = /\.([cm]?[jt]sx?|py|go|rs|rb|java|kt|cs|php|swift|dart|scala|vue|svelte)$/
+export const SOURCE = /\.([cm]?[jt]sx?|py|go|rs|rb|java|kt|cs|php|swift|dart|scala|vue|svelte)$/
 const KIT = ['.ai-kit/**', '.claude/**']
 const SKIP = [...KIT, '**/{vendor,generated,third_party,node_modules,migrations,versions}/**', '**/*.min.*', '**/*.d.ts', '**/*{_pb2,.generated,.gen}.*']
 /** Started by a tool or by its place, so nobody names them. */
