@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { brake, choose } from '../template/.ai-kit/autopilot.mjs'
-import { brief, candidates, rank, trust } from '../template/.ai-kit/discover.mjs'
+import { brief, candidates, rank, top, trust } from '../template/.ai-kit/discover.mjs'
 import { effect, proposals, signature } from '../template/.ai-kit/learn.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { lessons, main as memory, relevant } from '../template/.ai-kit/memory.mjs'
@@ -12,7 +12,7 @@ import { using } from './helpers.mjs'
 const repo = (files) => ({ paths: Object.keys(files), text: (p) => files[p] ?? '' })
 const commit = (subject, ...files) => ({ commit: 'abc1234', subject, repair: /^fix/.test(subject), files })
 const CODE = { 'src/hot.js': 'if (a) {} else if (b && c) {}\n'.repeat(10), 'src/calm.js': 'x\n', 'api/far.js': 'y\n', 'test/calm.test.js': 'calm' }
-const LOG = [...Array(5).fill(commit('fix: total', 'src/hot.js', 'api/far.js')), commit('feat: a', 'src/calm.js'), commit('feat: b', 'src/calm.js', 'test/calm.test.js')]
+const LOG = [...Array(5).fill(commit('fix: total', 'src/hot.js', 'api/far.js', 'test/hot_spec.test.js')), commit('feat: a', 'src/calm.js'), commit('feat: b', 'src/calm.js', 'test/calm.test.js')]
 const Q = quality(repo(CODE), LOG, { c: DEFAULTS })
 
 test('quality: hotspots, missing tests, distant files that change together', () => {
@@ -101,6 +101,9 @@ test('discover: one task per file and kind, busy files first, and answers change
   assert.equal(trust('y', no('x')), 1)
   assert.ok(rank(candidates(data), { q: Q, c: DEFAULTS, decisions: no('untested hotspot') }).find((x) => x.kind === 'untested hotspot').score < list[0].score)
   assert.equal(rank(candidates(data), { q: Q, c: DEFAULTS, decisions: { [dead[0].id]: { kind: 'x', state: 'dismissed' } } }).length, list.length - 1)
+})
+test('discover: one kind cannot fill the list', () => {
+  assert.deepEqual(top([...Array(9).fill({ kind: 'a' }), { kind: 'b' }]).map((x) => x.kind), ['a', 'a', 'a', 'b'])
 })
 test('brief: evidence, history, lessons, criteria, limits', () => {
   const [x] = rank(candidates(data), { q: Q, c: DEFAULTS })

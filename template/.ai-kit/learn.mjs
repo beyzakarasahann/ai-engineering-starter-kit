@@ -3,7 +3,7 @@
 // git history. It proposes; a lesson is added with memory.mjs, a gate only by a person's decision.
 //   node .ai-kit/learn.mjs            repeated failures with evidence and a proposal
 //   node .ai-kit/learn.mjs --effect   for every lesson with "stops": failures before and after it
-import { isMain } from './lib.mjs'
+import { isMain, isTest } from './lib.mjs'
 import { lessons } from './memory.mjs'
 import { history } from './quality.mjs'
 import { cli, options, readLog, shortId } from './state.mjs'
@@ -53,7 +53,7 @@ export function proposals({ runs, audits, commits, known }) {
   for (const [file, list] of themes) if (list.length > 1) add('repeated review finding', `reviews rejected ${file} ${list.length} times`, list.slice(0, 2).map((f) => f.slice(0, 120)).join(' | '), 'what these findings have in common belongs in a lesson or a path-scoped rule', [file])
   // A repair of a repair: the first one did not reach the cause.
   const repairs = new Map()
-  for (const x of commits.filter((y) => y.repair)) for (const f of x.files.filter((p) => !/\.(md|json|lock)$/.test(p))) repairs.set(f, [...(repairs.get(f) ?? []), `${x.commit} ${x.subject}`])
+  for (const x of commits.filter((y) => y.repair)) for (const f of x.files.filter((p) => !/\.(md|json|lock)$/.test(p) && !isTest(p))) repairs.set(f, [...(repairs.get(f) ?? []), `${x.commit} ${x.subject}`])
   for (const [file, list] of [...repairs].filter(([, l]) => l.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 5)) add('repaired again and again', `${file}: ${list.length} repairs`, list.slice(0, 3).join(' | '), 'read these commits together: is there one cause behind them?', [file])
   return out
 }

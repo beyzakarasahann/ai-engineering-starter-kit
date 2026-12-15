@@ -51,6 +51,8 @@ export function candidates({ findings, q, repeated, stale, falseStatements }) {
   for (const s of falseStatements) add('false statement', [], s)
   return [...out.values()]
 }
+/** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
+export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
 export const trust = (kind, decisions) => { const all = Object.values(decisions).filter((d) => d.kind === kind); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
 export function rank(list, { q, decisions = {}, c = config() }) {
@@ -111,7 +113,7 @@ if (isMain(import.meta.url)) cli((argv) => {
   if (command === 'brief') { const x = s.list.find((y) => y.id === id); if (!x) throw new Error(`no entry ${id ?? ''}`); return brief(x, s) }
   if (command) throw new Error('commands: (none), brief, accept, done, dismiss')
   if (o.json) return JSON.stringify(s.list, null, 1)
-  const shown = o.all ? s.list : s.list.slice(0, 10)
+  const shown = o.all ? s.list : top(s.list)
   const answered = Object.values(s.decisions)
   return [
     ...shown.map((x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state})` : ''}  ${x.kind}: ${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`),
