@@ -16,8 +16,17 @@ const ENTRY = /(^|\/)(index|main|app|server|cli|mod|lib|__init__|__main__|confte
 const MAGIC = new Set(['main', 'default', 'setup', 'teardown', 'handler', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'metadata', 'viewport', 'loader', 'action', 'config', 'up', 'down', 'upgrade', 'downgrade', 'revision', 'generateMetadata', 'generateStaticParams', 'getServerSideProps', 'getStaticProps', 'getStaticPaths', 'dynamic', 'revalidate', 'runtime', 'toString', 'init', 'Meta', 'Config'])
 const DEFINITION = /^(export\s+)?(?:default\s+)?(?:pub\s+)?(?:async\s+)?(?:def|class|function\*?|const|let|type|interface|enum|struct|trait|func|fn)\s+([A-Za-z_$][\w$]*)/
 const MARKER = /(?:#|\/\/|\/\*|\*|--|<!--)\s*(TODO|FIXME|HACK|XXX)\b[:(]?\s*(.*)/
-const SKIPPED = /\b(?:it|test|describe)\.skip\(|\bx(?:it|describe)\(|@pytest\.mark\.skip\b|@unittest\.skip\b|\bt\.Skip\(|#\[ignore\]|@(?:Disabled|Ignore)\b/
+const SKIPPED = /^\s*(?:(?:it|test|describe)\.skip\(|x(?:it|describe)\(|@pytest\.mark\.skip\b|@unittest\.skip\b|t\.Skip\(|#\[ignore\]|@(?:Disabled|Ignore)\b)/
 const WINDOW = 10
+/** A decorator or attribute, also one over several lines, registers the definition somewhere. */
+function registered(lines, i) {
+  for (let n = i - 1; n >= 0 && i - n < 40 && lines[n].trim(); n--) {
+    if (/^\s*(@|#\[)/.test(lines[n])) return true
+    // Another statement at the left edge: what is above it belongs to that.
+    if (/^[\w$]/.test(lines[n])) return false
+  }
+  return false
+}
 const ORDER = { high: 0, medium: 1, low: 2 }
 
 export function hygiene(repo, { c = config(), age = () => null } = {}) {
@@ -48,8 +57,7 @@ export function hygiene(repo, { c = config(), age = () => null } = {}) {
     const lines = text.split('\n')
     lines.forEach((line, i) => {
       const m = DEFINITION.exec(line)
-      // A decorator or attribute registers the definition somewhere.
-      if (m && m[2].length > 2 && !MAGIC.has(m[2]) && !/^_/.test(m[2]) && !/^\s*[@#[]/.test(lines[i - 1] ?? '')) {
+      if (m && m[2].length > 2 && !MAGIC.has(m[2]) && !/^_/.test(m[2]) && !registered(lines, i)) {
         const seen = words.get(m[2])
         if (seen.count === 1) add('unused definition', 'high', path, i + 1, `${m[2]} is defined and never named again`, line.trim().slice(0, 100))
         else if (seen.files.size > 1 && usedBy(m[2], path).every((f) => isTest(f, c)) && (text.match(new RegExp(`(?<![\\w$])${m[2].replaceAll('$', '\\$')}(?![\\w$])`, 'g')) ?? []).length === 1) add('only tests use it', 'medium', path, i + 1, `only tests use ${m[2]}`, usedBy(m[2], path).slice(0, 3).join(', '))
@@ -59,7 +67,7 @@ export function hygiene(repo, { c = config(), age = () => null } = {}) {
     })
     if (lines.length > c.hygiene.largeFile) add('large file', 'low', path, 1, 'is hard to read and to change safely', `${lines.length} lines`)
   }
-  for (const [path, text] of source.filter(([p]) => isTest(p, c))) text.split('\n').forEach((line, i) => { if (SKIPPED.test(line) && !/["'`].*(\.skip\(|xit\()/.test(line.split(/skip|xit/)[0])) add('skipped test', 'high', path, i + 1, line.trim().slice(0, 100), 'a test that does not run protects nothing') })
+  for (const [path, text] of source.filter(([p]) => isTest(p, c))) text.split('\n').forEach((line, i) => { if (SKIPPED.test(line)) add('skipped test', 'high', path, i + 1, line.trim().slice(0, 100), 'a test that does not run protects nothing') })
 
   for (const [path, text] of texts.filter(([p]) => /(^|\/)package\.json$/.test(p) && !matches(p, SKIP))) {
     let pkg

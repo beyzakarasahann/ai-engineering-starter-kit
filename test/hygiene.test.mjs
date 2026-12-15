@@ -12,16 +12,16 @@ test('hygiene: dead code is found by name, and used code is left alone', () => {
     'src/index.js': "import { used } from './tools.js'\nused()\n",
     'src/tools.js': 'export function used() {}\nexport function forgotten() {}\nexport const onlyTested = 1\n@app.get\n',
     'src/orphan.js': 'export const a1 = 1\n',
-    'src/tools.test.js': "import { onlyTested } from './tools.js'\nit.skip('later', () => {})\n",
-    'app/routes.py': '@router.get("/x")\ndef read_x():\n    pass\n',
+    'src/tools.test.js': "import { onlyTested } from './tools.js'\nit.skip('later', () => {})\nconst s = [`it.skip(1)`]\n",
+    'app/routes.py': '@router.get("/x")\ndef read_x():\n    pass\n\n@router.post(\n    "/y",\n)\ndef write_y():\n    pass\n',
     'package.json': JSON.stringify({ scripts: { build: 'vite build' }, dependencies: { vite: '1', leftpad: '1' } }),
   })
   assert.ok(has(list, 'unused definition', 'forgotten'))
   assert.ok(has(list, 'unused file', 'orphan'))
   assert.ok(has(list, 'only tests use it', 'onlyTested'))
-  assert.ok(has(list, 'skipped test', 'it.skip'))
+  assert.equal(list.filter((f) => f.kind === 'skipped test').length, 1)
   assert.ok(has(list, 'unused dependency', 'leftpad'))
-  for (const fine of ['used is', 'read_x', 'vite', 'index']) assert.ok(!list.some((f) => f.what.includes(fine) && f.kind.startsWith('unused')), fine)
+  for (const fine of ['used is', 'read_x', 'write_y', 'vite', 'index']) assert.ok(!list.some((f) => f.what.includes(fine) && f.kind.startsWith('unused')), fine)
 })
 test('hygiene: one long repetition is one finding; markers keep their text; an id survives a moved line', () => {
   const files = { 'src/index.js': `function one() {\n${BLOCK}\n}\n// TODO: round the total\n`, 'src/main.js': `const x = 1\n${BLOCK}\n` }
