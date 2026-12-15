@@ -4,12 +4,24 @@ Goal: a system that finds what needs improvement, forms its own tasks, chooses a
 
 A capability moves to "Available" when it is in `template/`, has a test that fails without it, and was seen working in a real session. Nothing under "Planned" exists in this repository yet.
 
-## Available in 0.1
-Extracted from a system in use and made configurable: independent auditor, documentation maintenance, progressive disclosure, context forking, path-scoped rules, just-in-time retrieval, dynamic context injection, deterministic hooks, session continuity, batch workflow. [README.md](README.md) says where each one is.
+## Available
+Extracted from a system in use and made configurable: independent auditor, documentation maintenance, progressive disclosure, context forking, path-scoped rules, just-in-time retrieval, dynamic context injection, deterministic hooks, session continuity, batch workflow (0.1); hooks that follow the work into a worktree, conflict check between worktrees, file outlines (0.2). [README.md](README.md) says where each one is.
 
 The live sessions so far were in the source system. The kit's own version is covered by tests; its first real project is still to come.
 
 Left out on purpose, because it depends on one project's frameworks: comparing API contracts with the documents, choosing browser tests from a page map, import rules between folders. An adapter per framework could bring these back.
+
+## On trial
+In `template/`, but not proven. The component `trial` is off unless asked for.
+
+| Part | Known | Missing |
+|---|---|---|
+| Model choice, as instructions for agents | two questions, one run per model: the small model found things, the middle one explained causes | more questions; a blind comparison. Claude Code has no router, so nothing enforces it |
+| `parallel-work` skill | one real session read it and rightly advised against parallel work | a real task that ran in parallel and was integrated |
+| Instructions for the compaction summary | the hook prints them | their effect on a real compaction |
+| Wording that starts the `investigate` skill (always installed) | with the old wording a session did not use the skill | a session that uses it with the new wording |
+
+Tried and rejected: a limit on command output (`bashOutputMaxChars`). It saved context, but in a live test the failure and the last line of a failed command were gone. Instead, long output goes to a file that is read in parts.
 
 ## Planned
 The order is a proposal: measure first, then optimise, then give more freedom.
@@ -23,15 +35,15 @@ The order is a proposal: measure first, then optimise, then give more freedom.
 ### 2. Spend less
 | Capability | First useful version | Done when |
 |---|---|---|
-| Tool Output Filtering | long command output saved to a file, with the failing part shown | fewer tokens at equal benchmark results |
-| Context Compaction Optimization | decisions and open questions survive compaction | a resumed task repeats no finished step |
-| Intelligent Model Routing | model and effort by kind of task, from measured results | cheaper at equal benchmark results |
+| Tool Output Filtering | more than the present instruction: long command output saved to a file, with the failing part shown | fewer tokens at equal benchmark results |
+| Context Compaction Optimization | the trial above, measured: decisions and open questions survive compaction | a resumed task repeats no finished step |
+| Intelligent Model Routing | the trial above, measured: model and effort by kind of task, from measured results | cheaper at equal benchmark results |
 | Skill Composition | skills that hand over to each other without loading twice | one multi-step workflow runs from parts |
 
 ### 3. Work in parallel and improve results
 | Capability | First useful version | Done when |
 |---|---|---|
-| Git Worktree Isolation | independent tasks in their own checkout, then integrated | two tasks finish without touching each other's files |
+| Git Worktree Isolation | the checks exist; still to do: independent tasks in their own checkout, then integrated | two tasks finish without touching each other's files |
 | Evaluator-Optimizer Loops | build, judge against criteria, improve, with a fixed limit | better than one pass on the benchmark, at a known cost |
 | Multi-Agent Reasoning | several independent views for hard decisions only | measurably better there, and never started for small work |
 

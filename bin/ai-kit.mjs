@@ -25,11 +25,13 @@ const COMPONENTS = {
   'claude-md': 'working method, as a marked block in CLAUDE.md',
   progress: 'PROGRESS.md, if there is none',
   ci: 'GitHub workflow with the integrity and documentation gates (off unless asked for)',
+  'worktree-links': 'worktrees share the folders of proofLinks, such as node_modules (off unless asked for)',
+  trial: 'not proven yet: model choice, parallel-work skill, instructions for compaction (off unless asked for)',
   'git-hooks': 'pre-commit and pre-push for everyone in this clone (off unless asked for)',
 }
-const OPTIONAL = ['ci', 'git-hooks']
+const OPTIONAL = ['ci', 'git-hooks', 'worktree-links', 'trial']
 const FILES = [
-  [null, /^\.ai-kit\//], ['auditor', /^\.claude\/agents\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
+  [null, /^\.ai-kit\//], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
 ]
 const NODE = (script, ...args) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.ai-kit/hooks/${script}`, ...args] })
 const HOOKS = {
@@ -41,6 +43,7 @@ const HOOKS = {
     ['SessionStart', { hooks: [{ ...NODE('session.mjs', 'start'), timeout: 20 }] }],
     ['Stop', { hooks: [{ ...NODE('session.mjs', 'stop'), timeout: 20 }] }],
   ],
+  trial: [['PreCompact', { hooks: [{ ...NODE('session.mjs', 'compact'), timeout: 10 }] }]],
   auditor: [['SubagentStop', { matcher: 'auditor', hooks: [{ ...NODE('session.mjs', 'audit'), timeout: 20 }] }]],
 }
 
@@ -97,7 +100,7 @@ export function detect(root, on) {
   if (read(root, 'Cargo.toml') !== null) out.checks.push({ name: 'cargo check', run: 'cargo check', when: ['**/*.rs', '**/Cargo.toml'], quick: true }, { name: 'cargo test', run: 'cargo test', when: ['**/*.rs', '**/Cargo.toml'] })
   if (links.length) out.proofLinks = links
   if (!on.includes('auditor')) out.audit = { required: false }
-  const always = withBlock(read(root, 'CLAUDE.md') ?? '', on.includes('claude-md')).length
+  const always = withBlock(read(root, 'CLAUDE.md') ?? '', on).length
   if (always > DEFAULTS.docs.alwaysLoadedLimit) out.docs = { alwaysLoadedLimit: Math.ceil(always / 500) * 500 }
   return { $help: 'Every setting is explained in .ai-kit/README.md. Lists here replace the default lists.', ...out }
 }
@@ -109,9 +112,10 @@ function withoutBlock(text) {
   const before = text.slice(0, from).replace(/\n\n$/, '\n')
   return before + text.slice(to + END.length).replace(/^\n/, '')
 }
-function withBlock(text, on = true) {
-  if (!on) return withoutBlock(text)
-  const block = `${START}\n${readFileSync(join(TEMPLATE, 'claude-md.md'), 'utf8')}${END}\n`
+function withBlock(text, on) {
+  if (!on.includes('claude-md')) return withoutBlock(text)
+  const parts = ['claude-md.md', ...(on.includes('trial') ? ['claude-md-trial.md'] : [])].map((f) => readFileSync(join(TEMPLATE, f), 'utf8'))
+  const block = `${START}\n${parts.join('\n')}${END}\n`
   const from = text.indexOf(START)
   const to = text.indexOf(END)
   if (from >= 0 && to > from) return text.slice(0, from) + block + text.slice(to + END.length).replace(/^\n/, '')
@@ -130,6 +134,22 @@ export function withHooks(settings, on) {
   const out = { ...settings, hooks }
   if (!Object.keys(hooks).length && !(settings.hooks && !Object.keys(settings.hooks).length)) delete out.hooks
   return out
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/** Adds the shared folders only where the project has no such setting, and takes back only its own value. */
+function withLinks(settings, on, created, folders) {
+  const now = settings.worktree?.symlinkDirectories
+  const mine = created.links && same(now, created.links)
+  if (on.includes('worktree-links')) {
+    if (now !== undefined || !folders.length) return settings
+    created.links = folders
+    return { ...settings, worktree: { ...settings.worktree, symlinkDirectories: folders } }
+  }
+  delete created.links
+  if (!mine) return settings
+  const { symlinkDirectories, ...others } = settings.worktree
+  const { worktree, ...rest } = settings
+  return Object.keys(others).length ? { ...rest, worktree: others } : rest
 }
 const indentOf = (text) => text?.match(/^\{\r?\n([ \t]+)/)?.[1] ?? 2
 
@@ -175,12 +195,18 @@ export function plan(root, { components, remove = false } = {}) {
   let parsed = {}
   try { parsed = JSON.parse(settings ?? '{}') } catch { parsed = null }
   const wellFormed = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed.hooks ?? {}).every(Array.isArray)
-  const wantsHooks = on.some((c) => HOOKS[c])
+  const wantsHooks = on.some((c) => HOOKS[c]) || on.includes('worktree-links')
   if (!wellFormed) { if (wantsHooks || /\.ai-kit\/hooks\//.test(settings)) step('conflict', SETTINGS, { why: 'is not plain JSON in the expected form, so the hooks cannot be changed safely' }) }
   else {
-    const next = withHooks(parsed, on)
+    let folders = []
+    if (on.includes('worktree-links')) {
+      let own = null
+      try { own = JSON.parse(read(root, '.ai-kit/config.json') ?? 'null') } catch { /* named as a conflict below */ }
+      folders = (own ?? detect(root, on)).proofLinks ?? DEFAULTS.proofLinks
+    }
+    const next = withLinks(withHooks(parsed, on), on, created, folders)
     if (remove && created.settings && !Object.keys(next).length) step('delete', SETTINGS)
-    else if (json(next) !== json(parsed)) put(SETTINGS, remove && created.settingsText && json(JSON.parse(created.settingsText)) === json(next) ? created.settingsText : json(next, indentOf(settings)), settings === null ? undefined : 'only the kit hooks change; existing settings stay')
+    else if (json(next) !== json(parsed)) put(SETTINGS, remove && created.settingsText && json(JSON.parse(created.settingsText)) === json(next) ? created.settingsText : json(next, indentOf(settings)), settings === null ? undefined : 'only what the kit added changes; existing settings stay')
     if (settings === null && wantsHooks) created.settings = true
     // Kept to give back the owner's own formatting when the kit leaves.
     if (settings !== null && !manifest && json(next) !== json(parsed)) created.settingsText = settings
@@ -190,7 +216,7 @@ export function plan(root, { components, remove = false } = {}) {
   const block = claude ?? ''
   if (block.includes(START) !== block.includes(END)) step('conflict', 'CLAUDE.md', { why: 'has only one of the two ai-kit markers' })
   else if (on.includes('claude-md') || block.includes(START)) {
-    const next = withBlock(block, on.includes('claude-md'))
+    const next = withBlock(block, on)
     if (!next.trim() && created.claudeMd) step('delete', 'CLAUDE.md')
     else if (next !== claude) put('CLAUDE.md', next, claude === null ? undefined : 'only the marked block changes')
     if (claude === null) created.claudeMd = true

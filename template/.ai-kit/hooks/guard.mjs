@@ -2,10 +2,10 @@
 // PreToolUse guard. Denies what must never happen, asks the owner about what cannot be undone,
 // and lets a pull request merge only when its checks and its independent review are on record.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { CONFIG_PATH, RECEIPTS, ROOT, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
+import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed but mark the word as quoted text. */
 export function parse(line) {
@@ -152,8 +152,8 @@ function realPath(path) {
   return parent === path ? path : join(realPath(parent), basename(path))
 }
 
-export function judgeCommand(line, { agent = null, branch = currentBranch, settings = config() } = {}) {
-  if (isLookup(agent, settings)) return judgeLookup(line)
+export function judgeCommand(line, { agent = null, branch = currentBranch, settings = config(), root = ROOT } = {}) {
+  if (isLookup(agent, settings)) return judgeLookup(line, root)
   const { mainBranches, safeToDelete: folders } = settings.guard
   const found = []
   for (const [rules, answer] of [[settings.guard.deny, deny], [settings.guard.ask, ask]]) for (const { pattern, reason } of rules) if (new RegExp(pattern).test(line)) found.push(answer(reason || `Project rule: ${pattern}`))
@@ -232,16 +232,26 @@ export function judgeFile(path, { agent = null, settings = config(), root = ROOT
   return null
 }
 
+/** The checkout that holds a file: private paths are written from its top folder, not from the main one. */
+function checkoutWith(path, cwd) {
+  let at = resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()))
+  while (!existsSync(at) || !statSync(at).isDirectory()) at = dirname(at)
+  return checkoutOf(at)
+}
+
 function main(input) {
   const agent = input.agent_type || null
   // No input at all is an error and blocks, except for reading, which only the lookup agent is limited in.
   const given = input.tool_input ?? (['Read', 'Grep', 'Glob'].includes(input.tool_name) ? {} : null)
   const path = given.file_path || given.notebook_path || ''
-  const verdict = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent })
-    : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd: input.cwd || ROOT })
+  const cwd = input.cwd || ROOT
+  const here = checkoutOf(input.cwd)
+  const branch = () => git(['branch', '--show-current'], { allowFail: true, cwd: here }).trim()
+  const verdict = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent, branch, root: here })
+    : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd, root: checkoutWith(path, cwd) })
     // Their patterns override .gitignore, so a search could end in a private folder.
     : ['Grep', 'Glob'].includes(input.tool_name) ? (isLookup(agent) ? NO_LOOKUP : null)
-    : judgeFile(path, { agent })
+    : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))
 }
 if (isMain(import.meta.url)) {

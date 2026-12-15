@@ -3,6 +3,7 @@
 //   node .ai-kit/where.mjs createOrder          definition
 //   node .ai-kit/where.mjs /orders/{id}         endpoint
 //   node .ai-kit/where.mjs "Place your order"   screen text, with the code that shows it
+//   node .ai-kit/where.mjs src/orders.py       what is in a file, with line ranges
 //   node .ai-kit/where.mjs DATABASE_URL         anything else: the lines that mention it
 import { config, isCode, isMain, isPrivate, isTest, matches } from './lib.mjs'
 import { isLivingDoc, tree } from './docs.mjs'
@@ -77,7 +78,19 @@ export function where(term, repo, c = config()) {
   for (const s of docs) add('document', s.path, `${s.from}-${s.to}`, s.title)
   return found
 }
+const SCRIPT_PART = /^(?:export )?(?:default )?(?:async )?(?:function\*?|class|const|let|type|interface|enum) [\w$]+|^ {2}(?:const|function) \w+(?= = (?:use\w+|async )?\(| = use(?:Callback|Memo)|\()/
+const PART = new RegExp(`^(?: {2}| {4}|\\t)?${MODIFIERS}(?:def|class|fun|func|fn|function|struct|enum|trait|impl|interface|type|module|object)\\b\\s*[\\w$(<]`)
+/** What is in a file, with line ranges, so that only the part that matters is read. */
+export function outline(path, text) {
+  const lines = text.split('\n')
+  const pattern = /\.([cm]?[jt]sx?|vue|svelte)$/.test(path) ? SCRIPT_PART : PART
+  const starts = path.endsWith('.md') ? sections(text, () => true).map((s) => [s.from - 1, s.title])
+    : SOURCE.test(path) ? lines.flatMap((l, i) => (pattern.test(l) ? [[i, l.slice(0, 110).trimEnd()]] : [])) : []
+  return [`${path}: ${lines.length} lines, ${text.length} characters`, ...starts.map(([i, name], n) => `  ${i + 1}-${starts[n + 1]?.[0] ?? lines.length}  ${name}`)].join('\n')
+}
 export function report(term, repo, c = config()) {
+  const path = term.replace(/^\.\//, '')
+  if (repo.paths.includes(path) && !isPrivate(path, c)) return outline(path, repo.text(path))
   const out = []
   for (const [kind, list] of Object.entries(where(term, repo, c))) {
     out.push(`${kind}:`, ...list.slice(0, LIMIT).map((l) => `  ${l}`))
@@ -87,6 +100,6 @@ export function report(term, repo, c = config()) {
 }
 if (isMain(import.meta.url)) {
   const term = process.argv.slice(2).join(' ').trim()
-  if (term.length < 3) { console.error('usage: node .ai-kit/where.mjs <name | endpoint | setting | screen text>'); process.exit(2) }
+  if (term.length < 3) { console.error('usage: node .ai-kit/where.mjs <name | endpoint | setting | screen text | file path>'); process.exit(2) }
   console.log(report(term, tree()))
 }

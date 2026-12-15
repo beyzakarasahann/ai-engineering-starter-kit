@@ -168,6 +168,15 @@ export function snapshot(options = {}) {
 }
 export const needsAudit = (risk, c = config()) => c.audit.required && (risk.level === 'medium' || risk.level === 'high')
 
+/**
+ * The checkout a hook is asked about. Hook commands stay with the folder the session started in, also
+ * after it moved into a worktree; the input's cwd says where the work is. Another repository is not ours.
+ */
+export function checkoutOf(cwd, root = ROOT) {
+  if (!cwd || !existsSync(cwd)) return root
+  const common = (dir) => realpathSync(resolve(dir, git(['rev-parse', '--git-common-dir'], { cwd: dir }).trim()))
+  try { return common(cwd) === common(root) ? git(['rev-parse', '--show-toplevel'], { cwd }).trim() : root } catch { return root }
+}
 /** Receipts live inside .git: never committed, and closed to agent edits by the guard. */
 export const RECEIPTS = 'ai-kit-receipts'
 export function stateDir(cwd = ROOT) {

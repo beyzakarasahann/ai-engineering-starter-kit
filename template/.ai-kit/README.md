@@ -11,7 +11,8 @@ Installed by the AI Engineering Starter Kit. `config.json` is yours. The other f
 | Weakened checks and secrets | `node .ai-kit/integrity.mjs`: secrets always fail; weakened tests fail in CI without a `Gate-change: <why>` line |
 | Independent review | `auditor` agent, read-only; the `SubagentStop` hook files its verdict for the fingerprint it names |
 | Merge | `guard.mjs` lets `gh pr merge <number>` through only with green checks and an approval of exactly this content |
-| Context | start summary from git and the progress file; `node .ai-kit/where.mjs <term>`; the `investigate` skill reads in a separate context; rules load with their `paths:` |
+| Context | start summary from git and the progress file; `node .ai-kit/where.mjs <term or file path>`; the `investigate` skill reads in a separate context; rules load with their `paths:` |
+| Worktrees | hooks judge the checkout named in their input; a verdict counts while some checkout holds exactly the reviewed content; `node .ai-kit/parallel.mjs [paths]` shows shared files and merge conflicts |
 
 **Fingerprint**: a hash of every changed code file against `base`. Committing does not change it; editing one line does, and that voids the checks and the review. Receipts are inside `.git`, on this machine only.
 
@@ -24,7 +25,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `progressFile` | notes shown at session start | `PROGRESS.md` |
 | `checks` | `{name, run, when, cwd, env, quick, minRisk}`: run `run` when a changed file matches `when`. `quick`: also between steps. `minRisk`: `"medium"` or `"high"`, for slow checks | detected at installation |
 | `changedTests` | `{match, run, cwd}`: command for changed tests, with `{files}` | detected at installation |
-| `proofLinks` | folders linked into the temporary checkout of the regression proof | `node_modules` |
+| `proofLinks` | folders linked into the temporary checkout of the regression proof, and into new worktrees with the component `worktree-links` | `node_modules` |
 | `code.ignore`, `code.always` | files that cannot change behaviour; exceptions to that | documents and images; `requirements*.txt` |
 | `tests` | more test file patterns | usual names are known |
 | `risk.high`, `risk.medium` | patterns for the risk level | migrations, Docker; none |
@@ -50,7 +51,8 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 - The limits of `guard.lookupAgent` hold for every use of that agent in this repository, not only for the `investigate` skill.
 - `gh` runs inside the hook with the environment of Claude Code. A special setup, such as `GH_CONFIG_DIR`, goes under `env` in your personal Claude Code settings.
 - The documentation check knows names: paths, links, npm scripts, settings. Whether a sentence is right is the auditor's work.
-- Two sessions in one folder share the state of the checks.
+- Two sessions in one folder share the state of the checks. A worktree separates files, not permissions, ports or a development database.
+- `parallel.mjs` sees tracked files only: a new file that was never added is not compared.
 
 ## Turning it off
 One part: install again with `--without <component>`. Everything: `uninstall` from the starter kit. By hand: delete the entries that start a script in `.ai-kit/hooks/` from `.claude/settings.json`, and every hook stops.
