@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { brake, choose } from '../template/.ai-kit/autopilot.mjs'
 import { brief, candidates, rank, top, trust } from '../template/.ai-kit/discover.mjs'
 import { effect, proposals, signature } from '../template/.ai-kit/learn.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
@@ -110,23 +109,7 @@ test('brief: evidence, history, lessons, criteria, limits', () => {
   const text = brief(x, { q: Q, c: DEFAULTS, known: [{ id: 'l', lesson: 'mind the cache', when: ['src/hot.js'], why: 'PR 1', checked: new Date().toISOString(), seen: 1 }] })
   for (const part of [/# Untested hotspot: src\/hot\.js/, /5 changes, 5 of them repairs/, /changes together with: api\/far\.js/, /mind the cache/, /breaking the code on purpose/, /Change only src\/hot\.js/, /dismiss \w{8}/]) assert.match(text, part)
 })
-test('autopilot: every limit stops it, and only allowed low-risk kinds are handed out', () => {
-  const a = { ...DEFAULTS.autonomy, enabled: true }
-  const fresh = { started: new Date().toISOString(), tasks: [], open: null }
-  const fine = { lines: 10, risk: 'low', verified: true, a }
-  const task = (state) => ({ id: state, state })
-  assert.equal(brake(fresh, fine), null)
-  assert.match(brake({ ...fresh, halted: true }, fine), /halted/)
-  assert.match(brake({ ...fresh, open: 'x' }, fine), /is open/)
-  assert.match(brake({ ...fresh, tasks: Array(3).fill(task('done')) }, fine), /limit of 3 tasks/)
-  assert.match(brake({ ...fresh, started: '2020-01-01' }, fine), /minutes/)
-  assert.match(brake(fresh, { ...fine, lines: 500 }), /500 lines/)
-  assert.match(brake(fresh, { ...fine, risk: 'high' }), /high risk/)
-  assert.match(brake(fresh, { ...fine, verified: false }), /not verified/)
-  assert.match(brake({ ...fresh, tasks: Array(2).fill(task('skipped')) }, fine), /in a row/)
-  assert.equal(choose([{ id: '1', kind: 'duplicate', risk: 'low' }, { id: '2', kind: 'unused file', risk: 'high' }, { id: '3', kind: 'unused file', risk: 'low' }], fresh, a).id, '3')
-})
-test('installed: verify leaves a history, the session start shows plan and lessons, autopilot runs one task', () => using({ 'src/a.js': 'export const used = 1\nexport const dead = 2\n', 'src/index.js': "import { used } from './a.js'\nused\n", 'LESSONS.md': '# Lessons\n\n## aaaaaaaa: keep it small\n- when: src/**\n- why: PR 1\n- added: 2026-12-01\n- checked: 2026-12-01\n- seen: 1\n' }, (r) => {
+test('installed: verify leaves a history, the session start shows plan and lessons', () => using({ 'src/a.js': 'export const used = 1\nexport const dead = 2\n', 'src/index.js': "import { used } from './a.js'\nused\n", 'LESSONS.md': '# Lessons\n\n## aaaaaaaa: keep it small\n- when: src/**\n- why: PR 1\n- added: 2026-12-01\n- checked: 2026-12-01\n- seen: 1\n' }, (r) => {
   r.kit('install', '--with', 'intelligence')
   assert.ok(r.read('.claude/agents/advisor.md') && r.read('.claude/skills/autopilot/SKILL.md'))
   const check = { checks: [{ name: 'own', run: 'sh check.sh', when: ['src/**'] }], audit: { required: false } }
@@ -134,8 +117,6 @@ test('installed: verify leaves a history, the session start shows plan and lesso
   r.write('check.sh', 'echo "Error: broken 12"; exit 1\n')
   r.merged()
   r.run('switch', '-qc', 'chore/tidy')
-  const pilot = (...args) => r.node('.ai-kit/autopilot.mjs', args)
-  assert.match(pilot('start').out, /autonomous work is off/)
   r.write('src/a.js', 'export const used = 1\nexport const dead = 3\n')
   r.node('.ai-kit/verify.mjs')
   const [entry] = r.read('.git/ai-kit-learning/runs.jsonl').trim().split('\n').map(JSON.parse)
@@ -145,25 +126,6 @@ test('installed: verify leaves a history, the session start shows plan and lesso
   const start = r.hook('session.mjs', { session_id: 's' }, 'start').stdout
   assert.match(start, /Plan on this branch: tidy up - 0 of 2/)
   assert.match(start, /keep it small/)
-  r.run('checkout', '-q', '--', '.')
-  r.run('clean', '-qf', 'plan.json')
-  r.write('check.sh', 'exit 0\n')
-  r.write('.ai-kit/config.json', { ...check, autonomy: { enabled: true, kinds: ['unused definition'], maxTasks: 1 } })
-  r.merged()
-  assert.match(pilot('start').out, /at most 1 tasks/)
-  const next = pilot('next')
-  assert.equal(next.code, 0, next.out)
-  assert.match(next.out, /dead is defined and never named again/)
-  const id = /dismiss (\w{8})/.exec(next.out)[1]
-  assert.match(pilot('next').out, /STOP: task \w+ is open/)
-  r.write('src/a.js', 'export const used = 1\n')
-  assert.match(pilot('done', id).out, /commit the task/)
-  r.commit('refactor: drop dead')
-  assert.match(pilot('done', id).out, /no passed verify run/)
-  assert.equal(r.node('.ai-kit/verify.mjs').code, 0)
-  assert.equal(pilot('done', id).code, 0)
-  assert.match(pilot('next').out, /STOP: the limit of 1 tasks/)
-  assert.match(pilot('report').out, /done +unused definition: src\/a\.js[\s\S]*Nothing was pushed/)
   r.kit('uninstall')
   assert.equal(r.read('.claude/agents/advisor.md'), null)
 }))

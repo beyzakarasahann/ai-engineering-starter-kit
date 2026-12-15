@@ -57,7 +57,7 @@ export function proposals({ runs, audits, commits, known }) {
   for (const [file, list] of [...repairs].filter(([, l]) => l.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 5)) add('repaired again and again', `${file}: ${list.length} repairs`, list.slice(0, 3).join(' | '), 'read these commits together: is there one cause behind them?', [file])
   return out
 }
-export const gather = () => ({ runs: readLog('runs'), audits: readLog('audits'), commits: history(), known: lessons() })
+export const gather = (until) => ({ runs: readLog('runs'), audits: readLog('audits'), commits: history(undefined, undefined, until), known: lessons() })
 if (isMain(import.meta.url)) cli((argv) => {
   const o = options(argv, { flags: ['effect', 'json'] })
   const data = gather()

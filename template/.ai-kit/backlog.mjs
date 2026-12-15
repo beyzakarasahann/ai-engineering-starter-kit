@@ -137,7 +137,7 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     if (because.length) { refused.push({ title: x?.title ?? '(no title)', because }); continue }
     const same = twin(x, [...added, ...known])
     if (same && !(text(x.despite?.because) && x.despite.id === same.id)) {
-      const answered = { dismissed: `the owner or a check said no${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits' }[same.state] ?? 'it is on the list'
+      const answered = { dismissed: `the owner or a check said no${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits', blocked: `a run could not finish it${same.why ? `: ${same.why}` : ''}` }[same.state] ?? 'it is on the list'
       refused.push({ title: x.title, because: [`says the same as ${same.id} "${same.title}", and ${answered}. If it is something else, or something changed: "despite": {"id": "${same.id}", "because": "..."}`] })
       continue
     }

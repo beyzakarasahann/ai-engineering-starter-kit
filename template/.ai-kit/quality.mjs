@@ -13,8 +13,8 @@ const REPAIR = /^(fix|hotfix|revert|bug)\b|\b(bug|regression|hotfix)\b/i
 const BRANCH = /\b(if|elif|for|while|case|when|catch|except|match)\b|&&|\|\||\?\s/g
 
 /** [{repair, subject, files}] of the last months, newest first. Large commits are moves, not work. */
-export function history(cwd, days = DAYS) {
-  const text = git(['log', '--no-merges', '--no-renames', `--since=${days} days ago`, '-n', '3000', '--name-only', '--format=%x01%h%x00%s'], { cwd })
+export function history(cwd, days = DAYS, until = 'HEAD') {
+  const text = git(['log', '--no-merges', '--no-renames', `--since=${days} days ago`, '-n', '3000', '--name-only', '--format=%x01%h%x00%s', until, '--'], { cwd })
   return text.split('\x01').filter(Boolean).map((part) => {
     const [head, ...files] = part.split('\n').filter(Boolean)
     const [commit, subject = ''] = head.split('\0')

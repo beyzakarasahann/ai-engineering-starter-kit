@@ -41,8 +41,14 @@ export const DEFAULTS = {
   memory: { file: 'LESSONS.md', days: 180 },
   // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
   discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
-  // Off until the owner turns it on. Kinds: those of discover.mjs.
-  autonomy: { enabled: false, kinds: ['unused definition', 'unused file', 'skipped test', 'false statement', 'stale lesson', 'untested hotspot'], maxRisk: 'low', maxTasks: 3, maxMinutes: 60, maxLines: 200 },
+  // What a run of autopilot.mjs may do. mode: discovery (changes nothing), assisted (entries the owner
+  // accepted) or autonomous. kinds: types of discover.mjs, "*" for all; the ones that add functions are not
+  // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.
+  autonomy: {
+    mode: 'discovery', scope: ['**'], protect: [],
+    kinds: ['bug', 'incomplete workflow', 'user experience', 'accessibility', 'performance', 'reliability', 'maintainability', 'simplification', 'repeated failure', 'unstable check', 'untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'unused dependency', 'false statement', 'stale lesson'],
+    maxRisk: 'low', maxEffort: 3, maxTasks: 5, maxAttempts: 2, maxFailures: 3, maxMinutes: 90, maxLines: 400, maxLooks: 2, minScore: 8,
+  },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export function merge(defaults, own, path = '') {
@@ -104,7 +110,7 @@ export const isCode = (path, c = config()) => isGate(path, c) || matches(path, c
 export const isTest = (path, c = config()) => /(^|\/)(tests?|__tests__|e2e|spec)\//.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path)
   || /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(path) || /_test\.(go|rb|dart)$/.test(path) || /_spec\.rb$/.test(path) || /Tests?\.(java|kt|cs|swift)$/.test(path) || matches(path, c.tests)
 export const isPrivate = (path, c = config()) => /(^|\/)\.env(?!rc$|\.(example|sample|template)$)[^/]*$/i.test(path) || /\.(sqlite3?|pem|key|p12|pfx)$/i.test(path) || matches(path, c.privatePaths)
-const DEPENDENCIES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|poetry\.lock|uv\.lock|go\.sum|Cargo\.lock|Gemfile\.lock)$/
+export const DEPENDENCIES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|poetry\.lock|uv\.lock|go\.sum|Cargo\.lock|Gemfile\.lock)$/
 
 /**
  * Changed files since the merge base, as {path, status, blob}. Blob ids come from git, so a

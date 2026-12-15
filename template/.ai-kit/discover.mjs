@@ -7,7 +7,7 @@
 //   node .ai-kit/discover.mjs propose <file|->  adds entries after checking them (--looked product,...)
 //   node .ai-kit/discover.mjs next              the prompt for the best entry (--count n, --max-risk low, --json)
 //   node .ai-kit/discover.mjs brief|prompt <id> the task; the task with how to work on it (--json)
-//   node .ai-kit/discover.mjs accept|done <id>  and: dismiss <id> --why "..."
+//   node .ai-kit/discover.mjs accept <id ...> | done <id> | dismiss <id> --why "..."
 //   node .ai-kit/discover.mjs backlog           everything, also what was answered or is no longer true
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
@@ -78,8 +78,8 @@ export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
 const agreed = (all) => { const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
-export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind))
-export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))
+export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind && d.state !== 'blocked'))
+export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side && d.state !== 'blocked'))
 export function rank(list, { q, decisions = {}, c = config() }) {
   const place = new Map(q.hot.map((x, i) => [x.path, i]))
   const ranked = list.filter((x) => !['dismissed', 'done'].includes(decisions[x.id]?.state)).map((x) => {
@@ -92,7 +92,7 @@ export function rank(list, { q, decisions = {}, c = config() }) {
     const risk = x.idea && RISK[x.idea.risk] > RISK[found] ? x.idea.risk : found
     const type = TYPES[x.kind]
     const factors = x.idea ? { ...x.idea, sure: proof(x.idea), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
-    return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, score: worth({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }) }
+    return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, because: decisions[x.id]?.why, score: worth({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }) }
   }).sort((a, b) => b.score - a.score || RISK[a.risk] - RISK[b.risk])
   // Building on something that should go first is work done twice.
   for (const x of ranked) if (TYPES[x.kind]?.adds) x.first = ranked.find((y) => y.side === 'simplification' && y.files.some((f) => x.files.includes(f)))?.id
@@ -108,7 +108,7 @@ const users = (path, repo, c) => {
  * The task as data: what a person reads in "brief", and what a program that hands out work relies on.
  * needsOwner: a risk, or a direction of the product, that nobody but the owner decides.
  */
-export function specification(x, { q, repo = null, c = config(), known = [] }) {
+export function specification(x, { q, repo = null, c = config(), known = [], authorized = false }) {
   const k = KINDS[x.kind]
   const idea = x.idea
   const paths = x.files.filter((f) => !f.startsWith('new:'))
@@ -123,7 +123,7 @@ export function specification(x, { q, repo = null, c = config(), known = [] }) {
   const acceptance = idea ? idea.criteria : k.criteria.map((text) => ({ text }))
   return {
     version: 1, id: x.id, title: x.title, type: x.kind, perspective: sideOf(x.kind), score: x.score, risk: x.risk, state: x.state ?? 'open',
-    needsOwner: x.state !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
+    needsOwner: !authorized && x.state !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
     objective: idea ? `${idea.title}. For: ${idea.who}` : `${k.how} ${capital(k.why)}.`,
     context: {
       files: x.files, evidence: x.items, excerpts,
@@ -167,7 +167,7 @@ export function brief(x, context) {
     part('Lessons that apply', s.context.lessons),
     ...(x.idea ? [part('Problem', s.problem), part('Proposed solution', s.solution), part('Requirements', s.requirements)] : []),
     part('Limits', s.constraints),
-    part('Accepted when', s.acceptance.map((a) => a.text)),
+    part('Accepted when', s.acceptance.map((a, i) => `${i + 1}. ${a.text}`).join('\n')),
     part('Verify', s.verification),
     part('Risk', `${s.risk}.${s.risk === 'high' ? ' The owner decides before anything is changed.' : ''}`),
     part('Done when', s.done),
@@ -189,8 +189,9 @@ export function prompt(x, context) {
   ].join('\n\n')
 }
 
-export function survey({ repo = tree(), c = config() } = {}) {
-  const data = gather()
+/** until: the last commit that counts as history. A run leaves out its own, or its work would look like unrest that needs more work. */
+export function survey({ repo = tree(), c = config(), until } = {}) {
+  const data = gather(until)
   const q = quality(repo, data.commits, { c })
   const known = lessons()
   const stale = known.filter((l) => (Date.now() - Date.parse(l.checked)) / 86_400_000 > c.memory.days).map((l) => `${l.id}: ${l.lesson} (last confirmed ${l.checked})`)
@@ -211,7 +212,7 @@ const everything = (s) => {
   return [...now.map((x) => ({ ...x, ...said(x.id) })), ...Object.entries(s.decisions).filter(([id, d]) => d.title && !now.some((x) => x.id === id)).map(([id, d]) => ({ id, files: [], ...d }))]
 }
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
-export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
+export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => x.state !== 'blocked' && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
 export function decide(id, state, why, list) {
   const kept = backlog()
@@ -236,7 +237,7 @@ const EXAMPLE = `[{
   "files": ["src/file", "new:src/other"], "requirements": ["..."], "notDoing": ["..."],
   "criteria": [{"text": "...", "check": "command that fails now and passes then"}, {"text": "...", "manual": "what a person looks at"}]
 }]`
-function look(s, only) {
+export function look(s, only = []) {
   const { c, repo, q, findings } = s
   const p = profile(repo, { c })
   for (const side of only) if (!SIDES[side]) throw new Error(`no perspective "${side}"; there are ${Object.keys(SIDES).join(', ')}`)
@@ -264,7 +265,7 @@ function look(s, only) {
     `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project.' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
 }
-const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
+const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
 const sides = (text) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean)
 
 if (isMain(import.meta.url)) cli((argv) => {
@@ -274,8 +275,8 @@ if (isMain(import.meta.url)) cli((argv) => {
   const one = () => { const x = s.list.find((y) => y.id === id) ?? s.outdated.find((y) => y.id === id); if (!x) throw new Error(`no open entry ${id ?? ''}`); if (x.outdated) throw new Error(`${id} is no longer true: ${x.outdated.join('; ')}. Mark it done or dismiss it, or propose it again as it is now.`); return x }
   if (['accept', 'done', 'dismiss'].includes(command)) {
     if (command === 'dismiss' && !o.why) throw new Error('--why: the next survey learns from it')
-    decide(id, { accept: 'accepted', done: 'done', dismiss: 'dismissed' }[command], o.why, [...s.list, ...s.outdated])
-    return `${id}: ${command}`
+    for (const x of command === 'accept' && o._.length > 2 ? o._.slice(1) : [id]) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed' }[command], o.why, [...s.list, ...s.outdated])
+    return `${o._.slice(1).join(', ')}: ${command}`
   }
   if (command === 'look') return look(s, sides(o.sides))
   if (command === 'propose') {

@@ -6,6 +6,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
+import { barred, barredCommand, describe, limitsOf, runOf } from '../limits.mjs'
+import { options, save } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
 export function parse(line) {
@@ -149,7 +151,8 @@ function judgeGit(args, branchOf, main, folders, elsewhere) {
   return null
 }
 
-const RECEIPT_PATH = new RegExp(RECEIPTS)
+// The state of a run counts as a receipt: whoever could write it could give itself more time.
+const RECEIPT_PATH = new RegExp(`${RECEIPTS}|ai-kit-learning/(autopilot|opportunities)`)
 const READERS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'jq', 'wc', 'git'])
 const touchesReceipts = (words) => [...words, ...words.redirects].some((w) => RECEIPT_PATH.test(w))
   && !(READERS.has(words[0].split('/').pop()) && !words.redirects.some((w) => RECEIPT_PATH.test(w) || /(^|[^2&])>/.test(w)))
@@ -235,6 +238,7 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
     if (name === 'find' && (args.includes('-delete') || args.some((a, i) => /^-(exec|execdir|ok)$/.test(a) && /(^|\/)rm$/.test(args[i + 1] ?? '')))) found.push(ask('Permanently deletes the files it finds.'))
     if (name === 'alembic' && args.includes('downgrade')) found.push(ask('A downgrade can drop columns and their data.'))
     if (['psql', 'sqlite3', 'mysql'].includes(name) && SQL.test(line)) found.push(ask('Destructive SQL.'))
+    if (name === 'node') found.push(judgeStart(args, settings))
     if (['dropdb', 'pg_restore'].includes(name)) found.push(ask('Replaces or drops a database.'))
     if ((name === 'docker' || name === 'docker-compose') && ((args.includes('down') && args.some((a) => a === '-v' || a === '--volumes')) || (args[0] === 'volume' && ['rm', 'prune'].includes(args[1])) || (args[0] === 'system' && args[1] === 'prune'))) found.push(ask('Deletes stored data volumes.'))
     if (['vercel', 'netlify', 'flyctl', 'kubectl', 'ansible-playbook'].includes(name) || (name === 'npm' && args[0] === 'publish')) found.push(ask('Deploys or publishes outside this machine.'))
@@ -250,6 +254,38 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
     }
   }
   return found.find((f) => f?.decision === 'deny') ?? found.find((f) => f) ?? null
+}
+
+/** The two places where the owner gives a yes: that a run may work alone, and that an entry is to be built. */
+function judgeStart(args, settings) {
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover)\.mjs$/.test(a))
+  if (i < 0) return null
+  const [command, ...rest] = args.slice(i + 1)
+  if (/discover/.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
+  if (command !== 'start') return null
+  try {
+    const limits = limitsOf(settings.autonomy, options(rest))
+    return limits.mode === 'discovery' ? null : ask(`Starts a run that goes from task to task without asking. ${describe(limits)}. It does not push, merge or publish.`)
+  } catch { return null /* the script refuses it with the reason */ }
+}
+/**
+ * The limits of a run, for the session that works on it. What would be asked is refused instead: nobody may
+ * be there to answer, and the run can go on with another task.
+ */
+export function judgeRun(run, { line = null, path = null, verdict = null, root = ROOT, settings = config() }) {
+  if (!run) return verdict
+  if (path !== null) {
+    const inside = relative(realPath(root), realPath(resolve(root, path)))
+    if (inside.startsWith('..')) return verdict
+    if (run.halted) return deny('The owner halted this run. Finish it with: node .ai-kit/autopilot.mjs report')
+    const why = barred(inside, run.limits, settings)
+    if (why) return deny(`This run must not change ${inside}: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
+  }
+  for (const words of line === null ? [] : parse(line)) {
+    const why = barredCommand(words, run.limits)
+    if (why) return deny(`Not during this run: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
+  }
+  return verdict?.decision === 'ask' ? deny(`This needs the owner, and the run works without them: ${verdict.reason} Block the task with that reason and go on, or find a way that does not need it.`) : verdict
 }
 
 /** Pure part, so it can be tested without GitHub. */
@@ -304,11 +340,16 @@ function main(input) {
   const path = given.file_path || given.notebook_path || ''
   const cwd = input.cwd || ROOT
   const here = checkoutOf(input.cwd)
-  const verdict = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent, root: here, cwd })
+  const general = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent, root: here, cwd })
     : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd, root: checkoutWith(path, cwd) })
     // Their patterns override .gitignore, so a search could end in a private folder.
     : ['Grep', 'Glob'].includes(input.tool_name) ? (isLookup(agent) ? NO_LOOKUP : null)
     : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
+  const bash = input.tool_name === 'Bash'
+  const edits = !bash && !['Read', 'Grep', 'Glob'].includes(input.tool_name)
+  const verdict = bash || edits ? judgeRun(runOf(input.session_id, here), { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general
+  // Whoever works with the run is the one its limits and its continuation apply to.
+  if (bash && verdict?.decision !== 'deny' && parse(given.command || '').some((w) => /(^|\/)autopilot\.mjs$/.test(w[1] ?? '') && ['start', 'next', 'done', 'skip', 'block'].includes(w[2]))) save('autopilot-session', { id: input.session_id }, here)
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))
 }
 if (isMain(import.meta.url)) {

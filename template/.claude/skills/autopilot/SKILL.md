@@ -1,12 +1,18 @@
 ---
 name: autopilot
-description: Works through small low-risk improvements alone, within the limits the owner set, and ends with a report.
+description: Develops the product by itself for one authorized batch - discovers, chooses, builds, checks, keeps or takes back, and goes on with the next improvement until the limits are reached or nothing is worth it.
+argument-hint: "[what matters in this batch, or limits such as: 3 tasks, only accessibility, 45 minutes]"
 disable-model-invocation: true
 ---
-`node .ai-kit/autopilot.mjs` hands out the tasks and holds the limits. Its STOP is final: do not change the configuration, the branch or the records to get around it.
+The owner's words for this batch: $ARGUMENTS
 
-1. On a new branch: `node .ai-kit/autopilot.mjs start`.
-2. `next` prints one task. Check its evidence first. Wrong, or larger than it looked: `skip <id> --why "..."`. That costs nothing; a forced change does.
-3. Do only this task. Run `node .ai-kit/verify.mjs`, commit, then `done <id>`.
-4. Repeat until `STOP`.
-5. `report`. Give it to the owner with what each task changed, what was skipped and why, and what is not verified. Do not push, merge, publish or install anything.
+`node .ai-kit/autopilot.mjs` chooses the tasks, judges the results and holds the limits. Your part is the thinking and the building.
+
+1. **Begin.** `node .ai-kit/autopilot.mjs status`. An open run on this branch: go on with `next`. Otherwise translate the owner's words into options: `start --goal "..." --mode discovery|assisted|autonomous --tasks 3 --minutes 45 --scope "src/**" --kinds accessibility,bug`. Leave out what they did not say; the settings apply. Outside the mode discovery it needs a clean branch that is not a main branch: create `auto/<topic>`. The owner confirms the start once. Do not ask them again.
+2. **`DISCOVER`**: do the look it prints, yourself, in one pass, as the skill `improve-codebase` describes in its steps 1 to 5. Hand in what is worth it, also what this run may not build. An empty list is a valid result. Then `next`.
+3. **A task**: check its evidence, then build it as its strategy says. Use `investigate` for questions that need many files. Decide ordinary questions yourself, in the way the neighbouring code does it, and name the decision in the commit. Commit with the last line `Task: <id>`.
+4. **`done`**: it runs the criteria and the checks. `--met` is for what you saw yourself, `--unchecked` for what nobody saw. Never claim the first for the second.
+5. **`NOT ACCEPTED`**: find out why before you change anything. The check is not the problem unless you can show it, and then the task is blocked, not the check changed.
+6. **Blocked or refused by a limit**: `block` it with what is missing and go on with the next one. Do not look for a way around a limit, and do not change settings, records or branch.
+7. Every answer prints the next step. Go on until it says `STOP`.
+8. **At the end**, when something would have helped several tasks: `node .ai-kit/memory.mjs add`, one commit. Then give the owner the report in their words: what is better now for whom, what was taken back and why, what nobody has checked, what needs their decision, the recommended next step. The rest of the way to the main branch is the skill `finish-batch`, when they ask for it.
