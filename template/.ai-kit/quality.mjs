@@ -14,12 +14,16 @@ const BRANCH = /\b(if|elif|for|while|case|when|catch|except|match)\b|&&|\|\||\?\
 
 /** [{repair, subject, files}] of the last months, newest first. Large commits are moves, not work. */
 export function history(cwd, days = DAYS, until = 'HEAD') {
-  const text = git(['log', '--no-merges', '--no-renames', `--since=${days} days ago`, '-n', '3000', '--name-only', '--format=%x01%h%x00%s', until, '--'], { cwd })
-  return text.split('\x01').filter(Boolean).map((part) => {
-    const [head, ...files] = part.split('\n').filter(Boolean)
-    const [commit, subject = ''] = head.split('\0')
-    return { commit, subject, repair: REPAIR.test(subject), files }
+  const text = git(['log', '--no-merges', '--no-renames', `--since=${days} days ago`, '-n', '3000', '--name-only', '--format=%x01%H%x00%s%x00%b%x02', until, '--'], { cwd })
+  const all = text.split('\x01').filter(Boolean).map((part) => {
+    const [head, files = ''] = part.split('\x02')
+    const [sha, subject = '', body = ''] = head.split('\0')
+    return { sha, subject, body, files: files.split('\n').filter(Boolean) }
   })
+  // What autopilot.mjs did, or took back, says nothing about where the project itself is restless.
+  const own = new Set(all.filter((x) => /^Task: [0-9a-f]{8}$/m.test(x.body)).map((x) => x.sha))
+  return all.filter((x) => !own.has(x.sha) && !own.has(/^This reverts commit ([0-9a-f]{40})/m.exec(x.body)?.[1]))
+    .map(({ sha, subject, files }) => ({ commit: sha.slice(0, 7), subject, repair: REPAIR.test(subject), files }))
 }
 export const complexity = (text) => (text.match(BRANCH) ?? []).length
 

@@ -46,7 +46,7 @@ export const DEFAULTS = {
   // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.
   autonomy: {
     mode: 'discovery', scope: ['**'], protect: [],
-    kinds: ['bug', 'incomplete workflow', 'user experience', 'accessibility', 'performance', 'reliability', 'maintainability', 'simplification', 'repeated failure', 'unstable check', 'untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'unused dependency', 'false statement', 'stale lesson'],
+    kinds: ['bug', 'incomplete workflow', 'user experience', 'accessibility', 'performance', 'reliability', 'maintainability', 'simplification', 'repeated failure', 'unstable check', 'untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'false statement', 'stale lesson'],
     maxRisk: 'low', maxEffort: 3, maxTasks: 5, maxAttempts: 2, maxFailures: 3, maxMinutes: 90, maxLines: 400, maxLooks: 2, minScore: 8,
   },
 }

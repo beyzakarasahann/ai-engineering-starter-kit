@@ -76,10 +76,11 @@ export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
 }))
 /** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
-const agreed = (all) => { const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
+// What a run finished without being asked to is its own work and nobody's approval.
+const agreed = (list) => { const all = list.filter((d) => d.by !== 'run' && d.state !== 'blocked'); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
-export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind && d.state !== 'blocked'))
-export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side && d.state !== 'blocked'))
+export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind))
+export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))
 export function rank(list, { q, decisions = {}, c = config() }) {
   const place = new Map(q.hot.map((x, i) => [x.path, i]))
   const ranked = list.filter((x) => !['dismissed', 'done'].includes(decisions[x.id]?.state)).map((x) => {
@@ -102,13 +103,13 @@ export function rank(list, { q, decisions = {}, c = config() }) {
 const users = (path, repo, c) => {
   const stem = path.split('/').pop().replace(/\.\w+$/, '')
   if (stem.length < 4 || ['index', 'main', 'page', 'route', 'utils', 'types'].includes(stem)) return []
-  return repo.paths.filter((p) => p !== path && SOURCE.test(p) && !isTest(p, c) && new RegExp(`['"/.]${stem.replace(/[^\w]/g, '.')}(\\.\\w+)?['"]|import.*\\b${stem.replace(/[^\w]/g, '.')}\\b`).test(repo.text(p))).slice(0, 5)
+  return repo.paths.filter((p) => p !== path && !p.startsWith('.ai-kit/') && SOURCE.test(p) && !isTest(p, c) && new RegExp(`['"/.]${stem.replace(/[^\w]/g, '.')}(\\.\\w+)?['"]|import.*\\b${stem.replace(/[^\w]/g, '.')}\\b`).test(repo.text(p))).slice(0, 5)
 }
 /**
  * The task as data: what a person reads in "brief", and what a program that hands out work relies on.
  * needsOwner: a risk, or a direction of the product, that nobody but the owner decides.
  */
-export function specification(x, { q, repo = null, c = config(), known = [], authorized = false }) {
+export function specification(x, { q, repo = null, c = config(), known = [], run = false }) {
   const k = KINDS[x.kind]
   const idea = x.idea
   const paths = x.files.filter((f) => !f.startsWith('new:'))
@@ -123,7 +124,7 @@ export function specification(x, { q, repo = null, c = config(), known = [], aut
   const acceptance = idea ? idea.criteria : k.criteria.map((text) => ({ text }))
   return {
     version: 1, id: x.id, title: x.title, type: x.kind, perspective: sideOf(x.kind), score: x.score, risk: x.risk, state: x.state ?? 'open',
-    needsOwner: !authorized && x.state !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
+    needsOwner: !run && x.state !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
     objective: idea ? `${idea.title}. For: ${idea.who}` : `${k.how} ${capital(k.why)}.`,
     context: {
       files: x.files, evidence: x.items, excerpts,
@@ -139,7 +140,7 @@ export function specification(x, { q, repo = null, c = config(), known = [], aut
       ...(idea?.notDoing ?? []).map((n) => `Not part of it: ${n}`),
       ...(x.first ? [`Entry ${x.first} simplifies the same place. Settle that first.`] : []),
       'No new dependency, service, cost or published change without the owner.',
-      `If the evidence turns out wrong, change nothing: \`node .ai-kit/discover.mjs dismiss ${x.id} --why "..."\`. That is a good result.`,
+      `If the evidence turns out wrong, change nothing: \`node .ai-kit/${run ? 'autopilot.mjs skip' : 'discover.mjs dismiss'} ${x.id} --why "..."\`. That is a good result.`,
       'If it needs more than one sitting or touches other areas, stop and report what you found.',
     ],
     acceptance,
@@ -185,8 +186,8 @@ export function prompt(x, context) {
       ...(s.risk === 'high' || s.requirements.length > 4 ? ['Plan it with `node .ai-kit/plan.mjs` before the first change.'] : []),
       'Work on a branch that is not a main branch. Do not push, merge or publish unless you were told to.',
     ].map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
-    `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/discover.mjs done ${s.id}\`.`,
-  ].join('\n\n')
+    context.run ? '' : `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/discover.mjs done ${s.id}\`.`,
+  ].filter(Boolean).join('\n\n')
 }
 
 /** until: the last commit that counts as history. A run leaves out its own, or its work would look like unrest that needs more work. */
@@ -214,14 +215,14 @@ const everything = (s) => {
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
 export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => x.state !== 'blocked' && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
-export function decide(id, state, why, list) {
+export function decide(id, state, why, list, by) {
   const kept = backlog()
   const x = list.find((y) => y.id === id)
   const before = kept.decisions[id]
   const kind = x?.kind ?? kept.ideas[id]?.type ?? before?.kind
   if (!kind) throw new Error(`no entry ${id ?? ''}`)
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
-  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, at: new Date().toISOString() }
+  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(by && before?.state !== 'accepted' ? { by } : {}), at: new Date().toISOString() }
   save('opportunities', kept)
   log('opportunities', { id, kind, state, why })
 }
@@ -309,7 +310,7 @@ if (isMain(import.meta.url)) cli((argv) => {
   if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, backlog')
   if (o.json) return JSON.stringify(s.list, null, 1)
   const shown = o.all ? s.list : top(s.list)
-  const answered = Object.values(s.decisions)
+  const answered = Object.values(s.decisions).filter((d) => d.by !== 'run' && d.state !== 'blocked')
   return [
     ...shown.map(row),
     s.list.length > shown.length ? `... ${s.list.length - shown.length} more with --all` : '',

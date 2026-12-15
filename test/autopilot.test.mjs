@@ -120,7 +120,7 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   r.run('clean', '-qf')
   const first = pilot('start', '--goal', 'alpha')
   assert.match(first.out, /Polite alpha[\s\S]*autopilot\.mjs done/)
-  assert.doesNotMatch(first.out, /NOT AGREED/)
+  assert.doesNotMatch(first.out, /NOT AGREED|discover\.mjs dismiss/)
   const id = open()
   assert.match(pilot('done', id, '--did', 'x').out, /no commit since/)
   // Somebody else commits meanwhile: that stays, whatever happens to the task.
@@ -140,6 +140,9 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   assert.match(pilot('done', open(), '--did', 'politely').out, /KEPT[\s\S]*STOP: the limit of 2 tasks[\s\S]*Failed approaches:\n- \w+: rude again[\s\S]*Checks on the present content: passed[\s\S]*Nothing was pushed/)
   assert.match(pilot('status').out, /no run is open\. The last one/)
   assert.match(r.node('.ai-kit/discover.mjs', ['backlog']).out, /\(blocked: 2 attempt/)
+  const list = r.node('.ai-kit/discover.mjs', ['--all']).out
+  assert.doesNotMatch(list, /answers so far/, 'what a run did is no approval')
+  assert.doesNotMatch(r.node('.ai-kit/quality.mjs').out, /f[012]\.js/, 'and no sign of an unstable project')
   assert.deepEqual(r.read('.git/ai-kit-learning/attempts.jsonl').trim().split('\n').map((l) => JSON.parse(l).state), ['blocked', 'done', 'done'])
 }))
 test('installed: closed places, uncommitted work, weakened tests and false claims are not accepted', () => using({ ...CODE, 'test/a.test.js': "test('a', () => { assert.ok(1) })\n" }, (r) => {
@@ -174,7 +177,10 @@ test('installed: discovery looks, changes nothing and ends; the hooks hold the r
   assert.equal(stop(), '', 'nothing happened since')
   propose([idea(0)])
   assert.match(pilot('next').out, /DISCOVER: the last look/)
-  assert.match(pilot('next').out, /STOP: the last look handed in nothing[\s\S]*Best entries:\n- \w{8} Polite alpha/)
+  // A new session asks again without having looked: the look is repeated, and not for ever.
+  assert.match(pilot('next').out, /DISCOVER: nothing was handed in for this look yet/)
+  assert.match(pilot('next').out, /here it is again/)
+  assert.match(pilot('next').out, /STOP: the look was asked for three times[\s\S]*Best entries:\n- \w{8} Polite alpha/)
   assert.equal(r.run('status', '--porcelain'), '')
   assert.equal(stop(), '')
 }))

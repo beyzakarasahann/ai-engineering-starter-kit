@@ -172,7 +172,7 @@ function close(run, t, state, why) {
   run.open = null
   // A plan or loop made for this task would be in the way of the next one; an older one is the owner's.
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
-  decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t])
+  decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
   log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed }) => ({ did, failed })) })
 }
@@ -185,18 +185,19 @@ function finish(run, stop, code = 1) {
   const unproved = finished(run, 'done').flatMap((t) => t.criteria.filter((k) => k.result !== 'proved').map((k) => `${t.id} "${k.text}": ${k.result}${k.how ? `, ${k.how}` : ''}`))
   const rest = s.list.filter((x) => !run.tasks.some((t) => t.id === x.id) && x.state !== 'blocked')
   const next = rest[0]
+  const within = rest.find((x) => !ineligible(x, run))
   const now = snapshot()
   const part = (name, list) => (list.length ? `${name}:\n${list.map((x) => `- ${x}`).join('\n')}` : '')
   const text = [
     `STOP: ${stop}`,
-    `${l.mode} on ${run.branch}${run.goal ? `, goal: ${run.goal}` : ''}. Used: ${minutesOf(run)} of ${l.maxMinutes} minutes, ${finished(run, 'done').length} of ${l.maxTasks} tasks, ${linesOf(run)} of ${l.maxLines} lines.`,
+    `${l.mode} on ${run.branch}${run.goal ? `, goal: ${run.goal}` : ''}. Used: ${minutesOf(run)} of ${l.maxMinutes} minutes, ${finished(run, 'done').length} of ${l.maxTasks} tasks, ${linesOf(run)} of ${l.maxLines} lines (tests not counted).`,
     part('Tasks', run.tasks.map(row)),
     part('Failed approaches', run.tasks.flatMap((t) => t.attempts.filter((a) => a.failed).map((a) => `${t.id}: ${a.did} -> ${a.failed}`))),
     part('Accepted without a command that proves it', unproved),
     part('Changed beyond the places the task named', finished(run, 'done').flatMap((t) => (t.unexpected ?? []).map((f) => `${t.id}: ${f}`))),
     open ? `Left open, with its changes: ${open.id} ${open.title}` : '',
     l.mode === 'discovery' ? part('Best entries', rest.slice(0, 5).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)) : '',
-    next ? `Recommended next: ${next.id} ${next.title}${ineligible(next, run) ? ` - not in this run, because: ${ineligible(next, run)}` : ''}` : 'Recommended next: look again when something has changed',
+    next ? `Recommended next: ${next.id} ${next.title}${ineligible(next, run) ? ` - for you to decide, because for a run it ${/^(is|was|waits)/.test(ineligible(next, run)) ? '' : 'is out of bounds: '}${ineligible(next, run)}${within ? `. Within the same limits: ${within.id} ${within.title}` : ''}` : ''}` : 'Recommended next: look again when something has changed',
     l.mode === 'discovery' ? '' : `Checks on the present content: ${!now.id ? 'nothing to check' : readState(`verify-${now.id}`)?.result ?? 'NOT RUN'}${needsAudit(now.risk) ? `; the branch is ${now.risk.level} risk and needs the auditor before a merge` : ''}`,
     git(['log', '--oneline', `${run.from}..HEAD`]).trim(),
     'Nothing was pushed, merged or published; that is the owner\'s decision.',
@@ -215,7 +216,7 @@ function strategy(x, s) {
   return 'directly, as one small change'
 }
 function handOut(run, t, x, s) {
-  const spec = specification(x, { ...s, authorized: true })
+  const spec = specification(x, { ...s, run: true })
   const l = run.limits
   const tried = readLog('attempts').filter((a) => a.state !== 'done' && (a.id === t.id || a.files?.some((f) => t.files.includes(f)))).slice(-4)
   return [
@@ -226,8 +227,8 @@ function handOut(run, t, x, s) {
     t.attempts.length ? `This task, earlier attempts:\n${t.attempts.map((a) => `- ${a.did} -> ${a.failed}`).join('\n')}` : '',
     commitsOf(t).length ? `Already committed for it: ${commitsOf(t).map((c) => c.slice(0, 8)).join(', ')}` : '',
     `Strategy: ${strategy(x, spec)}.`,
-    prompt(x, { ...s, authorized: true }),
-    `# To finish\nThis replaces the last step of the report above. Commit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task. Evidence wrong: \`skip ${t.id} --why\`. Cannot be done within the limits: \`block ${t.id} --why\`. Neither is a failure; a forced change is.`,
+    prompt(x, { ...s, run: true }),
+    `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
   ].filter(Boolean).join('\n\n')
 }
 /** The step after every step: hand out a task, ask for a look at the project, or stop. */
@@ -251,13 +252,16 @@ function advance(run) {
   }
   const { ideas, looked } = backlog()
   const seen = JSON.stringify([Object.keys(ideas).length, looked])
-  if (run.idle && seen === run.seen) return finish(run, 'the last look handed in nothing', 0)
-  if (run.idle >= run.limits.maxLooks) return finish(run, run.limits.mode === 'discovery' ? 'the look is complete' : 'no meaningful improvement is left that this run may do', 0)
+  // Nothing was handed in, not even an empty list: a new session or a compaction came in between. The same look again.
+  const again = run.idle > 0 && seen === run.seen
+  if (again && run.asked >= 3) return finish(run, 'the look was asked for three times and nothing was handed in', 0)
+  if (!again && run.idle >= run.limits.maxLooks) return finish(run, run.limits.mode === 'discovery' ? 'the look is complete' : 'no meaningful improvement is left that this run may do', 0)
   if (run.limits.mode === 'assisted') return finish(run, 'no accepted entry is left', 0)
-  run.idle++
+  run.asked = again ? run.asked + 1 : 1
+  if (!again) run.idle++
   run.seen = seen
   keep(run)
-  return { text: `DISCOVER: ${run.idle > 1 ? 'the last look brought nothing this run may do. Look from other sides' : 'the list has nothing for this run'}${run.goal ? `, with this goal in mind: ${run.goal}` : ''}. ${describe(run.limits)}. Bring also what is worth doing and lies outside of it: that is for the owner. Do the look, hand in the result, also an empty one, then: node .ai-kit/autopilot.mjs next\n\n${look(s)}` }
+  return { text: `DISCOVER: ${again ? 'nothing was handed in for this look yet, so here it is again' : run.idle > 1 ? 'the last look brought nothing this run may do. Look from other sides' : 'the list has nothing for this run'}${run.goal ? `, with this goal in mind: ${run.goal}` : ''}. ${describe(run.limits)}. Bring also what is worth doing and lies outside of it: that is for the owner. Do the look, hand in the result, also an empty one, then: node .ai-kit/autopilot.mjs next\n\n${look(s)}` }
 }
 
 export const status = (run) => [
@@ -291,7 +295,7 @@ export function main(argv) {
   }
   if (!run) {
     const last = load('autopilot-last')
-    if (['status', 'report'].includes(command) && last) return `no run is open. The last one ended ${last.ended.slice(0, 16)}:\n${last.report}`
+    if (['status', 'report'].includes(command) && last) return `no run is open. The last one ended ${new Date(last.ended).toLocaleString('sv')}:\n${last.report}`
     throw new Error('no run is open')
   }
   if (command === 'status') return status(run)
