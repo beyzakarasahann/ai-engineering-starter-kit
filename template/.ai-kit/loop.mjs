@@ -28,7 +28,8 @@ export function keepState(ref, cwd = ROOT) {
     return commit
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
-export const lastNumber = (text) => { const all = text.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi); return all ? Number(all.at(-1)) : null }
+/** "1,234.5" is one number: a comma before exactly three digits separates thousands. */
+export const lastNumber = (text) => { const all = text.match(/-?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:e[+-]?\d+)?/gi); return all ? Number(all.at(-1).replaceAll(',', '')) : null }
 const better = (a, b, how) => (b === null ? a !== null : a !== null && (how === 'lower' ? a < b : a > b))
 
 /** The best round: all checks pass, then the score. An invalid round never counts. */

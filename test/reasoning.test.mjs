@@ -31,6 +31,9 @@ test('case: a guess can be recorded as a guess', () => using({ 'a.txt': '1' }, (
 test('loop: measures, keeps the best round, and stops on target, on no progress and on weakened checks', () => using({ 'score.txt': '10\n', 'ok.sh': 'exit 0\n', 'test/a.test.js': "test('a', () => { assert.ok(1); assert.ok(2) })\n" }, (r) => {
   const run = (...args) => text(loopMain(args, r.dir))
   assert.equal(lastNumber('3 runs, median 12.5 ms'), 12.5)
+  assert.equal(lastNumber('took 1,234.5 ms'), 1234.5)
+  assert.equal(lastNumber('-1,234,567'), -1234567)
+  assert.deepEqual(['1, 234', '1234,567', '1,2345', '2e-3', '1234'].map(lastNumber), [234, 567, 2345, 0.002, 1234], 'no separator, read as before')
   assert.throws(() => run('start', 'x'), /needs a goal and at least one/)
   assert.throws(() => run('start', 'x', '--check', 'git push --force origin x'), /not run/)
   const start = ['start', 'smaller', '--check', 'sh ok.sh', '--score', 'cat score.txt', '--better', 'lower', '--target', '5']
