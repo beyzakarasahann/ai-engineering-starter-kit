@@ -10,7 +10,8 @@ import { tree } from './docs.mjs'
 import { cli, load, options, save, shortId, today } from './state.mjs'
 
 const SOURCE = /\.([cm]?[jt]sx?|py|go|rs|rb|java|kt|cs|php|swift|dart|scala|vue|svelte)$/
-const SKIP = ['.ai-kit/**', '.claude/**', '**/{vendor,generated,third_party,node_modules,migrations,versions}/**', '**/*.min.*', '**/*.d.ts', '**/*{_pb2,.generated,.gen}.*']
+const KIT = ['.ai-kit/**', '.claude/**']
+const SKIP = [...KIT, '**/{vendor,generated,third_party,node_modules,migrations,versions}/**', '**/*.min.*', '**/*.d.ts', '**/*{_pb2,.generated,.gen}.*']
 /** Started by a tool or by its place, so nobody names them. */
 const ENTRY = /(^|\/)(index|main|app|server|cli|mod|lib|__init__|__main__|conftest|setup|manage|wsgi|asgi|page|layout|route|loading|error|not-found|middleware|[\w.-]+\.config|[\w.-]+rc)\.\w+$|(^|\/)(pages|routes|commands|scripts|bin|api)\//
 const MAGIC = new Set(['main', 'default', 'setup', 'teardown', 'handler', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'metadata', 'viewport', 'loader', 'action', 'config', 'up', 'down', 'upgrade', 'downgrade', 'revision', 'generateMetadata', 'generateStaticParams', 'getServerSideProps', 'getStaticProps', 'getStaticPaths', 'dynamic', 'revalidate', 'runtime', 'toString', 'init', 'Meta', 'Config'])
@@ -36,9 +37,10 @@ export function hygiene(repo, { c = config(), age = () => null } = {}) {
   const source = texts.filter(([p]) => SOURCE.test(p) && isCode(p, c) && !matches(p, SKIP) && !matches(p, c.hygiene.ignore))
   const product = source.filter(([p]) => !isTest(p, c))
 
+  // Prose and the kit's own files use ordinary words; they do not keep code alive.
   // Where every word stands: word -> {count, files}. One pass, and all the questions below are lookups.
   const words = new Map()
-  for (const [path, text] of texts) for (const [w] of text.matchAll(/[A-Za-z_$][\w$-]*/g)) for (const part of w.includes('-') ? [w, ...w.split('-')] : [w]) {
+  for (const [path, text] of texts) if (!/\.(md|txt|rst)$/.test(path) && !matches(path, KIT)) for (const [w] of text.matchAll(/[A-Za-z_$][\w$-]*/g)) for (const part of w.includes('-') ? [w, ...w.split('-')] : [w]) {
     const seen = words.get(part) ?? words.set(part, { count: 0, files: new Set() }).get(part)
     seen.count++; seen.files.add(path)
   }
