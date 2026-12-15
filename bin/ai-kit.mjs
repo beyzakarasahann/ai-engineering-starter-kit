@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Installs, updates and removes the kit in another repository. Plans everything first; with a
 // conflict or --dry-run nothing is written.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { merge, DEFAULTS } from '../template/.ai-kit/lib.mjs'
@@ -25,11 +25,13 @@ const COMPONENTS = {
   'claude-md': 'working method, as a marked block in CLAUDE.md',
   progress: 'PROGRESS.md, if there is none',
   ci: 'GitHub workflow with the integrity and documentation gates (off unless asked for)',
+  'worktree-links': 'worktrees share the folders of proofLinks, such as node_modules (off unless asked for)',
+  trial: 'not proven yet: model choice, parallel-work skill, instructions for compaction (off unless asked for)',
   'git-hooks': 'pre-commit and pre-push for everyone in this clone (off unless asked for)',
 }
-const OPTIONAL = ['ci', 'git-hooks']
+const OPTIONAL = ['ci', 'git-hooks', 'worktree-links', 'trial']
 const FILES = [
-  [null, /^\.ai-kit\//], ['auditor', /^\.claude\/agents\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
+  [null, /^\.ai-kit\//], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
 ]
 const NODE = (script, ...args) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.ai-kit/hooks/${script}`, ...args] })
 const HOOKS = {
@@ -41,6 +43,7 @@ const HOOKS = {
     ['SessionStart', { hooks: [{ ...NODE('session.mjs', 'start'), timeout: 20 }] }],
     ['Stop', { hooks: [{ ...NODE('session.mjs', 'stop'), timeout: 20 }] }],
   ],
+  trial: [['PreCompact', { hooks: [{ ...NODE('session.mjs', 'compact'), timeout: 10 }] }]],
   auditor: [['SubagentStop', { matcher: 'auditor', hooks: [{ ...NODE('session.mjs', 'audit'), timeout: 20 }] }]],
 }
 
@@ -97,7 +100,7 @@ export function detect(root, on) {
   if (read(root, 'Cargo.toml') !== null) out.checks.push({ name: 'cargo check', run: 'cargo check', when: ['**/*.rs', '**/Cargo.toml'], quick: true }, { name: 'cargo test', run: 'cargo test', when: ['**/*.rs', '**/Cargo.toml'] })
   if (links.length) out.proofLinks = links
   if (!on.includes('auditor')) out.audit = { required: false }
-  const always = withBlock(read(root, 'CLAUDE.md') ?? '', on.includes('claude-md')).length
+  const always = withBlock(read(root, 'CLAUDE.md') ?? '', on).length
   if (always > DEFAULTS.docs.alwaysLoadedLimit) out.docs = { alwaysLoadedLimit: Math.ceil(always / 500) * 500 }
   return { $help: 'Every setting is explained in .ai-kit/README.md. Lists here replace the default lists.', ...out }
 }
@@ -109,9 +112,10 @@ function withoutBlock(text) {
   const before = text.slice(0, from).replace(/\n\n$/, '\n')
   return before + text.slice(to + END.length).replace(/^\n/, '')
 }
-function withBlock(text, on = true) {
-  if (!on) return withoutBlock(text)
-  const block = `${START}\n${readFileSync(join(TEMPLATE, 'claude-md.md'), 'utf8')}${END}\n`
+function withBlock(text, on) {
+  if (!on.includes('claude-md')) return withoutBlock(text)
+  const parts = ['claude-md.md', ...(on.includes('trial') ? ['claude-md-trial.md'] : [])].map((f) => readFileSync(join(TEMPLATE, f), 'utf8'))
+  const block = `${START}\n${parts.join('\n')}${END}\n`
   const from = text.indexOf(START)
   const to = text.indexOf(END)
   if (from >= 0 && to > from) return text.slice(0, from) + block + text.slice(to + END.length).replace(/^\n/, '')
@@ -131,6 +135,22 @@ export function withHooks(settings, on) {
   if (!Object.keys(hooks).length && !(settings.hooks && !Object.keys(settings.hooks).length)) delete out.hooks
   return out
 }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/** Adds the shared folders only where the project has no such setting, and takes back only its own value. */
+function withLinks(settings, on, created, folders) {
+  const now = settings.worktree?.symlinkDirectories
+  const mine = created.links && same(now, created.links)
+  if (on.includes('worktree-links')) {
+    if (now !== undefined || !folders.length) return settings
+    created.links = folders
+    return { ...settings, worktree: { ...settings.worktree, symlinkDirectories: folders } }
+  }
+  delete created.links
+  if (!mine) return settings
+  const { symlinkDirectories, ...others } = settings.worktree
+  const { worktree, ...rest } = settings
+  return Object.keys(others).length ? { ...rest, worktree: others } : rest
+}
 const indentOf = (text) => text?.match(/^\{\r?\n([ \t]+)/)?.[1] ?? 2
 
 /** @returns steps: {do: create|update|delete|conflict|keep|run, path, text?, why?} - nothing is written here. */
@@ -142,8 +162,10 @@ export function plan(root, { components, remove = false } = {}) {
   const real = realpathSync(root)
   const outside = (path) => {
     let at = join(root, path)
-    while (!existsSync(at)) at = dirname(at)
-    const there = realpathSync(at)
+    while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at)
+    let there
+    // A link to nothing would be followed when the file is written.
+    try { there = realpathSync(at) } catch { return true }
     return there !== real && !there.startsWith(real + sep)
   }
   const put = (path, text, why) => {
@@ -155,18 +177,23 @@ export function plan(root, { components, remove = false } = {}) {
 
   const wanted = remove ? {} : payload(on)
   const files = {}
+  // The kit's own folder without its record: the record was lost. Elsewhere an identical file may be the project's.
+  const lost = !manifest && wanted['.ai-kit/lib.mjs'] !== undefined && read(root, '.ai-kit/lib.mjs') === wanted['.ai-kit/lib.mjs']
   for (const [path, text] of Object.entries(wanted)) {
     const now = read(root, path)
     const known = manifest?.files[path]
-    if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here since it was installed' : 'exists and is not from the kit' }); if (known) files[path] = known; continue }
+    // Theirs is changed and ours is not: there is nothing to merge, so it must not stop an update.
+    if (now !== null && now !== text && known === sha(text)) { step('keep', path, { why: 'your version; the kit has not changed this file since' }); files[path] = known; continue }
+    if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here, and the kit has a new version' : 'exists and is not from the kit', theirs: text }); files[path] = sha(text); continue }
     // An identical file that was there before us stays theirs.
-    if (now === text && !known) { step('keep', path, { why: 'already there, identical' }); continue }
+    if (now === text && !known && !(lost && path.startsWith('.ai-kit/'))) { step('keep', path, { why: 'already there, identical' }); continue }
     files[path] = sha(text)
     put(path, text)
   }
   for (const [path, known] of Object.entries(manifest?.files ?? {})) {
     if (path in wanted || read(root, path) === null) continue
-    if (sha(read(root, path)) === known) step('delete', path)
+    if (outside(path)) step('keep', path, { why: 'leads outside the repository' })
+    else if (sha(read(root, path)) === known) step('delete', path)
     else step('keep', path, { why: 'changed here since it was installed; delete it yourself if it is not needed' })
   }
 
@@ -175,12 +202,18 @@ export function plan(root, { components, remove = false } = {}) {
   let parsed = {}
   try { parsed = JSON.parse(settings ?? '{}') } catch { parsed = null }
   const wellFormed = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed.hooks ?? {}).every(Array.isArray)
-  const wantsHooks = on.some((c) => HOOKS[c])
+  const wantsHooks = on.some((c) => HOOKS[c]) || on.includes('worktree-links')
   if (!wellFormed) { if (wantsHooks || /\.ai-kit\/hooks\//.test(settings)) step('conflict', SETTINGS, { why: 'is not plain JSON in the expected form, so the hooks cannot be changed safely' }) }
   else {
-    const next = withHooks(parsed, on)
-    if (remove && created.settings && !Object.keys(next).length) step('delete', SETTINGS)
-    else if (json(next) !== json(parsed)) put(SETTINGS, remove && created.settingsText && json(JSON.parse(created.settingsText)) === json(next) ? created.settingsText : json(next, indentOf(settings)), settings === null ? undefined : 'only the kit hooks change; existing settings stay')
+    let folders = []
+    if (on.includes('worktree-links')) {
+      let own = null
+      try { own = JSON.parse(read(root, '.ai-kit/config.json') ?? 'null') } catch { /* named as a conflict below */ }
+      folders = (own ?? detect(root, on)).proofLinks ?? DEFAULTS.proofLinks
+    }
+    const next = withLinks(withHooks(parsed, on), on, created, folders)
+    if (remove && created.settings && settings !== null && !Object.keys(next).length) step('delete', SETTINGS)
+    else if (json(next) !== json(parsed)) put(SETTINGS, remove && created.settingsText && json(JSON.parse(created.settingsText)) === json(next) ? created.settingsText : json(next, indentOf(settings)), settings === null ? undefined : 'only what the kit added changes; existing settings stay')
     if (settings === null && wantsHooks) created.settings = true
     // Kept to give back the owner's own formatting when the kit leaves.
     if (settings !== null && !manifest && json(next) !== json(parsed)) created.settingsText = settings
@@ -190,7 +223,7 @@ export function plan(root, { components, remove = false } = {}) {
   const block = claude ?? ''
   if (block.includes(START) !== block.includes(END)) step('conflict', 'CLAUDE.md', { why: 'has only one of the two ai-kit markers' })
   else if (on.includes('claude-md') || block.includes(START)) {
-    const next = withBlock(block, on.includes('claude-md'))
+    const next = withBlock(block, on)
     if (!next.trim() && created.claudeMd) step('delete', 'CLAUDE.md')
     else if (next !== claude) put('CLAUDE.md', next, claude === null ? undefined : 'only the marked block changes')
     if (claude === null) created.claudeMd = true
@@ -225,35 +258,88 @@ export function plan(root, { components, remove = false } = {}) {
 
   if (remove) { if (manifest) step('delete', MANIFEST) } else {
     for (const s of steps) if (s.do === 'conflict' && created.own[s.path] && read(root, s.path) === null) delete created.own[s.path]
-    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, files, created }))
+    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, offered: Object.keys(COMPONENTS), files, created }))
   }
   return steps
 }
 
+/** All of it or nothing: when a step fails, the files written so far get their old content back. */
 export function apply(root, steps) {
+  const undo = []
+  try { write(root, steps, undo) } catch (error) {
+    const left = []
+    for (const back of undo.reverse()) try { back() } catch (e) { left.push(e.message) }
+    throw new Error(`${error.message}\n${left.length ? `Not everything could be put back: ${left.join('; ')}` : 'Everything was put back as it was.'}`)
+  }
+}
+/** Removes folders that are now empty, up to `last`. `gone` gets what is needed to make them again, outermost first. */
+function removeEmpty(dir, last, gone = []) {
+  for (; dir !== last && existsSync(dir) && !readdirSync(dir).length; dir = dirname(dir)) { gone.unshift({ dir, mode: statSync(dir).mode }); rmdirSync(dir) }
+}
+function write(root, steps, undo) {
   for (const s of steps) {
     const path = join(root, s.path)
+    let made
+    const gone = []
+    if (['create', 'update', 'delete'].includes(s.do)) {
+      const before = existsSync(path) ? { bytes: readFileSync(path), mode: statSync(path).mode } : null
+      undo.push(() => {
+        if (!before) { rmSync(path, { force: true }); if (made) removeEmpty(dirname(path), dirname(made)); return }
+        for (const { dir, mode } of gone) { mkdirSync(dir, { recursive: true }); chmodSync(dir, mode) }
+        writeFileSync(path, before.bytes)
+        chmodSync(path, before.mode)
+      })
+    }
     if (s.do === 'create' || s.do === 'update') {
-      mkdirSync(dirname(path), { recursive: true })
+      made = mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, s.text)
       if (s.path.startsWith('.ai-kit/githooks/')) chmodSync(path, 0o755)
     }
     if (s.do === 'delete') {
       rmSync(path)
       // Folders that are now empty, never the repository itself.
-      for (let dir = dirname(path); dir !== root && !readdirSync(dir).length; dir = dirname(dir)) rmdirSync(dir)
+      removeEmpty(dirname(path), root, gone)
     }
-    if (s.do === 'run') execFileSync('git', s.args, { cwd: root })
+    if (s.do === 'run') {
+      const before = git(root, 'config', '--local', '--get', 'core.hooksPath')
+      undo.push(() => { git(root, 'config', ...(before ? ['core.hooksPath', before] : ['--unset', 'core.hooksPath'])) })
+      execFileSync('git', s.args, { cwd: root })
+    }
   }
 }
 
+/** <0 when a is older. A version that is not three numbers counts as equal, so it never blocks. */
+export function compare(a, b) {
+  const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)/.exec(v ?? '')?.slice(1).map(Number))
+  if (!x || !y) return 0
+  const at = x.findIndex((n, i) => n !== y[i])
+  return at < 0 ? 0 : x[at] - y[at]
+}
+/** What an owner should know before an update: release notes since their version, and components they never saw. */
+function news(manifest, components) {
+  const notes = compare(manifest.version, VERSION) < 0
+    ? readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8').split(/^(?=## )/m).filter((part) => { const v = /^## (\d+\.\d+\.\d+)/.exec(part)?.[1]; return v && compare(v, manifest.version) > 0 && compare(v, VERSION) <= 0 }).join('').trim() : ''
+  // Installations before 0.2 did not record what they were offered.
+  const offered = manifest.offered ?? ['guard', 'session', 'auditor', 'skills', 'rules', 'claude-md', 'progress', 'ci', 'git-hooks']
+  const unseen = Object.keys(COMPONENTS).filter((c) => !offered.includes(c) && !components.includes(c))
+  return [notes && `Update ${manifest.version} -> ${VERSION}\n\n${notes}`, unseen.length && `New components, not installed unless you add --with:\n${unseen.map((c) => `  ${c}: ${COMPONENTS[c]}`).join('\n')}`].filter(Boolean).join('\n\n')
+}
+function difference(root, { path, theirs }) {
+  const r = spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '--', path, '-'], { cwd: root, input: theirs, encoding: 'utf8' })
+  return `${path}: - yours, + the kit's\n${r.stdout.split('\n').slice(4).join('\n').trimEnd() || r.stderr.trim()}`
+}
+
 const USAGE = `ai-kit ${VERSION}
-  node bin/ai-kit.mjs install   <repository> [--dry-run] [--without a,b] [--with a,b] [--skip-conflicts]
+  node bin/ai-kit.mjs install   <repository> [--dry-run] [--diff] [--without a,b] [--with a,b] [--skip-conflicts]
+  node bin/ai-kit.mjs update    <repository> [the same options]
   node bin/ai-kit.mjs uninstall <repository> [--dry-run]
   node bin/ai-kit.mjs status    <repository>
 
-install also updates. It remembers the components of the last time.
---skip-conflicts keeps every file that is in the way and installs the rest.
+update is install for a repository that already has the kit. Both remember the components of the last time.
+--diff shows, for each conflict, what separates your file from the kit's.
+--skip-conflicts keeps every file that is in the way and installs the rest. A file you kept is a conflict
+again only when the kit's version of it changes.
+--allow-downgrade installs an older version over a newer one.
 
 Components:
 ${Object.entries(COMPONENTS).map(([name, what]) => `  ${name.padEnd(10)} ${what}`).join('\n')}`
@@ -269,44 +355,60 @@ export function selection(previous, { without = [], including = [] }) {
 
 function main(argv) {
   const [command, target, ...rest] = argv
-  const options = { without: [], including: [], dry: false, skip: false }
+  const options = { without: [], including: [], dry: false, skip: false, diff: false, down: false }
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dry-run') options.dry = true
     else if (rest[i] === '--skip-conflicts') options.skip = true
+    else if (rest[i] === '--diff') options.diff = true
+    else if (rest[i] === '--allow-downgrade') options.down = true
     else if (['--without', '--with'].includes(rest[i]) && rest[i + 1]) options[rest[i] === '--with' ? 'including' : 'without'].push(...rest[++i].split(',').filter(Boolean))
     else throw new Error(`unknown option: ${rest[i]}\n\n${USAGE}`)
   }
-  if (!['install', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
+  if (!['install', 'update', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
   const root = resolve(target)
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${root} is not a folder`)
   const top = git(root, 'rev-parse', '--show-toplevel')
   if (!top) throw new Error(`${root} is not a git repository; run "git init" there first`)
   if (realpathSync(top) !== realpathSync(root)) throw new Error(`${root} is inside a repository; use its top folder: ${top}`)
   if (realpathSync(root) === realpathSync(KIT)) throw new Error('This is the starter kit itself. Name the repository to install into.')
-  const manifest = JSON.parse(read(root, MANIFEST) ?? 'null')
+  let manifest
+  // A merge can leave conflict markers in it; guessing would lose track of what is whose.
+  try { manifest = JSON.parse(read(root, MANIFEST) ?? 'null') } catch { throw new Error(`${MANIFEST} is not valid JSON. Restore it from git (either side of a merge will do), then run this again.`) }
+  if (manifest !== null && !(manifest.files && typeof manifest.files === 'object' && Array.isArray(manifest.components))) throw new Error(`${MANIFEST} is not the record of an installation. Restore it from git, or delete it and install again.`)
 
   if (command === 'status') {
     if (!manifest) { console.log('not installed'); return 1 }
     const changed = Object.entries(manifest.files).filter(([p, id]) => read(root, p) === null || sha(read(root, p)) !== id).map(([p]) => p)
     console.log(`ai-kit ${manifest.version} (this copy of the kit: ${VERSION})\ncomponents: ${manifest.components.join(', ')}\n${changed.length ? `changed or missing: ${changed.join(', ')}` : 'all kit files are as installed'}`)
+    const order = compare(manifest.version, VERSION)
+    if (order) console.log(order < 0 ? `update available: ${manifest.version} -> ${VERSION}` : 'this copy of the kit is older than the installed one')
+    const off = Object.keys(COMPONENTS).filter((c) => !manifest.components.includes(c))
+    if (off.length) console.log(`not installed: ${off.join(', ')}`)
     return 0
   }
   const remove = command === 'uninstall'
   if (remove && !manifest) { console.log('not installed; nothing to remove'); return 0 }
+  if (command === 'update' && !manifest) throw new Error('The kit is not installed there. Use install.')
+  if (!remove && manifest && compare(manifest.version, VERSION) > 0 && !options.down) throw new Error(`${manifest.version} is installed and this copy of the kit is ${VERSION}. Update this copy first, or use --allow-downgrade.`)
   const components = remove ? [] : selection(manifest?.components, options)
   const steps = plan(root, { components, remove })
   const conflicts = steps.filter((s) => s.do === 'conflict')
   for (const s of steps) if (s.path !== MANIFEST) console.log(`${s.do.padEnd(8)}  ${s.path}${s.why ? `  (${s.why})` : ''}`)
-  if (conflicts.length && !(options.skip || remove)) {
-    console.error(`\n${conflicts.length} conflict(s); nothing was written. Move or merge these files, leave the component out with --without, or use --skip-conflicts to keep yours and install the rest.`)
+  if (options.diff) for (const s of conflicts) if (s.theirs !== undefined) console.log(`\n${difference(root, s)}`)
+  const fresh = manifest && !remove ? news(manifest, components) : ''
+  if (fresh) console.log(`\n${fresh}`)
+  // Half a removal would leave hooks without their scripts, and no record to finish with.
+  if (conflicts.length && remove) { console.error(`\n${conflicts.length} conflict(s); nothing was removed. Repair what is named above, then run this again.`); return 1 }
+  if (conflicts.length && !options.skip) {
+    console.error(`\n${conflicts.length} conflict(s); nothing was written. Compare them with --diff and take over what you want. Then use --skip-conflicts to keep yours and install the rest, or leave the component out with --without.`)
     return 1
   }
   if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }
   apply(root, steps)
   if (remove) {
     rmSync(join(resolve(root, git(root, 'rev-parse', '--git-common-dir')), 'ai-kit-receipts'), { recursive: true, force: true })
-    console.log(`\nRemoved.${conflicts.length ? ' Not everything: see the conflicts above.' : ''}`)
-    return conflicts.length ? 1 : 0
+    console.log('\nRemoved.')
+    return 0
   }
   if (!steps.some((s) => ['create', 'update', 'delete', 'run'].includes(s.do))) { console.log('Already up to date.'); return 0 }
   console.log(`\nInstalled: ${components.join(', ')}`)

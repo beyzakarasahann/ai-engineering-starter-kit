@@ -2,48 +2,85 @@
 // PreToolUse guard. Denies what must never happen, asks the owner about what cannot be undone,
 // and lets a pull request merge only when its checks and its independent review are on record.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { CONFIG_PATH, RECEIPTS, ROOT, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
+import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
 
-/** Splits a shell line into commands of words. Quotes are removed but mark the word as quoted text. */
+/** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
 export function parse(line) {
   const text = line.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g, ' ')
   const commands = []
   let words = []
   let word = null
-  const endWord = () => { if (word !== null) words.push(word); word = null }
-  const endCommand = () => { endWord(); if (words.length) commands.push(words); words = [] }
+  let redirects = []
+  // 'in': this word is a redirection. 'target': the next one is the file it names.
+  let redirect = null
+  // True right after an unquoted < or >, where & and | belong to it and the file name is still to come.
+  let operator = false
+  const endWord = () => {
+    if (word === null) return
+    if (redirect) redirects.push(word); else words.push(word)
+    redirect = redirect === 'in' && operator ? 'target' : null
+    operator = false
+    word = null
+  }
+  const endCommand = () => {
+    endWord()
+    if (words.length || redirects.length) commands.push(Object.assign(words, { redirects }))
+    words = []; redirects = []; redirect = null
+  }
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
-    if (c === '\\') { word = (word ?? '') + (text[++i] ?? ''); continue }
+    // Backslash and line end continue the line; every other escaped character is text.
+    if (c === '\\' && text[i + 1] === '\n') { i++; continue }
+    if (c === '\\') { word = (word ?? '') + (text[++i] ?? ''); operator = false; continue }
     if (c === "'" || c === '"') {
       let end = i + 1
       while (end < text.length && text[end] !== c) end += c === '"' && text[end] === '\\' ? 2 : 1
       const inner = text.slice(i + 1, end)
       if (c === '"') for (const m of inner.matchAll(/\$\(([^)]*)\)|`([^`]*)`/g)) commands.push(...parse(m[1] ?? m[2]))
       word = (word ?? '') + inner
+      operator = false
       i = end
       continue
     }
     if (c === '$' && text[i + 1] === '(') { word = word ?? ''; endCommand(); i++; continue }
     if (/[;&|\n()`{}]/.test(c)) {
       // "2>&1" and "&>" are redirections, not separators.
-      if (c === '&' && (text[i - 1] === '>' || text[i + 1] === '>')) { word = (word ?? '') + c; continue }
+      if (c === '&' && text[i + 1] === '>') { endWord(); word = c; continue }
+      if ((c === '&' || c === '|') && operator) { word = (word ?? '') + c; continue }
       endCommand(); continue
     }
     if (/\s/.test(c)) { endWord(); continue }
+    if (/[<>]/.test(c)) {
+      // In "main>log" the word ends before the redirection; in "2>log" the number belongs to it.
+      if (word !== null && redirect !== 'in' && !/^(\d+|&)$/.test(word)) endWord()
+      redirect = 'in'
+      operator = true
+    } else operator = false
     word = (word ?? '') + c
   }
   endCommand()
-  return commands.map(strip).filter((w) => w.length)
+  return commands.map(strip).filter((w) => w.length).flatMap((w) => [w, ...started(w)])
 }
-const WRAPPERS = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env', 'then', 'do', 'else', 'if', '!', 'xargs', 'while', 'until'])
+const WRAPPERS = new Set(['sudo', 'command', 'builtin', 'exec', 'time', 'nohup', 'env', 'then', 'do', 'else', 'if', '!', 'xargs', 'while', 'until'])
+/** The command without words that only start another one. */
 function strip(words) {
   let i = 0
   while (i < words.length && (WRAPPERS.has(words[i]) || /^\w+=/.test(words[i]) || (i > 0 && WRAPPERS.has(words[i - 1]) && words[i].startsWith('-')))) i++
-  return words.slice(i)
+  const { redirects = [], runner = false } = words
+  const left = words.slice(i)
+  return Object.assign(left.length || !redirects.length ? left : [':'], { redirects, runner })
+}
+const RUNTIMES = /^(node|nodejs|bun|deno|tsx)$/i
+/**
+ * run.mjs starts the command it is given, so that one is judged as well. An option of node can have any
+ * value, so whatever follows a word that could be run.mjs counts, next to the whole command itself.
+ */
+function started(words) {
+  if (!RUNTIMES.test(words[0]?.split('/').pop() ?? '')) return []
+  return words.flatMap((w, i) => (i && /(^|\/)run\.mjs$/i.test(w) && i < words.length - 1 ? [Object.assign(strip(words.slice(i + 1)), { runner: true })] : []))
 }
 
 /** gh words without its options, which may stand anywhere: gh -R owner/repo pr merge 5. */
@@ -62,15 +99,31 @@ const SQL = /\b(drop\s+(table|database|schema|column)|truncate\s|delete\s+from|a
 const TEMPORARY = /(^|\/)__pycache__\/?$|^\/private\/tmp\/.|^\/tmp\/.|^\/var\/folders\/.|^\$TMPDIR\/./
 const safeToDelete = (path, folders) => !path.includes('..') && (TEMPORARY.test(path) || folders.some((f) => { const p = path.replace(/^\.\//, ''); return p === f || p.startsWith(`${f}/`) }))
 
-const currentBranch = () => git(['branch', '--show-current'], { allowFail: true }).trim()
+/** The branch of the checkout a command works in. A folder that is unknown or not ours counts as the main one. */
+const branchIn = (dir) => git(['branch', '--show-current'], { allowFail: true, cwd: checkoutOf(dir) }).trim()
+const folderFrom = (dir, path) => resolve(dir, path.replace(/^~(?=\/|$)/, homedir()))
 /** Index of the git subcommand, after global options such as -C dir and -c key=value. */
 function subcommandAt(args) {
   let i = 0
-  while (args[i]?.startsWith('-')) i += args[i] === '-C' || args[i] === '-c' ? 2 : 1
+  while (args[i]?.startsWith('-')) i += /^(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)$/.test(args[i]) ? 2 : 1
   return i
 }
-function judgeGit(args, branch, main) {
+/**
+ * Every folder a command of this line may run in. Only "cd X && ..." at the start is certain, and only
+ * without a background job, which takes the cd with it. Subshells, pipes, popd and conditions are not followed: then each folder that is named counts, and so does the first.
+ */
+function foldersOf(line, commands, cwd) {
+  const moves = commands.filter(([name]) => ['cd', 'pushd'].includes(name)).map(([, ...args]) => args.find((a) => !/^-[LPe@]+$/.test(a)) ?? '~')
+  const background = line.replace(/&&|[<>]&|&>/g, '').includes('&')
+  if (moves.length === 1 && !background && /^\s*cd\s[^;&|()`\n]*&&/.test(line) && !commands.some(([name]) => name === 'popd')) return [folderFrom(cwd, moves[0])]
+  const all = new Set([cwd])
+  for (const to of moves) for (const from of [...all].slice(0, 50)) all.add(folderFrom(from, to))
+  return [...all]
+}
+function judgeGit(args, branchOf, main, folders, elsewhere) {
   const i = subcommandAt(args)
+  const unknown = elsewhere || args.slice(0, i).some((a) => /^--(git-dir|work-tree)\b/.test(a))
+  const onMain = () => unknown || folders.some((from) => main.includes(branchOf(args.slice(0, i).reduce((dir, a, n) => (a === '-C' ? folderFrom(dir, args[n + 1] ?? '') : dir), from))))
   if (args.slice(0, i).some((a) => /core\.hookspath/i.test(a))) return deny('The repository hooks stay on.')
   const [sub, ...rest] = args.slice(i)
   const has = (...flags) => rest.some((a) => flags.includes(a))
@@ -80,7 +133,7 @@ function judgeGit(args, branch, main) {
   if (sub === 'push') {
     const refs = rest.filter((a) => !a.startsWith('-')).slice(1)
     if (refs.some((r) => main.includes(r.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, ''))) || has('--all', '--mirror')
-      || (main.includes(branch()) && (!refs.length || refs.includes('HEAD')) && !has('--tags', '--delete', '-d'))) return deny(`${main.join(' and ')} only change through a pull request.`)
+      || (onMain() && (!refs.length || refs.includes('HEAD')) && !has('--tags', '--delete', '-d'))) return deny(`${main.join(' and ')} only change through a pull request.`)
     if (short('f') || rest.some((a) => a.startsWith('--force')) || refs.some((r) => r.startsWith('+'))) return ask('Force push rewrites the remote branch.')
     if (has('--delete', '-d') || refs.some((r) => r.startsWith(':'))) return ask('Deletes a remote branch.')
   }
@@ -98,7 +151,8 @@ function judgeGit(args, branch, main) {
 
 const RECEIPT_PATH = new RegExp(RECEIPTS)
 const READERS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'jq', 'wc', 'git'])
-const touchesReceipts = ([command, ...args]) => [command, ...args].some((w) => RECEIPT_PATH.test(w)) && !(READERS.has(command.split('/').pop()) && !args.some((w) => /(^|[^2&])>/.test(w)))
+const touchesReceipts = (words) => [...words, ...words.redirects].some((w) => RECEIPT_PATH.test(w))
+  && !(READERS.has(words[0].split('/').pop()) && !words.redirects.some((w) => RECEIPT_PATH.test(w) || /(^|[^2&])>/.test(w)))
 const AUDITOR_READS = new Set(['status', 'diff', 'log', 'show', 'blame', 'grep', 'ls-files', 'ls-tree', 'rev-parse', 'merge-base', 'cat-file', 'branch'])
 /**
  * The agent behind the investigate skill looks things up and can do nothing else. A list of what
@@ -117,7 +171,9 @@ export function judgeLookup(line, root = ROOT) {
   if (/[$`<>\\{}()#!]|(^|[\s;&|])\w+=/.test(bare)) return NO_LOOKUP
   // parse() looks through these words; xargs would hand an allowed command paths nobody checked.
   if (bare.split(/[;&|\n]/).some((part) => WRAPPERS.has(part.trim().split(/\s/)[0]))) return NO_LOOKUP
-  for (const [command, ...args] of parse(line)) {
+  for (const words of parse(line)) {
+    const [command, ...args] = words
+    if (words.runner) return NO_LOOKUP
     if (command === 'echo') continue
     if (command === 'cd' && args.length === 1 && args[0].replace(/\/$/, '') === root) continue
     if (command === 'node' && args[0]?.replace(`${root}/`, '') === '.ai-kit/where.mjs') continue
@@ -152,9 +208,9 @@ function realPath(path) {
   return parent === path ? path : join(realPath(parent), basename(path))
 }
 
-export function judgeCommand(line, { agent = null, branch = currentBranch, settings = config() } = {}) {
-  if (isLookup(agent, settings)) return judgeLookup(line)
-  const { mainBranches, safeToDelete: folders } = settings.guard
+export function judgeCommand(line, { agent = null, branch = branchIn, settings = config(), root = ROOT, cwd = root } = {}) {
+  if (isLookup(agent, settings)) return judgeLookup(line, root)
+  const { mainBranches, safeToDelete: disposable } = settings.guard
   const found = []
   for (const [rules, answer] of [[settings.guard.deny, deny], [settings.guard.ask, ask]]) for (const { pattern, reason } of rules) if (new RegExp(pattern).test(line)) found.push(answer(reason || `Project rule: ${pattern}`))
   const commands = parse(line)
@@ -162,6 +218,8 @@ export function judgeCommand(line, { agent = null, branch = currentBranch, setti
   const scripts = [...line.matchAll(/^(.*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n([\s\S]*?)\n\s*\3(?=\n|$)/gm)]
     .filter((m) => /(^|[\s;&|/])(python[\d.]*|node|perl|ruby|bash|sh|zsh)\s/.test(m[1])).map((m) => m[4])
   if (commands.some(touchesReceipts) || scripts.some((body) => RECEIPT_PATH.test(body))) found.push(deny('Receipts are written only by verify.mjs and the auditor hook. Read them with: node .ai-kit/verify.mjs --status'))
+  const folders = foldersOf(line, commands, cwd)
+  const elsewhere = /\bGIT_(DIR|WORK_TREE)=/.test(line)
   for (const [command, ...args] of commands) {
     const name = command.split('/').pop()
     if (agent === 'auditor') {
@@ -170,10 +228,10 @@ export function judgeCommand(line, { agent = null, branch = currentBranch, setti
         found.push(deny('The auditor reviews and never changes anything.'))
       }
     }
-    if (name === 'git') found.push(judgeGit(args, branch, mainBranches))
-    if (['bash', 'sh', 'zsh'].includes(name) && args.some((a) => /^-\w*c$/.test(a))) found.push(judgeCommand(args[args.findIndex((a) => /^-\w*c$/.test(a)) + 1] ?? '', { agent, branch }))
-    if (name === 'eval') found.push(judgeCommand(args.join(' '), { agent, branch }))
-    if (name === 'rm' && args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive') && args.some((a) => !a.startsWith('-') && !safeToDelete(a, folders))) found.push(ask('Permanently deletes a folder outside the build and cache folders.'))
+    if (name === 'git') found.push(judgeGit(args, branch, mainBranches, folders, elsewhere))
+    if (['bash', 'sh', 'zsh'].includes(name) && args.some((a) => /^-\w*c$/.test(a))) for (const dir of folders) found.push(judgeCommand(args[args.findIndex((a) => /^-\w*c$/.test(a)) + 1] ?? '', { agent, branch, settings, root, cwd: dir }))
+    if (name === 'eval') for (const dir of folders) found.push(judgeCommand(args.join(' '), { agent, branch, settings, root, cwd: dir }))
+    if (name === 'rm' && args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive') && args.some((a) => !a.startsWith('-') && !safeToDelete(a, disposable))) found.push(ask('Permanently deletes a folder outside the build and cache folders.'))
     if (name === 'find' && (args.includes('-delete') || args.some((a, i) => /^-(exec|execdir|ok)$/.test(a) && /(^|\/)rm$/.test(args[i + 1] ?? '')))) found.push(ask('Permanently deletes the files it finds.'))
     if (name === 'alembic' && args.includes('downgrade')) found.push(ask('A downgrade can drop columns and their data.'))
     if (['psql', 'sqlite3', 'mysql'].includes(name) && SQL.test(line)) found.push(ask('Destructive SQL.'))
@@ -232,16 +290,25 @@ export function judgeFile(path, { agent = null, settings = config(), root = ROOT
   return null
 }
 
+/** The checkout that holds a file: private paths are written from its top folder, not from the main one. */
+function checkoutWith(path, cwd) {
+  let at = resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()))
+  while (!existsSync(at) || !statSync(at).isDirectory()) at = dirname(at)
+  return checkoutOf(at)
+}
+
 function main(input) {
   const agent = input.agent_type || null
   // No input at all is an error and blocks, except for reading, which only the lookup agent is limited in.
   const given = input.tool_input ?? (['Read', 'Grep', 'Glob'].includes(input.tool_name) ? {} : null)
   const path = given.file_path || given.notebook_path || ''
-  const verdict = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent })
-    : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd: input.cwd || ROOT })
+  const cwd = input.cwd || ROOT
+  const here = checkoutOf(input.cwd)
+  const verdict = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent, root: here, cwd })
+    : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd, root: checkoutWith(path, cwd) })
     // Their patterns override .gitignore, so a search could end in a private folder.
     : ['Grep', 'Glob'].includes(input.tool_name) ? (isLookup(agent) ? NO_LOOKUP : null)
-    : judgeFile(path, { agent })
+    : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))
 }
 if (isMain(import.meta.url)) {
