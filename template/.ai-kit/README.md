@@ -46,8 +46,27 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `docs.changelog` | file that needs a line for a `feat` change | off |
 | `docs.alwaysLoadedLimit` | characters allowed in `CLAUDE.md` | 4500 |
 | `where.text`, `where.locale` | JSON translation files; language for lower case | none; `en` |
+| `hygiene.ignore`, `hygiene.largeFile` | files the scan leaves out; lines from which a file is reported as large | none; 800 |
+| `memory.file`, `memory.days` | where lessons are kept; days after which one has to be confirmed again | `LESSONS.md`; 180 |
+| `autonomy` | `enabled`, `kinds` (names as `discover.mjs` prints them), `maxRisk`, `maxTasks`, `maxMinutes`, `maxLines`. Changing this file is itself high risk, so it has to be merged into `base` before a run can start on it | off |
+
+## Learning and planning
+Each script explains its commands in its first lines.
+
+| Script | Use |
+|---|---|
+| `discover.mjs` | ranked list of improvements; `brief <id>` writes the task; `accept`, `done`, `dismiss` |
+| `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
+| `memory.mjs` | lessons: `find`, `add`, `confirm`, `drop`, `check` |
+| `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
+| `autopilot.mjs` | hands out small tasks within `autonomy`; `halt` stops it from any terminal |
+
+They keep their records in `.git/ai-kit-learning`, shared by all worktrees of this clone. Check commands written into a plan or loop pass the command guard first.
 
 ## Limits
+- `hygiene.mjs` compares names. Code that is found only at run time looks unused; a finding is a question, not an order to delete.
+- `quality.mjs` reads commit subjects: without words like "fix" it sees no repairs.
+- `autopilot.mjs` holds back the next task. It cannot stop an agent in the middle of one; the guard still applies there.
 - The guard reads commands; it is not a sandbox. A script that hides what it does can get past it, and it sees neither connected MCP tools nor merges in a browser. Protect the main branch on the server as well.
 - A push without a branch name is judged by the checkout it runs in. Where that is not certain (subshells, several `cd`, `--git-dir`), every possible one counts, so a push from a feature branch can be refused: run it alone, or as `git -C <folder> push`.
 - The limits of `guard.lookupAgent` hold for every use of that agent in this repository, not only for the `investigate` skill.

@@ -1,12 +1,10 @@
 # Progress
 
-State of the present batch; plans are in `ROADMAP.md`, released changes in `CHANGELOG.md`.
+State of the present work; plans are in `ROADMAP.md`, released changes in `CHANGELOG.md`.
 
-## Current batch: `feat/distribution`
-Goal: version 0.2 - the efficiency parts of the source system, and updates that other projects can take safely.
-- Done: worktree-aware hooks, conflict check, outlines, `trial` (branch `feat/worktrees-and-outlines`, the base of this one); `run.mjs`; `update` with release notes, `--diff`, rollback and downgrade protection; install through npx from git.
-- Tried by hand: update from the real 0.1 to 0.2, npx from a local git address, removal, dry run on a large project with its own setup.
-- Reviewed independently in three rounds; the blocking findings are fixed and have tests.
-- Left: a live session with the installed kit (hooks, auditor, `investigate`, `finish-batch`, real compaction); npx from the hosted repository.
-- Failed attempt: the command line Claude Code has its own sign-in, so `claude -p` could not run the live test.
-- Decided: new components are announced, never switched on by an update. A changed file blocks an update only when the kit changed it too.
+## Current batch: `develop`
+Goal: version 0.3 - the kit finds, plans, checks and learns by itself, within limits the owner sets.
+- Done: 0.2 is complete and independently reviewed (branch `feat/distribution`, waiting for its pull request). All eleven capabilities of 0.3 have a first version with tests, one commit each or per pair that needs each other.
+- Tried: discovery read-only on a large real project (631 commits, under two seconds); findings checked by hand there led to better rules for decorators, prose and test files.
+- Left for the release: a live session, the independent review, the pull request to `main`.
+- Decided: continuous work on `develop`, review per release. New skills are in an optional component until they have proved themselves.

@@ -79,6 +79,7 @@ How each part is enforced, every setting and the limits: [template/.ai-kit/READM
 | `ci`: GitHub workflow for the integrity and documentation gates | off |
 | `git-hooks`: pre-commit and pre-push for this clone | off |
 | `worktree-links`: new worktrees share the folders in `proofLinks`, such as `node_modules` | off |
+| `intelligence`: discovery, hard questions, improvement loops, plans, bounded autonomous work; new, see [ROADMAP.md](ROADMAP.md) | off |
 | `trial`: model choice, `parallel-work` skill, instructions for the compaction summary; not proven yet, see [ROADMAP.md](ROADMAP.md) | off |
 
 The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.
@@ -97,6 +98,21 @@ node bin/ai-kit.mjs uninstall /path/to/project --dry-run
 node bin/ai-kit.mjs uninstall /path/to/project
 ```
 This removes the kit's files, hooks, marked block and receipts. Files you changed, such as your `config.json`, stay and are listed. Close running Claude Code sessions in that project first.
+
+## Intelligence
+With `--with intelligence` the agent also gets these. The scripts do the counting, remembering and refusing; the judgement stays with the model, and the skills say how.
+
+| Capability | Skill | Script | What the script refuses |
+|---|---|---|---|
+| Find what is worth doing, and write the task | `improve-codebase` | `discover.mjs`, with `hygiene.mjs` and `quality.mjs` | - |
+| Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
+| Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check; more rounds when nothing improves |
+| Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
+| Remember lessons | all | `memory.mjs`, file `LESSONS.md` | a lesson without a reason; keys |
+| Learn from repeated failures | `improve-codebase` | `learn.mjs` | it only proposes; `--effect` shows whether a lesson helped |
+| Work alone on small things | `autopilot`, started only by you | `autopilot.mjs` | everything outside the limits in `autonomy` |
+
+Run history, plans and cases are inside `.git`, on this machine only.
 
 ## What enforces what
 | Capability | Claude Code itself | Enforced by a script or hook | Only an instruction |
