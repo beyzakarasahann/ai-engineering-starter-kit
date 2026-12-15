@@ -110,9 +110,19 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
 | Remember lessons | all | `memory.mjs`, file `LESSONS.md` | a lesson without a reason; keys |
 | Learn from repeated failures | `improve-codebase` | `learn.mjs` | it only proposes; `--effect` shows whether a lesson helped |
-| Work alone on small things | `autopilot`, started only by you | `autopilot.mjs` | everything outside the limits in `autonomy` |
+| Develop by itself for one batch: choose, build, judge, keep or take back, go on | `autopilot`, started only by you | `autopilot.mjs`, with `limits.mjs` | everything outside the limits in `autonomy`; work without proof; a push |
 
 Run history, plans and cases are inside `.git`, on this machine only.
+
+### Let it develop
+1. Say once what it may do, in `.ai-kit/config.json`, and commit that:
+```json
+"autonomy": { "mode": "autonomous", "scope": ["src/**", "tests/**"], "protect": ["src/billing/**"], "kinds": ["*"] }
+```
+2. In Claude Code: `/autopilot make the first five minutes easier, 3 tasks, 60 minutes`. Confirm the start.
+3. Read the report at the end: what was kept, what was taken back, what nobody has checked, what it recommends next. Nothing is pushed.
+
+`node .ai-kit/autopilot.mjs halt` in any terminal stops it. Modes, limits and what goes on by itself: [template/.ai-kit/README.md](template/.ai-kit/README.md).
 
 ## What enforces what
 | Capability | Claude Code itself | Enforced by a script or hook | Only an instruction |

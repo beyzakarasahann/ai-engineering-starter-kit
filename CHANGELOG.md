@@ -9,7 +9,7 @@ New component `intelligence`, off unless you add `--with intelligence`. Its scri
 - `hygiene.mjs`, `quality.mjs`, `learn.mjs`: the parts behind it, each usable alone.
 - `memory.mjs`: lessons with reason, place and expiry in `LESSONS.md`; those about the changed files are shown at session start.
 - `case.mjs`, `loop.mjs`, `plan.mjs`: records for hard questions, measured improvement and checked plans. They survive compaction.
-- `autopilot.mjs`: small low-risk tasks within a budget. Off until `autonomy.enabled` is true.
+- `autopilot.mjs`: a development batch that goes from task to task - chooses, hands out, judges, keeps or takes back, looks for more - in the modes `discovery`, `assisted` and `autonomous`. It changes nothing until you set `autonomy.mode`. The guard refuses edits and commands outside the limits while it runs.
 - `verify.mjs` keeps a short history of its runs inside `.git`.
 - New settings, all optional: `hygiene`, `memory`, `discovery`, `autonomy`.
 

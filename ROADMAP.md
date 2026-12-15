@@ -42,7 +42,8 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Opportunity Prioritization | `worth` in `backlog.mjs` | the same answers: does the owner agree with the order? The weights are a guess |
 | Persistent Backlog, Duplicate Prevention | `backlog.mjs`, `.git/ai-kit-learning` | how often it refuses something that was new, or lets a repetition through |
 | Task and Prompt Generation | `discover.mjs brief`, `prompt`, `next --json` | a generated task done by a session that knew nothing else |
-| Controlled Autonomous Execution | `autopilot`, `autopilot.mjs` | one real run that ends in a useful, reviewed change |
+| Recursive Development Engine (phase 2) | `autopilot`, `autopilot.mjs`, `limits.mjs` | a batch in a real product; a task in a live session that fails and is taken back; whether the next choices get better by what a run learned |
+| Autonomy modes and limits (phase 2) | `autonomy`, the guard hook | a live session that runs into a limit; a batch in the mode `assisted` with an owner |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
 
@@ -50,11 +51,17 @@ Phase 1, proactive engineering intelligence, is the five rows from Proactive Opp
 
 Ideas taken from others, without their code: [claude-loop](https://github.com/sour4bh/claude-loop) (leave a side that yields nothing new), [claude-loop-engineering](https://github.com/iamarvindh/claude-loop-engineering) (what was handled or ruled out is not brought up again), [ECC](https://github.com/affaan-m/ECC) (the problem and its proof before the solution), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (criteria that an executor can check). Not taken: their loops, agent teams and state folders, which would be a second orchestration.
 
-## Phase 2: Recursive Development Engine (not started)
-Takes tasks from `discover.mjs next --json`, works on them within explicit limits, checks them, reports back with `done` or `dismiss`, and looks again. `autopilot.mjs` already holds limits and a brake; it should grow and not get a rival. It must respect `needsOwner`.
+### Phase 2, tried once
+A live session worked through a batch of two tasks on a throwaway clone of this kit: it looked, handed in its own findings, built, proved and committed both, and went from the first to the second without a question, in a little over two minutes, after having read the code in the first attempt. Both were real mistakes in this kit. Before that the first attempt had stopped at once, because a new session was taken for one that had found nothing; that is repaired. So are two faults the session reported: the engine took its own work for the owner's approval, and for a sign of an unstable project.
+
+Seen only in tests with real scripts and repositories, not in a live session: revision, taking back, halt, the limits for time and lines, refused edits, continuation by the `Stop` hook, resuming in the middle of a task. The modes `discovery` and `assisted` too. Not seen at all: a compaction during a run, a change of the interface, a batch longer than two tasks.
+
+Ideas taken from others, without their code: [autoresearch](https://github.com/uditgoenka/autoresearch) (a failed attempt is recorded and reversed by a commit), [ralph](https://github.com/snarktank/ralph) (the state is on disk, one task at a time), [claude-loop](https://github.com/sour4bh/claude-loop) (looks without a result end the run), [claude-loop-engineering](https://github.com/iamarvindh/claude-loop-engineering) (limits first, stuck work goes to a person), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (what failed before the task is not blamed on it). Not taken: endless loops from outside with permissions switched off.
+
+Known limits: one run per clone at a time; a file written by a script is judged only at the end of its task; time is checked between steps; cost is not measured; an agent rates its own ideas, and only the proof is checked.
 
 ## Next
-1. **Use it for real.** One live session in a real project: discover with `improve-codebase`, answer the list, do one generated task, record what was wrong. This comes before Phase 2, which would repeat any mistake of Phase 1 without being asked.
+1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail. Compare its report with what the owner thinks of the changes.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
 3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
 4. **Take the backlog along.** Export and import of answers, for a new clone or a cloud session.
