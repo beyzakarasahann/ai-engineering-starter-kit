@@ -56,7 +56,7 @@ test('guard: a push is judged by the checkout it runs in, not by the one the ses
   for (const command of [`git -C ${r.dir} push`, `cd ${r.dir} && git push`, `cd ${r.dir} && git push origin HEAD`, `bash -c "cd ${r.dir} && git push"`, 'cd $SOMEWHERE && git push']) assert.equal(push(command, tree), 'deny', command)
   for (const command of ['git push', 'cd src && git push']) assert.equal(push(command, tree), 'allow', command)
   for (const command of [`git --git-dir=${r.dir}/.git push`, `git --git-dir ${r.dir}/.git push`, `GIT_DIR=${r.dir}/.git git push`]) assert.equal(push(command, tree), 'deny', command)
-  for (const command of [`(cd ${tree} && npm test); git push`, `x=$(cd ${tree} && pwd); git push`, `pushd ${tree}; popd; git push`, `cd ${tree} | true; git push`, `false && cd ${tree}; git push`, `cd ${tree} && cd - && git push`]) assert.equal(push(command, r.dir), 'deny', command)
+  for (const command of [`(cd ${tree} && npm test); git push`, `x=$(cd ${tree} && pwd); git push`, `pushd ${tree}; popd; git push`, `cd ${tree} | true; git push`, `false && cd ${tree}; git push`, `cd ${tree} && cd - && git push`, `cd ${tree} && npm run dev & git push`, `cd ${tree} && npm test &\ngit push`]) assert.equal(push(command, r.dir), 'deny', command)
   for (const command of [`git -C ${tree} push`, `cd ${tree} && npm test && git push 2>&1 | tail -3`]) assert.equal(push(command, r.dir), 'allow', command)
   assert.equal(push('git push', r.dir), 'deny')
 })))

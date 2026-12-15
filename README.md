@@ -49,6 +49,7 @@ Or in the project: `npx --yes "<kit>" update .`
 - A kit file you changed stays yours. It is a conflict only when the kit's version of it changed too; `--diff` shows the difference.
 - An older kit does not replace a newer one without `--allow-downgrade`.
 - When a step fails, everything written so far is put back.
+- Keep `manifest.json` in git. If it is lost, `install` takes over `.ai-kit/` again, but a later removal leaves the kit's agent, skills and rule, because they could be yours.
 - Afterwards run `node .ai-kit/verify.mjs`, commit, and start a new session. Updated gates count as high risk, so the project's own review applies.
 
 ## What you get

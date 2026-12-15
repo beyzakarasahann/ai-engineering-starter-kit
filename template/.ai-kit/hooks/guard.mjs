@@ -9,7 +9,7 @@ import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
 export function parse(line) {
-  const text = line.replace(/\\\n/g, ' ').replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g, ' ')
+  const text = line.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g, ' ')
   const commands = []
   let words = []
   let word = null
@@ -32,6 +32,8 @@ export function parse(line) {
   }
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
+    // Backslash and line end continue the line; every other escaped character is text.
+    if (c === '\\' && text[i + 1] === '\n') { i++; continue }
     if (c === '\\') { word = (word ?? '') + (text[++i] ?? ''); operator = false; continue }
     if (c === "'" || c === '"') {
       let end = i + 1
@@ -107,12 +109,13 @@ function subcommandAt(args) {
   return i
 }
 /**
- * Every folder a command of this line may run in. Only "cd X && ..." at the start is certain. Subshells,
- * pipes, popd and conditions are not followed: then each folder that is named counts, and so does the first.
+ * Every folder a command of this line may run in. Only "cd X && ..." at the start is certain, and only
+ * without a background job, which takes the cd with it. Subshells, pipes, popd and conditions are not followed: then each folder that is named counts, and so does the first.
  */
 function foldersOf(line, commands, cwd) {
   const moves = commands.filter(([name]) => ['cd', 'pushd'].includes(name)).map(([, ...args]) => args.find((a) => !/^-[LPe@]+$/.test(a)) ?? '~')
-  if (moves.length === 1 && /^\s*cd\s[^;&|()`\n]*&&/.test(line) && !commands.some(([name]) => name === 'popd')) return [folderFrom(cwd, moves[0])]
+  const background = line.replace(/&&|[<>]&|&>/g, '').includes('&')
+  if (moves.length === 1 && !background && /^\s*cd\s[^;&|()`\n]*&&/.test(line) && !commands.some(([name]) => name === 'popd')) return [folderFrom(cwd, moves[0])]
   const all = new Set([cwd])
   for (const to of moves) for (const from of [...all].slice(0, 50)) all.add(folderFrom(from, to))
   return [...all]
