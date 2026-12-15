@@ -26,7 +26,30 @@ Then, in that project:
 2. Run `node .ai-kit/verify.mjs`.
 3. Commit, and start a new Claude Code session.
 
-The same `install` command updates an installed kit and remembers the chosen components.
+Without a copy of the kit on this machine, npm can fetch it from its git repository; it needs read access there. `<kit>` is, for example, `git+ssh://git@github.com/<owner>/ai-engineering-starter-kit.git`, with `#<tag, branch or commit>` behind it to choose a version:
+```bash
+npx --yes "<kit>" install . --dry-run
+```
+
+## Updating
+Each project keeps the installed version, the chosen components and a hash of every kit file in `.ai-kit/manifest.json`. From a current copy of the kit:
+```bash
+node bin/ai-kit.mjs status /path/to/project
+```
+```bash
+node bin/ai-kit.mjs update /path/to/project --dry-run
+```
+```bash
+node bin/ai-kit.mjs update /path/to/project
+```
+Or in the project: `npx --yes "<kit>" update .`
+
+- It prints the notes of [CHANGELOG.md](CHANGELOG.md) since the installed version, and components that are new. New components are never switched on by themselves.
+- `config.json` and `PROGRESS.md` stay. A configuration the new version cannot read is a conflict.
+- A kit file you changed stays yours. It is a conflict only when the kit's version of it changed too; `--diff` shows the difference.
+- An older kit does not replace a newer one without `--allow-downgrade`.
+- When a step fails, everything written so far is put back.
+- Afterwards run `node .ai-kit/verify.mjs`, commit, and start a new session. Updated gates count as high risk, so the project's own review applies.
 
 ## What you get
 | Capability | Where |
@@ -41,6 +64,7 @@ The same `install` command updates an installed kit and remembers the chosen com
 | Deterministic hooks: refuse, ask, send back, file the verdict | `.ai-kit/hooks/` |
 | Session continuity: notes of this branch, also after compaction | `PROGRESS.md`, `session.mjs` |
 | Worktrees: hooks judge the checkout the work is in; shared files and merge conflicts are seen before a merge | `.ai-kit/parallel.mjs`, `.ai-kit/hooks/` |
+| Output filter: the whole output in a file; the exit code, the failing lines and the end on screen | `.ai-kit/run.mjs`, `verify.mjs` |
 | Batch workflow: quick checks between steps, full checks and one review at the end | `.ai-kit/verify.mjs` |
 
 How each part is enforced, every setting and the limits: [template/.ai-kit/README.md](template/.ai-kit/README.md), which is installed with the kit. What comes next: [ROADMAP.md](ROADMAP.md).
@@ -61,7 +85,7 @@ The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which
 ## Existing configuration
 - `.claude/settings.json`: the kit adds its hooks next to yours and, with `worktree-links`, the list of shared folders if you have none. It changes nothing else. The file is written again as indented JSON.
 - `CLAUDE.md`: the kit adds one marked block at the end.
-- Any other file that is in the way, or that you changed since the installation, is a conflict. Then **nothing** is written, and the exit code is 1. Merge it, leave the component out, or use `--skip-conflicts` to keep yours and install the rest.
+- Any other file that is in the way is a conflict. Then **nothing** is written, and the exit code is 1. Compare it with `--diff`, leave the component out, or use `--skip-conflicts` to keep yours and install the rest. A file kept this way is a conflict again only when the kit's version changes.
 - `.ai-kit/config.json` and `PROGRESS.md` are written once and never replaced.
 
 ## Removing it
@@ -73,5 +97,14 @@ node bin/ai-kit.mjs uninstall /path/to/project
 ```
 This removes the kit's files, hooks, marked block and receipts. Files you changed, such as your `config.json`, stay and are listed. Close running Claude Code sessions in that project first.
 
+## What enforces what
+| Capability | Claude Code itself | Enforced by a script or hook | Only an instruction |
+|---|---|---|---|
+| Model routing | an agent call can name a model; the auditor's is fixed in its file | - | which model for which work (`trial`) |
+| Choosing and combining skills | loads a skill when its description fits; runs `investigate` in a separate context | unreviewed or unverified work is sent back and not merged, whichever skill was used | the order of skills, and when `investigate` is worth it |
+| Output filtering | shortens very long output | `verify.mjs` for a failed check; `run.mjs` when it is used | using `run.mjs` for long commands |
+| Compaction | writes the summary | branch state and notes return afterwards | what the summary must keep (`trial`) |
+| Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run | splitting work between them (`trial`) |
+
 ## Developing the kit
-`template/` is what gets installed; `bin/ai-kit.mjs` installs it. `npm test` installs the kit into throwaway repositories and makes the gates refuse what they exist to refuse.
+`template/` is what gets installed; `bin/ai-kit.mjs` installs it. `npm test` installs the kit into throwaway repositories and makes the gates refuse what they exist to refuse. For a release, raise `version` in `package.json` and add a section to `CHANGELOG.md`: that is what a project sees when it updates.

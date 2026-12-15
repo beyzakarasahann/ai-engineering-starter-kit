@@ -11,7 +11,7 @@ const noise = (n) => Array.from({ length: n }, (_, i) => `ok ${i + 1} - handles 
 
 test('condense: short output is untouched; a failure far from the end is still shown, harmless words are not', () => {
   assert.equal(condense('a\nb\n', false).text, 'a\nb')
-  const long = [...noise(500), 'not ok 501 - total is wrong', '  expected: 6', ...noise(500), '# fail 1', '# done'].join('\n')
+  const long = ['# Subtest: error texts', ...noise(499), 'not ok 501 - total is wrong', '  expected: 6', ...noise(500), '# fail 1', '# done'].join('\n')
   const { text, lines, shown } = condense(long, false)
   assert.equal(lines, 1004)
   assert.ok(shown < 40, `${shown} lines shown`)
@@ -23,8 +23,11 @@ test('condense: short output is untouched; a failure far from the end is still s
 })
 test('condense: thousands of failing lines stay bounded, and one endless line is cut', () => {
   assert.ok(condense(Array(9000).fill('error: x').join('\n'), false).shown <= 65)
-  assert.ok(condense('x'.repeat(100_000), false).text.length < 400)
+  const started = Date.now()
+  assert.ok(condense(`${'x'.repeat(1_000_000)}\n${'y\n'.repeat(100)}`, false).text.length < 600)
+  assert.ok(Date.now() - started < 1000, 'a long line must not make it slow')
   assert.equal(condense('\u001b[31mred\u001b[0m', false).text, 'red')
+  assert.equal(condense('10%\r50%\r100%\r\nnext\r\n', true).text, '100%\nnext')
 })
 test('run: exit code of the command, complete file that only the owner can read, order of both streams', () => using({ 'a.mjs': "for (let i = 0; i < 300; i++) console.log('line ' + i)\nconsole.error('Error: broken')\nfor (let i = 0; i < 300; i++) console.log('after ' + i)\nprocess.exitCode = 3\n" }, (r) => {
   const { code, out } = r.node(RUN, ['node', 'a.mjs'])

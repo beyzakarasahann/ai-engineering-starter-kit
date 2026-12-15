@@ -11,8 +11,9 @@ import { isMain } from './lib.mjs'
 const SHORT = { lines: 60, chars: 6000 }
 const FAILURE = /\b(fail(ed|ure|ures|ing|s)?|error(s|ed)?|\w*(Error|Exception)|panic(ked)?|not ok|traceback|fatal|unresolved|undefined reference)\b|[✖✗✘×]|^E\s{2,}/i
 // "0 failed", "fail 0", "errors: 0", and a passing test that only talks about errors.
-const HARMLESS = /\b(0|no) (fail\w*|errors?)\b|\b(fail\w*|errors?)\W{1,3}0\b|^\s*(ok \d|✓|✔|PASS\b)/i
-const clean = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[^\n]*\r(?!\n)/g, '').replace(/\r\n/g, '\n').replace(/\n+$/, '')
+const HARMLESS = /\b(0|no) (fail\w*|errors?)\b|\b(fail\w*|errors?)\W{1,3}0\b|^\s*(ok \d|✓|✔|PASS\b|# Subtest)/i
+/** Without colours; a progress line that rewrote itself counts as its last state. */
+const clean = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((line) => { const l = line.replace(/\r$/, ''); return l.slice(l.lastIndexOf('\r') + 1) }).join('\n').trimEnd()
 const cut = (line) => (line.length > 300 ? `${line.slice(0, 300)} ... (${line.length} characters)` : line)
 
 /**
@@ -27,7 +28,9 @@ export function condense(output, ok) {
   const picked = new Set()
   if (!ok) {
     for (let i = 0; i < from && picked.size < 45; i++) {
-      if (FAILURE.test(lines[i]) && !HARMLESS.test(lines[i])) for (let j = i; j < Math.min(i + 4, from); j++) picked.add(j)
+      // A line of a minified file can have a million characters; the start is enough to judge it.
+      const start = lines[i].slice(0, 500)
+      if (FAILURE.test(start) && !HARMLESS.test(start)) for (let j = i; j < Math.min(i + 4, from); j++) picked.add(j)
     }
   }
   const out = []

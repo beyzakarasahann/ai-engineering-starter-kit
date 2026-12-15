@@ -5,9 +5,9 @@ Goal: a system that finds what needs improvement, forms its own tasks, chooses a
 A capability moves to "Available" when it is in `template/`, has a test that fails without it, and was seen working in a real session. Nothing under "Planned" exists in this repository yet.
 
 ## Available
-Extracted from a system in use and made configurable: independent auditor, documentation maintenance, progressive disclosure, context forking, path-scoped rules, just-in-time retrieval, dynamic context injection, deterministic hooks, session continuity, batch workflow (0.1); hooks that follow the work into a worktree, conflict check between worktrees, file outlines (0.2). [README.md](README.md) says where each one is.
+Extracted from a system in use and made configurable: independent auditor, documentation maintenance, progressive disclosure, context forking, path-scoped rules, just-in-time retrieval, dynamic context injection, deterministic hooks, session continuity, batch workflow (0.1); hooks that follow the work into a worktree, conflict check between worktrees, file outlines, updates between versions (0.2). [README.md](README.md) says where each one is.
 
-The live sessions so far were in the source system. The kit's own version is covered by tests; its first real project is still to come.
+The live sessions so far were in the source system. The kit's own version is covered by tests, and its installation, an update from 0.1 to 0.2 and its removal were tried on a small throwaway project. Its hooks, agent and skills have not run in a live session there yet; that is the first thing to do next.
 
 Left out on purpose, because it depends on one project's frameworks: comparing API contracts with the documents, choosing browser tests from a page map, import rules between folders. An adapter per framework could bring these back.
 
@@ -19,9 +19,10 @@ In `template/`, but not proven. The component `trial` is off unless asked for.
 | Model choice, as instructions for agents | two questions, one run per model: the small model found things, the middle one explained causes | more questions; a blind comparison. Claude Code has no router, so nothing enforces it |
 | `parallel-work` skill | one real session read it and rightly advised against parallel work | a real task that ran in parallel and was integrated |
 | Instructions for the compaction summary | the hook prints them | their effect on a real compaction |
+| `run.mjs`, the output filter (always installed) | on this kit's own tests (one run each) the printed text was a small part of the raw output and held the failure | whether sessions use it unasked, and the effect on a whole task |
 | Wording that starts the `investigate` skill (always installed) | with the old wording a session did not use the skill | a session that uses it with the new wording |
 
-Tried and rejected: a limit on command output (`bashOutputMaxChars`). It saved context, but in a live test the failure and the last line of a failed command were gone. Instead, long output goes to a file that is read in parts.
+Tried and rejected: a limit on command output (`bashOutputMaxChars`). It saved context, but in a live test the failure and the last line of a failed command were gone. Instead, `run.mjs` keeps all of it in a file and prints the failing part.
 
 ## Planned
 The order is a proposal: measure first, then optimise, then give more freedom.
@@ -35,7 +36,7 @@ The order is a proposal: measure first, then optimise, then give more freedom.
 ### 2. Spend less
 | Capability | First useful version | Done when |
 |---|---|---|
-| Tool Output Filtering | more than the present instruction: long command output saved to a file, with the failing part shown | fewer tokens at equal benchmark results |
+| Tool Output Filtering | `run.mjs` exists; still to do: measure whole tasks with and without it | fewer tokens at equal benchmark results |
 | Context Compaction Optimization | the trial above, measured: decisions and open questions survive compaction | a resumed task repeats no finished step |
 | Intelligent Model Routing | the trial above, measured: model and effort by kind of task, from measured results | cheaper at equal benchmark results |
 | Skill Composition | skills that hand over to each other without loading twice | one multi-step workflow runs from parts |
