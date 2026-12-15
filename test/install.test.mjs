@@ -64,7 +64,8 @@ test('an update replaces kit files, and never a changed one or the configuration
   r.write('.ai-kit/config.json', own)
   const manifest = JSON.parse(r.read('.ai-kit/manifest.json'))
   r.write('.ai-kit/where.mjs', 'other text')
-  assert.match(r.kit('install').out, /conflict\s+\.ai-kit\/where\.mjs\s+\(changed here/)
+  assert.match(r.kit('install').out, /keep\s+\.ai-kit\/where\.mjs\s+\(your version/)
+  assert.equal(r.read('.ai-kit/where.mjs'), 'other text')
   // The same text, but installed by an older version of the kit.
   manifest.files['.ai-kit/where.mjs'] = createHash('sha256').update('other text').digest('hex')
   r.write('.ai-kit/manifest.json', manifest)

@@ -18,7 +18,7 @@ test('guard: forbidden commands are denied, in every wrapping', () => {
   for (const line of [
     'git push origin main', 'git push origin HEAD:main', 'git push origin HEAD:refs/heads/main', 'cd x && git push --force origin +main', 'git push --all origin', 'git push --mirror origin',
     'git commit --no-verify -m x', 'git commit -nm x', 'git push --no-verify', 'git -c core.hooksPath=/dev/null commit -m x', 'git config core.hooksPath /dev/null',
-    'bash -c "git push origin main"', 'echo $(git push origin main)', 'FOO=1 git push origin main',
+    'bash -c "git push origin main"', 'node .ai-kit/run.mjs git push origin main', 'node --no-warnings ./.ai-kit/run.mjs env A=1 git push origin main', 'node .ai-kit/run.mjs bash -c "git push origin main"', 'time node run.mjs node run.mjs git push origin main', 'echo $(git push origin main)', 'FOO=1 git push origin main',
     'echo {} > .git/ai-kit-receipts/audit-a.json', "python3 - <<'E'\nopen('.git/ai-kit-receipts/a.json','w')\nE",
     'gh pr merge 5 --admin --squash', 'gh pr merge 5 --auto', 'gh pr merge feature-x', 'gh pr merge', 'gh pr merge -R other/repo 5', 'gh -R o/r pr merge 5', 'gh api -X PUT repos/a/b/pulls/5/merge', 'gh api graphql -f query="mutation{mergePullRequest(input:{})}"',
   ]) assert.equal(decision(line), 'deny', line)
@@ -32,7 +32,7 @@ test('guard: irreversible commands ask the owner', () => {
 test('guard: ordinary work is not interrupted', () => {
   for (const line of [
     'git commit -m "docs: never run git push origin main or rm -rf /"', "git commit -F - <<'EOF'\nfix: git reset --hard is blocked\nEOF", 'git push -u origin fix/main-menu', 'git push', 'git switch -c x', 'git branch -d merged',
-    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm a.txt', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
+    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm a.txt', 'node .ai-kit/run.mjs npm test', 'node .ai-kit/run.mjs', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
   ]) assert.equal(decision(line), 'allow', line)
 })
 test('guard: from a main branch, a bare push is a push to it; the branches are a setting', () => {
@@ -55,7 +55,7 @@ test('guard: the auditor cannot change anything', () => {
 test('guard: the lookup agent reads tracked code and nothing else', () => {
   const agent = 'Explore'
   for (const line of [
-    'uniq a b', 'sort a -o b', 'echo x > a', 'echo "$(cat a > b)"', 'tee a', 'rm a', 'find . -delete', 'git log | xargs rm', 'node -e "1"', 'node .ai-kit/verify.mjs', 'node x/.ai-kit/where.mjs', 'npm test', 'bash -c "git log"', 'env git log', 'GIT_EXTERNAL_DIFF=x git diff',
+    'uniq a b', 'sort a -o b', 'echo x > a', 'echo "$(cat a > b)"', 'tee a', 'rm a', 'find . -delete', 'git log | xargs rm', 'node -e "1"', 'node .ai-kit/verify.mjs', 'node x/.ai-kit/where.mjs', 'npm test', 'bash -c "git log"', 'env git log', 'node .ai-kit/run.mjs git log', 'node .ai-kit/run.mjs xargs git log', 'GIT_EXTERNAL_DIFF=x git diff',
     'git checkout main', 'git -c core.pager=x log', 'git diff --output=a', 'git diff --outp=a', 'git log --ext-diff', 'git grep -Ovi x', 'cat .env', 'cat .e?v', 'grep -rn x src', 'git diff /dev/null .env', 'git diff ../x .env', 'git diff --no-index a .env', 'git grep --untracked x', 'git ls-files -o', 'git log\nrm a', 'git grep -f .env src',
   ]) assert.equal(decision(line, { agent }), 'deny', line)
   for (const line of [

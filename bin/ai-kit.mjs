@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Installs, updates and removes the kit in another repository. Plans everything first; with a
 // conflict or --dry-run nothing is written.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -178,7 +178,9 @@ export function plan(root, { components, remove = false } = {}) {
   for (const [path, text] of Object.entries(wanted)) {
     const now = read(root, path)
     const known = manifest?.files[path]
-    if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here since it was installed' : 'exists and is not from the kit' }); if (known) files[path] = known; continue }
+    // Theirs is changed and ours is not: there is nothing to merge, so it must not stop an update.
+    if (now !== null && now !== text && known === sha(text)) { step('keep', path, { why: 'your version; the kit has not changed this file since' }); files[path] = known; continue }
+    if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here, and the kit has a new version' : 'exists and is not from the kit', theirs: text }); files[path] = sha(text); continue }
     // An identical file that was there before us stays theirs.
     if (now === text && !known) { step('keep', path, { why: 'already there, identical' }); continue }
     files[path] = sha(text)
@@ -186,7 +188,8 @@ export function plan(root, { components, remove = false } = {}) {
   }
   for (const [path, known] of Object.entries(manifest?.files ?? {})) {
     if (path in wanted || read(root, path) === null) continue
-    if (sha(read(root, path)) === known) step('delete', path)
+    if (outside(path)) step('keep', path, { why: 'leads outside the repository' })
+    else if (sha(read(root, path)) === known) step('delete', path)
     else step('keep', path, { why: 'changed here since it was installed; delete it yourself if it is not needed' })
   }
 
@@ -251,14 +254,33 @@ export function plan(root, { components, remove = false } = {}) {
 
   if (remove) { if (manifest) step('delete', MANIFEST) } else {
     for (const s of steps) if (s.do === 'conflict' && created.own[s.path] && read(root, s.path) === null) delete created.own[s.path]
-    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, files, created }))
+    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, offered: Object.keys(COMPONENTS), files, created }))
   }
   return steps
 }
 
+/** All of it or nothing: when a step fails, the files written so far get their old content back. */
 export function apply(root, steps) {
+  const undo = []
+  try { write(root, steps, undo) } catch (error) {
+    const left = []
+    for (const back of undo.reverse()) try { back() } catch (e) { left.push(e.message) }
+    throw new Error(`${error.message}\n${left.length ? `Not everything could be put back: ${left.join('; ')}` : 'Everything was put back as it was.'}`)
+  }
+}
+const removeEmpty = (dir, root) => { for (; dir !== root && existsSync(dir) && !readdirSync(dir).length; dir = dirname(dir)) rmdirSync(dir) }
+function write(root, steps, undo) {
   for (const s of steps) {
     const path = join(root, s.path)
+    if (['create', 'update', 'delete'].includes(s.do)) {
+      const before = existsSync(path) ? { bytes: readFileSync(path), mode: statSync(path).mode } : null
+      undo.push(() => {
+        if (!before) { rmSync(path, { force: true }); removeEmpty(dirname(path), root); return }
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, before.bytes)
+        chmodSync(path, before.mode)
+      })
+    }
     if (s.do === 'create' || s.do === 'update') {
       mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, s.text)
@@ -267,19 +289,48 @@ export function apply(root, steps) {
     if (s.do === 'delete') {
       rmSync(path)
       // Folders that are now empty, never the repository itself.
-      for (let dir = dirname(path); dir !== root && !readdirSync(dir).length; dir = dirname(dir)) rmdirSync(dir)
+      removeEmpty(dirname(path), root)
     }
-    if (s.do === 'run') execFileSync('git', s.args, { cwd: root })
+    if (s.do === 'run') {
+      const before = git(root, 'config', '--local', '--get', 'core.hooksPath')
+      undo.push(() => { git(root, 'config', ...(before ? ['core.hooksPath', before] : ['--unset', 'core.hooksPath'])) })
+      execFileSync('git', s.args, { cwd: root })
+    }
   }
 }
 
+/** <0 when a is older. A version that is not three numbers counts as equal, so it never blocks. */
+export function compare(a, b) {
+  const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)/.exec(v ?? '')?.slice(1).map(Number))
+  if (!x || !y) return 0
+  const at = x.findIndex((n, i) => n !== y[i])
+  return at < 0 ? 0 : x[at] - y[at]
+}
+/** What an owner should know before an update: release notes since their version, and components they never saw. */
+function news(manifest, components) {
+  const notes = compare(manifest.version, VERSION) < 0
+    ? readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8').split(/^(?=## )/m).filter((part) => { const v = /^## (\d+\.\d+\.\d+)/.exec(part)?.[1]; return v && compare(v, manifest.version) > 0 && compare(v, VERSION) <= 0 }).join('').trim() : ''
+  // Installations before 0.2 did not record what they were offered.
+  const offered = manifest.offered ?? ['guard', 'session', 'auditor', 'skills', 'rules', 'claude-md', 'progress', 'ci', 'git-hooks']
+  const unseen = Object.keys(COMPONENTS).filter((c) => !offered.includes(c) && !components.includes(c))
+  return [notes && `Update ${manifest.version} -> ${VERSION}\n\n${notes}`, unseen.length && `New components, not installed unless you add --with:\n${unseen.map((c) => `  ${c}: ${COMPONENTS[c]}`).join('\n')}`].filter(Boolean).join('\n\n')
+}
+function difference(root, { path, theirs }) {
+  const r = spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '--', path, '-'], { cwd: root, input: theirs, encoding: 'utf8' })
+  return `${path}: - yours, + the kit's\n${r.stdout.split('\n').slice(4).join('\n').trimEnd() || r.stderr.trim()}`
+}
+
 const USAGE = `ai-kit ${VERSION}
-  node bin/ai-kit.mjs install   <repository> [--dry-run] [--without a,b] [--with a,b] [--skip-conflicts]
+  node bin/ai-kit.mjs install   <repository> [--dry-run] [--diff] [--without a,b] [--with a,b] [--skip-conflicts]
+  node bin/ai-kit.mjs update    <repository> [the same options]
   node bin/ai-kit.mjs uninstall <repository> [--dry-run]
   node bin/ai-kit.mjs status    <repository>
 
-install also updates. It remembers the components of the last time.
---skip-conflicts keeps every file that is in the way and installs the rest.
+update is install for a repository that already has the kit. Both remember the components of the last time.
+--diff shows, for each conflict, what separates your file from the kit's.
+--skip-conflicts keeps every file that is in the way and installs the rest. A file you kept is a conflict
+again only when the kit's version of it changes.
+--allow-downgrade installs an older version over a newer one.
 
 Components:
 ${Object.entries(COMPONENTS).map(([name, what]) => `  ${name.padEnd(10)} ${what}`).join('\n')}`
@@ -295,36 +346,49 @@ export function selection(previous, { without = [], including = [] }) {
 
 function main(argv) {
   const [command, target, ...rest] = argv
-  const options = { without: [], including: [], dry: false, skip: false }
+  const options = { without: [], including: [], dry: false, skip: false, diff: false, down: false }
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dry-run') options.dry = true
     else if (rest[i] === '--skip-conflicts') options.skip = true
+    else if (rest[i] === '--diff') options.diff = true
+    else if (rest[i] === '--allow-downgrade') options.down = true
     else if (['--without', '--with'].includes(rest[i]) && rest[i + 1]) options[rest[i] === '--with' ? 'including' : 'without'].push(...rest[++i].split(',').filter(Boolean))
     else throw new Error(`unknown option: ${rest[i]}\n\n${USAGE}`)
   }
-  if (!['install', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
+  if (!['install', 'update', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
   const root = resolve(target)
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${root} is not a folder`)
   const top = git(root, 'rev-parse', '--show-toplevel')
   if (!top) throw new Error(`${root} is not a git repository; run "git init" there first`)
   if (realpathSync(top) !== realpathSync(root)) throw new Error(`${root} is inside a repository; use its top folder: ${top}`)
   if (realpathSync(root) === realpathSync(KIT)) throw new Error('This is the starter kit itself. Name the repository to install into.')
-  const manifest = JSON.parse(read(root, MANIFEST) ?? 'null')
+  let manifest
+  // A merge can leave conflict markers in it; guessing would lose track of what is whose.
+  try { manifest = JSON.parse(read(root, MANIFEST) ?? 'null') } catch { throw new Error(`${MANIFEST} is not valid JSON. Restore it from git (either side of a merge will do), then run this again.`) }
 
   if (command === 'status') {
     if (!manifest) { console.log('not installed'); return 1 }
     const changed = Object.entries(manifest.files).filter(([p, id]) => read(root, p) === null || sha(read(root, p)) !== id).map(([p]) => p)
     console.log(`ai-kit ${manifest.version} (this copy of the kit: ${VERSION})\ncomponents: ${manifest.components.join(', ')}\n${changed.length ? `changed or missing: ${changed.join(', ')}` : 'all kit files are as installed'}`)
+    const order = compare(manifest.version, VERSION)
+    if (order) console.log(order < 0 ? `update available: ${manifest.version} -> ${VERSION}` : 'this copy of the kit is older than the installed one')
+    const off = Object.keys(COMPONENTS).filter((c) => !manifest.components.includes(c))
+    if (off.length) console.log(`not installed: ${off.join(', ')}`)
     return 0
   }
   const remove = command === 'uninstall'
   if (remove && !manifest) { console.log('not installed; nothing to remove'); return 0 }
+  if (command === 'update' && !manifest) throw new Error('The kit is not installed there. Use install.')
+  if (!remove && manifest && compare(manifest.version, VERSION) > 0 && !options.down) throw new Error(`${manifest.version} is installed and this copy of the kit is ${VERSION}. Update this copy first, or use --allow-downgrade.`)
   const components = remove ? [] : selection(manifest?.components, options)
   const steps = plan(root, { components, remove })
   const conflicts = steps.filter((s) => s.do === 'conflict')
   for (const s of steps) if (s.path !== MANIFEST) console.log(`${s.do.padEnd(8)}  ${s.path}${s.why ? `  (${s.why})` : ''}`)
+  if (options.diff) for (const s of conflicts) if (s.theirs !== undefined) console.log(`\n${difference(root, s)}`)
+  const fresh = manifest && !remove ? news(manifest, components) : ''
+  if (fresh) console.log(`\n${fresh}`)
   if (conflicts.length && !(options.skip || remove)) {
-    console.error(`\n${conflicts.length} conflict(s); nothing was written. Move or merge these files, leave the component out with --without, or use --skip-conflicts to keep yours and install the rest.`)
+    console.error(`\n${conflicts.length} conflict(s); nothing was written. Compare them with --diff and take over what you want. Then use --skip-conflicts to keep yours and install the rest, or leave the component out with --without.`)
     return 1
   }
   if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }

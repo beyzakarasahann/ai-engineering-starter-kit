@@ -42,8 +42,17 @@ export function parse(line) {
 const WRAPPERS = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env', 'then', 'do', 'else', 'if', '!', 'xargs', 'while', 'until'])
 function strip(words) {
   let i = 0
-  while (i < words.length && (WRAPPERS.has(words[i]) || /^\w+=/.test(words[i]) || (i > 0 && WRAPPERS.has(words[i - 1]) && words[i].startsWith('-')))) i++
-  return words.slice(i)
+  let runner = false
+  for (;;) {
+    while (i < words.length && (WRAPPERS.has(words[i]) || /^\w+=/.test(words[i]) || (i > 0 && WRAPPERS.has(words[i - 1]) && words[i].startsWith('-')))) i++
+    // run.mjs starts the command it is given, so that command is the one to judge.
+    if (words[i]?.split('/').pop() !== 'node') break
+    const script = words.findIndex((w, n) => n > i && !w.startsWith('-'))
+    if (script < 0 || !/(^|\/)run\.mjs$/.test(words[script]) || script === words.length - 1) break
+    i = script + 1
+    runner = true
+  }
+  return Object.assign(words.slice(i), { runner })
 }
 
 /** gh words without its options, which may stand anywhere: gh -R owner/repo pr merge 5. */
@@ -117,7 +126,9 @@ export function judgeLookup(line, root = ROOT) {
   if (/[$`<>\\{}()#!]|(^|[\s;&|])\w+=/.test(bare)) return NO_LOOKUP
   // parse() looks through these words; xargs would hand an allowed command paths nobody checked.
   if (bare.split(/[;&|\n]/).some((part) => WRAPPERS.has(part.trim().split(/\s/)[0]))) return NO_LOOKUP
-  for (const [command, ...args] of parse(line)) {
+  for (const words of parse(line)) {
+    const [command, ...args] = words
+    if (words.runner) return NO_LOOKUP
     if (command === 'echo') continue
     if (command === 'cd' && args.length === 1 && args[0].replace(/\/$/, '') === root) continue
     if (command === 'node' && args[0]?.replace(`${root}/`, '') === '.ai-kit/where.mjs') continue

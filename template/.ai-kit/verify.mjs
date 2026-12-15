@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ROOT, config, git, isCode, isGate, isMain, isTest, matches, mergeBase, needsAudit, readState, snapshot, writeState } from './lib.mjs'
 import { run as integrity } from './integrity.mjs'
+import { condense, keepOutput } from './run.mjs'
 
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`
 /** Commands for the changed tests; paths are given relative to the folder the command runs in. */
@@ -138,7 +139,11 @@ function main(argv) {
     // Documents are finished with the batch, so here they are a reminder.
     if (quick && !r.ok && step.builtin) { console.log(`LATER documentation\n${r.output.trim()}`); continue }
     console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  ${r.seconds}s`)
-    if (!r.ok) console.log(r.output.trim().split('\n').slice(-40).join('\n'))
+    if (!r.ok) {
+      const part = condense(r.output, false)
+      if (part.shown < part.lines) console.log(`${part.shown} of ${part.lines} lines; all of it: ${keepOutput(r.output)}`)
+      console.log(part.text)
+    }
     results.push({ name: r.name, ok: r.ok, exit: r.exit, seconds: r.seconds, summary: r.output.trim().split('\n').slice(-2).join(' ').slice(0, 200) })
     if (!r.ok) { failed = true; break }
   }

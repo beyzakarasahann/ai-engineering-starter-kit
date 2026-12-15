@@ -7,6 +7,6 @@ Related changes form one batch: one branch, one pull request, one commit per log
 
 Finding things: `node .ai-kit/where.mjs <term>` gives file and line for a definition, endpoint, screen text or document section. With a file path it prints an outline. Use it before opening a large file, then read the lines that matter. A question that needs many files goes to the `investigate` skill.
 
-A failed command shows only part of a long output, and its last lines can be missing. Send long tests, builds and logs to a scratch file, then read the exit code, the failing lines and the end. Search that file before running the command again.
+A failed command shows only part of a long output, and its last lines can be missing. Run long tests and builds as `node .ai-kit/run.mjs <command>`: it prints the exit code, the failing lines and the end, and names the file with everything. Search that file before running the command again.
 
 Report what was verified, what was not, and what is uncertain. If a gate is wrong, fix the gate in its own commit with a `Gate-change: <why>` line; never go around it.
