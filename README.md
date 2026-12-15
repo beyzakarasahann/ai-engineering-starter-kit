@@ -104,7 +104,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 
 | Capability | Skill | Script | What the script refuses |
 |---|---|---|---|
-| Find what is worth doing, and write the task | `improve-codebase` | `discover.mjs`, with `hygiene.mjs` and `quality.mjs` | - |
+| Find what is worth building, improving or removing, keep it in a ranked backlog, and write the task | `improve-codebase` | `discover.mjs`, with `perspectives.mjs`, `backlog.mjs`, `hygiene.mjs` and `quality.mjs` | an idea without a true quote from the project, one that exists already, and one that was rejected or done |
 | Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |

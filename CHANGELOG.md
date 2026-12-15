@@ -5,12 +5,13 @@ Shown by the installer when an older installation is updated. One section per ve
 ## 0.3.0
 New component `intelligence`, off unless you add `--with intelligence`. Its scripts are installed in any case and do nothing by themselves.
 - `discover.mjs`: ranks what is worth doing, from dead and doubled code, untested hotspots, repeated failures and stale lessons, and writes the task for an entry. It learns from what you accept and dismiss.
+- `discover.mjs look` and `propose`: ideas for the product itself - features, workflows, user experience, innovation - from sides chosen for the project, checked, ranked together with the rest, and never suggested twice. `prompt` and `next --json` write the whole task.
 - `hygiene.mjs`, `quality.mjs`, `learn.mjs`: the parts behind it, each usable alone.
 - `memory.mjs`: lessons with reason, place and expiry in `LESSONS.md`; those about the changed files are shown at session start.
 - `case.mjs`, `loop.mjs`, `plan.mjs`: records for hard questions, measured improvement and checked plans. They survive compaction.
 - `autopilot.mjs`: small low-risk tasks within a budget. Off until `autonomy.enabled` is true.
 - `verify.mjs` keeps a short history of its runs inside `.git`.
-- New settings, all optional: `hygiene`, `memory`, `autonomy`.
+- New settings, all optional: `hygiene`, `memory`, `discovery`, `autonomy`.
 
 ## 0.2.0
 - Hooks judge the checkout the work is in, also after a session entered a worktree. `node .ai-kit/parallel.mjs` shows shared files and merge conflicts between checkouts.

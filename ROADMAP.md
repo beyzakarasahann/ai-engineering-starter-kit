@@ -37,16 +37,27 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Persistent Agent Memory | `memory.mjs` | a repeated mistake that was avoided because of a lesson |
 | Self-Improving Workflows | `learn.mjs` | enough recorded runs; a failure that stopped after its remedy |
 | Autonomous Planning | `plan-work`, `plan.mjs` | several plans, to see whether revisions become fewer |
-| Task and Prompt Generation | `discover.mjs brief` | a generated task done by a session that knew nothing else |
-| Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs` | an owner's answers to a real list: how many of the top entries are accepted? |
+| Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs look` and `propose` | a live session that runs the new skill; an owner's answers to a real list: how many of the top entries are accepted? |
+| Adaptive Discovery Strategies | `perspectives.mjs` | several projects of different kinds: were the chosen sides the right ones? |
+| Opportunity Prioritization | `worth` in `backlog.mjs` | the same answers: does the owner agree with the order? The weights are a guess |
+| Persistent Backlog, Duplicate Prevention | `backlog.mjs`, `.git/ai-kit-learning` | how often it refuses something that was new, or lets a repetition through |
+| Task and Prompt Generation | `discover.mjs brief`, `prompt`, `next --json` | a generated task done by a session that knew nothing else |
 | Controlled Autonomous Execution | `autopilot`, `autopilot.mjs` | one real run that ends in a useful, reviewed change |
 
-Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; commit subjects decide what counts as a repair.
+Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
+
+Phase 1, proactive engineering intelligence, is the five rows from Proactive Opportunity Discovery to Task and Prompt Generation. Tried so far, by the session that wrote it: one look at this kit and one at a large foreign repository; four hand-written ideas for the kit, of which two were refused for the right reason.
+
+Ideas taken from others, without their code: [claude-loop](https://github.com/sour4bh/claude-loop) (leave a side that yields nothing new), [claude-loop-engineering](https://github.com/iamarvindh/claude-loop-engineering) (what was handled or ruled out is not brought up again), [ECC](https://github.com/affaan-m/ECC) (the problem and its proof before the solution), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (criteria that an executor can check). Not taken: their loops, agent teams and state folders, which would be a second orchestration.
+
+## Phase 2: Recursive Development Engine (not started)
+Takes tasks from `discover.mjs next --json`, works on them within explicit limits, checks them, reports back with `done` or `dismiss`, and looks again. `autopilot.mjs` already holds limits and a brake; it should grow and not get a rival. It must respect `needsOwner`.
 
 ## Next
-1. **Use it for real.** One live session in a real project: discover, answer the list, do one generated task, record what was wrong.
+1. **Use it for real.** One live session in a real project: discover with `improve-codebase`, answer the list, do one generated task, record what was wrong. This comes before Phase 2, which would repeat any mistake of Phase 1 without being asked.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
-3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list.
+3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
+4. **Take the backlog along.** Export and import of answers, for a new clone or a cloud session.
 
 Older entries that wait for the measurements: model choice by kind of task, output filter on whole tasks, skills that hand over without loading twice.
 
