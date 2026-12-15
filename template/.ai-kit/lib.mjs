@@ -37,6 +37,7 @@ export const DEFAULTS = {
   // impact: {when: [globs], update: [documents], what}
   docs: { records: ['CHANGELOG.md', '.github/**', 'docs/archive/**'], alwaysLoadedLimit: 4500, settings: null, impact: [], changelog: null },
   where: { text: [], locale: 'en' },
+  hygiene: { ignore: [], largeFile: 800 },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export function merge(defaults, own, path = '') {

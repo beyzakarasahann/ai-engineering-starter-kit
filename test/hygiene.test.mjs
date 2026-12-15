@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { hygiene } from '../template/.ai-kit/hygiene.mjs'
+import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
+
+const scan = (files) => hygiene({ paths: Object.keys(files), text: (p) => files[p] ?? '' }, { c: DEFAULTS })
+const has = (list, kind, what) => list.some((f) => f.kind === kind && (f.what + f.path).includes(what))
+const BLOCK = Array.from({ length: 14 }, (_, i) => `  total += price[${i}] * rate`).join('\n')
+
+test('hygiene: dead code is found by name, and used code is left alone', () => {
+  const list = scan({
+    'src/index.js': "import { used } from './tools.js'\nused()\n",
+    'src/tools.js': 'export function used() {}\nexport function forgotten() {}\nexport const onlyTested = 1\n@app.get\n',
+    'src/orphan.js': 'export const a1 = 1\n',
+    'src/tools.test.js': "import { onlyTested } from './tools.js'\nit.skip('later', () => {})\n",
+    'app/routes.py': '@router.get("/x")\ndef read_x():\n    pass\n',
+    'package.json': JSON.stringify({ scripts: { build: 'vite build' }, dependencies: { vite: '1', leftpad: '1' } }),
+  })
+  assert.ok(has(list, 'unused definition', 'forgotten'))
+  assert.ok(has(list, 'unused file', 'orphan'))
+  assert.ok(has(list, 'only tests use it', 'onlyTested'))
+  assert.ok(has(list, 'skipped test', 'it.skip'))
+  assert.ok(has(list, 'unused dependency', 'leftpad'))
+  for (const fine of ['used is', 'read_x', 'vite', 'index']) assert.ok(!list.some((f) => f.what.includes(fine) && f.kind.startsWith('unused')), fine)
+})
+test('hygiene: one long repetition is one finding; markers keep their text; an id survives a moved line', () => {
+  const files = { 'src/index.js': `function one() {\n${BLOCK}\n}\n// TODO: round the total\n`, 'src/main.js': `const x = 1\n${BLOCK}\n` }
+  const list = scan(files)
+  assert.equal(list.filter((f) => f.kind === 'duplicate').length, 1)
+  assert.match(list.find((f) => f.kind === 'duplicate').evidence, /about 14/)
+  const todo = list.find((f) => f.kind === 'marker')
+  assert.equal(todo.what, 'TODO: round the total')
+  assert.equal(scan({ ...files, 'src/index.js': `\n\n${files['src/index.js']}` }).find((f) => f.kind === 'marker').id, todo.id)
+})
