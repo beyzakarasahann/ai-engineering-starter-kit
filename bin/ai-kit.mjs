@@ -3,7 +3,7 @@
 // conflict or --dry-run nothing is written.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { merge, DEFAULTS } from '../template/.ai-kit/lib.mjs'
@@ -162,8 +162,10 @@ export function plan(root, { components, remove = false } = {}) {
   const real = realpathSync(root)
   const outside = (path) => {
     let at = join(root, path)
-    while (!existsSync(at)) at = dirname(at)
-    const there = realpathSync(at)
+    while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at)
+    let there
+    // A link to nothing would be followed when the file is written.
+    try { there = realpathSync(at) } catch { return true }
     return there !== real && !there.startsWith(real + sep)
   }
   const put = (path, text, why) => {
@@ -175,6 +177,8 @@ export function plan(root, { components, remove = false } = {}) {
 
   const wanted = remove ? {} : payload(on)
   const files = {}
+  // The kit's own files without its record: the record was lost, so these are ours.
+  const lost = !manifest && wanted['.ai-kit/lib.mjs'] !== undefined && read(root, '.ai-kit/lib.mjs') === wanted['.ai-kit/lib.mjs']
   for (const [path, text] of Object.entries(wanted)) {
     const now = read(root, path)
     const known = manifest?.files[path]
@@ -182,7 +186,7 @@ export function plan(root, { components, remove = false } = {}) {
     if (now !== null && now !== text && known === sha(text)) { step('keep', path, { why: 'your version; the kit has not changed this file since' }); files[path] = known; continue }
     if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here, and the kit has a new version' : 'exists and is not from the kit', theirs: text }); files[path] = sha(text); continue }
     // An identical file that was there before us stays theirs.
-    if (now === text && !known) { step('keep', path, { why: 'already there, identical' }); continue }
+    if (now === text && !known && !lost) { step('keep', path, { why: 'already there, identical' }); continue }
     files[path] = sha(text)
     put(path, text)
   }
@@ -208,7 +212,7 @@ export function plan(root, { components, remove = false } = {}) {
       folders = (own ?? detect(root, on)).proofLinks ?? DEFAULTS.proofLinks
     }
     const next = withLinks(withHooks(parsed, on), on, created, folders)
-    if (remove && created.settings && !Object.keys(next).length) step('delete', SETTINGS)
+    if (remove && created.settings && settings !== null && !Object.keys(next).length) step('delete', SETTINGS)
     else if (json(next) !== json(parsed)) put(SETTINGS, remove && created.settingsText && json(JSON.parse(created.settingsText)) === json(next) ? created.settingsText : json(next, indentOf(settings)), settings === null ? undefined : 'only what the kit added changes; existing settings stay')
     if (settings === null && wantsHooks) created.settings = true
     // Kept to give back the owner's own formatting when the kit leaves.
@@ -268,28 +272,35 @@ export function apply(root, steps) {
     throw new Error(`${error.message}\n${left.length ? `Not everything could be put back: ${left.join('; ')}` : 'Everything was put back as it was.'}`)
   }
 }
-const removeEmpty = (dir, root) => { for (; dir !== root && existsSync(dir) && !readdirSync(dir).length; dir = dirname(dir)) rmdirSync(dir) }
+/** Removes folders that are now empty, up to `last`. @returns what is needed to make them again, outermost first. */
+function removeEmpty(dir, last) {
+  const gone = []
+  for (; dir !== last && existsSync(dir) && !readdirSync(dir).length; dir = dirname(dir)) { gone.unshift({ dir, mode: statSync(dir).mode }); rmdirSync(dir) }
+  return gone
+}
 function write(root, steps, undo) {
   for (const s of steps) {
     const path = join(root, s.path)
+    let made
+    let gone = []
     if (['create', 'update', 'delete'].includes(s.do)) {
       const before = existsSync(path) ? { bytes: readFileSync(path), mode: statSync(path).mode } : null
       undo.push(() => {
-        if (!before) { rmSync(path, { force: true }); removeEmpty(dirname(path), root); return }
-        mkdirSync(dirname(path), { recursive: true })
+        if (!before) { rmSync(path, { force: true }); if (made) removeEmpty(dirname(path), dirname(made)); return }
+        for (const { dir, mode } of gone) { mkdirSync(dir, { recursive: true }); chmodSync(dir, mode) }
         writeFileSync(path, before.bytes)
         chmodSync(path, before.mode)
       })
     }
     if (s.do === 'create' || s.do === 'update') {
-      mkdirSync(dirname(path), { recursive: true })
+      made = mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, s.text)
       if (s.path.startsWith('.ai-kit/githooks/')) chmodSync(path, 0o755)
     }
     if (s.do === 'delete') {
       rmSync(path)
       // Folders that are now empty, never the repository itself.
-      removeEmpty(dirname(path), root)
+      gone = removeEmpty(dirname(path), root)
     }
     if (s.do === 'run') {
       const before = git(root, 'config', '--local', '--get', 'core.hooksPath')
@@ -365,6 +376,7 @@ function main(argv) {
   let manifest
   // A merge can leave conflict markers in it; guessing would lose track of what is whose.
   try { manifest = JSON.parse(read(root, MANIFEST) ?? 'null') } catch { throw new Error(`${MANIFEST} is not valid JSON. Restore it from git (either side of a merge will do), then run this again.`) }
+  if (manifest !== null && !(manifest.files && typeof manifest.files === 'object' && Array.isArray(manifest.components))) throw new Error(`${MANIFEST} is not the record of an installation. Restore it from git, or delete it and install again.`)
 
   if (command === 'status') {
     if (!manifest) { console.log('not installed'); return 1 }
@@ -387,7 +399,9 @@ function main(argv) {
   if (options.diff) for (const s of conflicts) if (s.theirs !== undefined) console.log(`\n${difference(root, s)}`)
   const fresh = manifest && !remove ? news(manifest, components) : ''
   if (fresh) console.log(`\n${fresh}`)
-  if (conflicts.length && !(options.skip || remove)) {
+  // Half a removal would leave hooks without their scripts, and no record to finish with.
+  if (conflicts.length && remove) { console.error(`\n${conflicts.length} conflict(s); nothing was removed. Repair what is named above, then run this again.`); return 1 }
+  if (conflicts.length && !options.skip) {
     console.error(`\n${conflicts.length} conflict(s); nothing was written. Compare them with --diff and take over what you want. Then use --skip-conflicts to keep yours and install the rest, or leave the component out with --without.`)
     return 1
   }
@@ -395,8 +409,8 @@ function main(argv) {
   apply(root, steps)
   if (remove) {
     rmSync(join(resolve(root, git(root, 'rev-parse', '--git-common-dir')), 'ai-kit-receipts'), { recursive: true, force: true })
-    console.log(`\nRemoved.${conflicts.length ? ' Not everything: see the conflicts above.' : ''}`)
-    return conflicts.length ? 1 : 0
+    console.log('\nRemoved.')
+    return 0
   }
   if (!steps.some((s) => ['create', 'update', 'delete', 'run'].includes(s.do))) { console.log('Already up to date.'); return 0 }
   console.log(`\nInstalled: ${components.join(', ')}`)

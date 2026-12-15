@@ -18,7 +18,9 @@ test('guard: forbidden commands are denied, in every wrapping', () => {
   for (const line of [
     'git push origin main', 'git push origin HEAD:main', 'git push origin HEAD:refs/heads/main', 'cd x && git push --force origin +main', 'git push --all origin', 'git push --mirror origin',
     'git commit --no-verify -m x', 'git commit -nm x', 'git push --no-verify', 'git -c core.hooksPath=/dev/null commit -m x', 'git config core.hooksPath /dev/null',
-    'bash -c "git push origin main"', 'node .ai-kit/run.mjs git push origin main', 'node --no-warnings ./.ai-kit/run.mjs env A=1 git push origin main', 'node .ai-kit/run.mjs bash -c "git push origin main"', 'time node run.mjs node run.mjs git push origin main', 'echo $(git push origin main)', 'FOO=1 git push origin main',
+    'bash -c "git push origin main"', 'node .ai-kit/run.mjs git push origin main', 'node --no-warnings ./.ai-kit/run.mjs env A=1 git push origin main', 'node .ai-kit/run.mjs bash -c "git push origin main"', 'time node run.mjs node run.mjs git push origin main',
+    'node --conditions dev .ai-kit/run.mjs git push origin main', 'node --title x .ai-kit/run.mjs gh pr merge 5 --admin', 'node .ai-kit/RUN.mjs git push origin main', 'node 2>/dev/null .ai-kit/run.mjs git push origin main', 'node .ai-kit/run.mjs 2> /dev/null git push origin main',
+    '2>/dev/null git push origin main', 'git push origin main>log', 'git push &>log origin main', 'git push origin main 2>&1 | tail -3', '> .git/ai-kit-receipts/audit-a.json', 'cat a >.git/ai-kit-receipts/b.json', 'echo $(git push origin main)', 'FOO=1 git push origin main',
     'echo {} > .git/ai-kit-receipts/audit-a.json', "python3 - <<'E'\nopen('.git/ai-kit-receipts/a.json','w')\nE",
     'gh pr merge 5 --admin --squash', 'gh pr merge 5 --auto', 'gh pr merge feature-x', 'gh pr merge', 'gh pr merge -R other/repo 5', 'gh -R o/r pr merge 5', 'gh api -X PUT repos/a/b/pulls/5/merge', 'gh api graphql -f query="mutation{mergePullRequest(input:{})}"',
   ]) assert.equal(decision(line), 'deny', line)
@@ -26,13 +28,13 @@ test('guard: forbidden commands are denied, in every wrapping', () => {
 test('guard: irreversible commands ask the owner', () => {
   for (const line of [
     'git reset --hard HEAD~1', 'git clean -fd', 'git push --force-with-lease origin fix/a', 'git push origin --delete fix/a', 'git branch -D fix/a', 'git checkout -- .', 'git restore src', 'git stash drop',
-    'rm -rf data', 'rm -r ~/x', 'rm -rf node_modules/../src', 'rm -rf distribution', 'find . -name x -exec rm -rf {} +', 'alembic downgrade -1', 'psql $URL -c "DROP TABLE orders"', 'docker compose down -v', 'vercel --prod', 'npm publish', 'gh release create v1', 'gh -R o/r repo delete x',
+    'node --title x .ai-kit/run.mjs rm -rf src', 'rm -rf ">" src', 'rm -rf data', 'rm -r ~/x', 'rm -rf node_modules/../src', 'rm -rf distribution', 'find . -name x -exec rm -rf {} +', 'alembic downgrade -1', 'psql $URL -c "DROP TABLE orders"', 'docker compose down -v', 'vercel --prod', 'npm publish', 'gh release create v1', 'gh -R o/r repo delete x',
   ]) assert.equal(decision(line), 'ask', line)
 })
 test('guard: ordinary work is not interrupted', () => {
   for (const line of [
     'git commit -m "docs: never run git push origin main or rm -rf /"', "git commit -F - <<'EOF'\nfix: git reset --hard is blocked\nEOF", 'git push -u origin fix/main-menu', 'git push', 'git switch -c x', 'git branch -d merged',
-    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm a.txt', 'node .ai-kit/run.mjs npm test', 'node .ai-kit/run.mjs', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
+    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm -rf dist 2>/dev/null', 'rm a.txt', 'node .ai-kit/run.mjs npm test', 'git log > run.mjs', 'node .ai-kit/run.mjs', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
   ]) assert.equal(decision(line), 'allow', line)
 })
 test('guard: from a main branch, a bare push is a push to it; the branches are a setting', () => {

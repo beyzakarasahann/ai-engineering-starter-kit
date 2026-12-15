@@ -1,7 +1,7 @@
 // Updates between versions: a copy of the kit plays the older or newer release.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -89,14 +89,46 @@ test('update: an older kit does not replace a newer one unless asked, and needs 
   assert.notEqual(JSON.parse(r.read('.ai-kit/manifest.json')).version, '9.0.0')
 }))
 test('a step that fails puts everything back', { skip: process.getuid?.() === 0 }, () => using({ ...APP, '.claude/note.txt': 'x' }, (r) => {
+  mkdirSync(join(r.dir, '.ai-kit/hooks'), { recursive: true, mode: 0o700 })
   chmodSync(join(r.dir, '.claude'), 0o555)
   try {
     const { code, out } = r.kit('install')
     assert.equal(code, 2)
     assert.match(out, /Everything was put back/)
     assert.equal(clean(r), '')
-    assert.ok(!existsSync(join(r.dir, '.ai-kit')))
+    assert.equal(statSync(join(r.dir, '.ai-kit/hooks')).mode & 0o777, 0o700, 'an empty folder of the project stays')
   } finally { chmodSync(join(r.dir, '.claude'), 0o755) }
+}))
+test('a link to a missing file outside the repository is not written through', () => using(APP, (r) => {
+  const outside = mkdtempSync(join(tmpdir(), 'ai-kit-outside-'))
+  try {
+    symlinkSync(join(outside, 'CLAUDE.md'), join(r.dir, 'CLAUDE.md'))
+    const { code, out } = r.kit('install')
+    assert.equal(code, 1)
+    assert.match(out, /conflict\s+CLAUDE\.md\s+\(leads outside/)
+    assert.ok(!existsSync(join(outside, 'CLAUDE.md')))
+  } finally { rmSync(outside, { recursive: true }) }
+}))
+test('a removal that meets a conflict removes nothing and can be finished later', () => using(APP, (r) => {
+  r.kit('install')
+  const settings = r.read('.claude/settings.json')
+  r.write('.claude/settings.json', `// note\n${settings}`)
+  assert.equal(r.kit('uninstall').code, 1)
+  assert.ok(r.read('.ai-kit/hooks/guard.mjs'))
+  r.write('.claude/settings.json', settings)
+  assert.equal(r.kit('uninstall').code, 0)
+  assert.equal(clean(r), '')
+}))
+test('a lost record is made again; a damaged one is refused', () => using(APP, (r) => {
+  r.kit('install')
+  rmSync(join(r.dir, '.ai-kit/manifest.json'))
+  assert.equal(r.kit('install').code, 0)
+  r.kit('uninstall')
+  assert.equal(r.read('.ai-kit/lib.mjs'), null)
+  assert.equal(r.read('.claude/agents/auditor.md'), null)
+  r.kit('install')
+  r.write('.ai-kit/manifest.json', '{}')
+  for (const command of ['status', 'update', 'uninstall']) assert.match(r.kit(command).out, /not the record of an installation/, command)
 }))
 test('a record broken by a merge is named, not guessed around', () => using(APP, (r) => {
   r.kit('install')

@@ -51,6 +51,13 @@ test('guard: branch and private files are those of the checkout, also from the m
     assert.equal(answer({ tool_name: 'Read', tool_input: { file_path: '/etc/hosts' }, agent_type: 'Explore', cwd: tree }), 'deny')
   })
 }))
+test('guard: a push is judged by the checkout it runs in, not by the one the session is in', () => installed({ 'src/a.ts': '1\n' }, (r) => withTrees(r, ['b'], (tree) => {
+  const push = (command, cwd) => { const { stdout } = r.hook('guard.mjs', { tool_name: 'Bash', cwd, tool_input: { command } }); return stdout ? JSON.parse(stdout).hookSpecificOutput.permissionDecision : 'allow' }
+  for (const command of [`git -C ${r.dir} push`, `cd ${r.dir} && git push`, `cd ${r.dir} && git push origin HEAD`, `bash -c "cd ${r.dir} && git push"`, 'cd $SOMEWHERE && git push']) assert.equal(push(command, tree), 'deny', command)
+  for (const command of ['git push', 'cd src && git push']) assert.equal(push(command, tree), 'allow', command)
+  assert.equal(push(`git -C ${tree} push`, r.dir), 'allow')
+  assert.equal(push('git push', r.dir), 'deny')
+})))
 test('session: work in a worktree is sent back, and its audit counts only while the content is there', () => installed({ 'src/a.ts': '1\n' }, (r) => withTrees(r, ['b'], (tree) => {
   const edit = (text) => writeFileSync(join(tree, 'src/a.ts'), text)
   session(r, 'start', { cwd: tree })

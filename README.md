@@ -12,7 +12,7 @@ It is a set of plain files: Node built-ins only, no dependencies, no service, no
 | Claude Code | tested with 2.1.345; older versions are not tested | hooks, agent, skills, path rules |
 | GitHub CLI `gh` | signed in | only the merge check |
 
-Developed on macOS; CI runs the tests on Linux. Windows is not tested. The project you install into can be in any language.
+Developed on macOS; CI runs the tests on Linux. Windows, and git with `core.autocrlf=true`, are not tested: other line endings make an update see changed files. The project you install into can be in any language.
 
 ## Quick start
 ```bash

@@ -1,5 +1,6 @@
 // Long output: the whole of it is kept, and what is printed names the failure and the end.
 import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -28,6 +29,26 @@ test('condense: thousands of failing lines stay bounded, and one endless line is
   assert.ok(Date.now() - started < 1000, 'a long line must not make it slow')
   assert.equal(condense('\u001b[31mred\u001b[0m', false).text, 'red')
   assert.equal(condense('10%\r50%\r100%\r\nnext\r\n', true).text, '100%\nnext')
+})
+test('condense: a long line keeps both ends and is never called complete', () => {
+  const { text, complete } = condense(`{"a":"${'x'.repeat(7000)}"} the reason`, false)
+  assert.equal(complete, false)
+  assert.match(text, /^1: \{"a"[\s\S]* the reason$/)
+  for (const line of ['Tests: 3 failed, 0 errors', 'AssertionError: no error was thrown']) assert.ok(condense([...noise(100), line, ...noise(100)].join('\n'), false).text.includes(line), line)
+})
+test('run: names the file when only a line was cut, and stops the command it started', async () => {
+  const r = spawnSync('node', [RUN, 'node', '-e', "console.log('x'.repeat(7000) + ' reason'); process.exitCode = 1"], { encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /all of it: \S+[\s\S]* reason/)
+  const child = spawn('node', [RUN, 'node', '-e', "console.log(process.pid); setTimeout(() => {}, 60000)"])
+  let out = ''
+  child.stdout.on('data', (d) => { out += d })
+  await new Promise((go) => setTimeout(go, 1500))
+  child.kill('SIGTERM')
+  const code = await new Promise((done) => child.on('close', done))
+  assert.equal(code, 143)
+  assert.match(out, /stopped by SIGTERM/)
+  assert.throws(() => process.kill(Number(/^(\d+)$/m.exec(out)[1]), 0), 'the command is gone')
 })
 test('run: exit code of the command, complete file that only the owner can read, order of both streams', () => using({ 'a.mjs': "for (let i = 0; i < 300; i++) console.log('line ' + i)\nconsole.error('Error: broken')\nfor (let i = 0; i < 300; i++) console.log('after ' + i)\nprocess.exitCode = 3\n" }, (r) => {
   const { code, out } = r.node(RUN, ['node', 'a.mjs'])

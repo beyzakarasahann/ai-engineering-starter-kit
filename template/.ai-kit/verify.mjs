@@ -141,7 +141,7 @@ function main(argv) {
     console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  ${r.seconds}s`)
     if (!r.ok) {
       const part = condense(r.output, false)
-      if (part.shown < part.lines) console.log(`${part.shown} of ${part.lines} lines; all of it: ${keepOutput(r.output)}`)
+      if (!part.complete) console.log(`${part.shown} of ${part.lines} lines; all of it: ${keepOutput(r.output)}`)
       console.log(part.text)
     }
     results.push({ name: r.name, ok: r.ok, exit: r.exit, seconds: r.seconds, summary: r.output.trim().split('\n').slice(-2).join(' ').slice(0, 200) })
