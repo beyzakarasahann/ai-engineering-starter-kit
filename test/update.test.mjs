@@ -99,6 +99,13 @@ test('a step that fails puts everything back', { skip: process.getuid?.() === 0 
     assert.equal(statSync(join(r.dir, '.ai-kit/hooks')).mode & 0o777, 0o700, 'an empty folder of the project stays')
   } finally { chmodSync(join(r.dir, '.claude'), 0o755) }
 }))
+test('a removal that fails halfway puts folders back too', { skip: process.getuid?.() === 0 }, () => using(APP, (r) => {
+  r.kit('install', '--with', 'ci')
+  r.commit('kit')
+  chmodSync(r.dir, 0o555)
+  try { assert.match(r.kit('uninstall').out, /Everything was put back/) } finally { chmodSync(r.dir, 0o755) }
+  assert.equal(clean(r), '')
+}))
 test('a link to a missing file outside the repository is not written through', () => using(APP, (r) => {
   const outside = mkdtempSync(join(tmpdir(), 'ai-kit-outside-'))
   try {
@@ -125,7 +132,7 @@ test('a lost record is made again; a damaged one is refused', () => using(APP, (
   assert.equal(r.kit('install').code, 0)
   r.kit('uninstall')
   assert.equal(r.read('.ai-kit/lib.mjs'), null)
-  assert.equal(r.read('.claude/agents/auditor.md'), null)
+  assert.ok(r.read('.claude/agents/auditor.md'), 'it could have been there before the kit')
   r.kit('install')
   r.write('.ai-kit/manifest.json', '{}')
   for (const command of ['status', 'update', 'uninstall']) assert.match(r.kit(command).out, /not the record of an installation/, command)

@@ -3,9 +3,9 @@
 //   node .ai-kit/run.mjs npm test
 // No shell is started: for pipes or &&, name one yourself (bash -c "..."). The exit code is the command's own.
 import { spawn } from 'node:child_process'
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { constants, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isMain } from './lib.mjs'
 
 const SHORT = { lines: 60, chars: 6000 }
@@ -45,8 +45,16 @@ export function condense(output, ok) {
   }
   return { lines: lines.length, shown: picked.size + lines.length - from, complete: false, text: out.join('\n') }
 }
-/** A folder only this user can open, because output may hold private values. The system clears it. */
-const logFile = () => join(mkdtempSync(join(tmpdir(), 'ai-kit-output-')), 'output.log')
+const DAY = 24 * 60 * 60 * 1000
+/** A folder only this user can open, because output may hold private values. Those of earlier days go. */
+function logFile(dir = tmpdir()) {
+  for (const name of readdirSync(dir)) {
+    const old = join(dir, name)
+    // Another user's folder, or one that just went, is no reason to stop.
+    if (/^ai-kit-output-\w{6}$/.test(name)) try { if (Date.now() - statSync(old).mtimeMs > DAY) rmSync(old, { recursive: true }) } catch { /* stays */ }
+  }
+  return join(mkdtempSync(join(dir, 'ai-kit-output-')), 'output.log')
+}
 export function keepOutput(text) {
   const path = logFile()
   writeFileSync(path, text, { mode: 0o600 })
@@ -83,6 +91,7 @@ async function main([command, ...args]) {
   const size = huge ? 'too large to search, only the end is shown' : `${lines} lines${complete ? '' : `, ${shown} shown`}`
   console.log(`${how}  ${((Date.now() - started) / 1000).toFixed(1)}s  ${size}${complete && !huge ? '' : `; all of it: ${path}`}`)
   if (text) console.log(text)
+  if (complete && !huge) rmSync(dirname(path), { recursive: true, force: true })
   return r.error ? 127 : r.signal ? 128 + constants.signals[r.signal] : r.status
 }
 if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

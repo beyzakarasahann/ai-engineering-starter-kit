@@ -1,7 +1,8 @@
 // Long output: the whole of it is kept, and what is printed names the failure and the end.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { condense } from '../template/.ai-kit/run.mjs'
@@ -49,6 +50,21 @@ test('run: names the file when only a line was cut, and stops the command it sta
   assert.equal(code, 143)
   assert.match(out, /stopped by SIGTERM/)
   assert.throws(() => process.kill(Number(/^(\d+)$/m.exec(out)[1]), 0), 'the command is gone')
+})
+test('run: output too large to search shows its end; logs nobody needs are deleted', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-kit-logs-'))
+  const run = (code) => spawnSync('node', [RUN, 'node', '-e', code], { encoding: 'utf8', env: { ...process.env, TMPDIR: dir } })
+  try {
+    assert.equal(run('console.log(1)').stdout.split('\n')[1], '1')
+    assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('ai-kit-output')), [])
+    const r = run("const b = 'x'.repeat(1023) + '\\n'; for (let i = 0; i < 66000; i++) require('fs').writeSync(1, b); console.log('the end')")
+    assert.equal(r.status, 0)
+    assert.match(r.stdout, /too large to search[\s\S]*the end\n$/)
+    const [log] = readdirSync(dir).filter((f) => f.startsWith('ai-kit-output'))
+    utimesSync(join(dir, log), 1, 1)
+    run('console.log(1)')
+    assert.ok(!existsSync(join(dir, log)))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 test('run: exit code of the command, complete file that only the owner can read, order of both streams', () => using({ 'a.mjs': "for (let i = 0; i < 300; i++) console.log('line ' + i)\nconsole.error('Error: broken')\nfor (let i = 0; i < 300; i++) console.log('after ' + i)\nprocess.exitCode = 3\n" }, (r) => {
   const { code, out } = r.node(RUN, ['node', 'a.mjs'])

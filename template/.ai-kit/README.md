@@ -49,11 +49,12 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 
 ## Limits
 - The guard reads commands; it is not a sandbox. A script that hides what it does can get past it, and it sees neither connected MCP tools nor merges in a browser. Protect the main branch on the server as well.
+- A push without a branch name is judged by the checkout it runs in. Where that is not certain (subshells, several `cd`, `--git-dir`), every possible one counts, so a push from a feature branch can be refused: run it alone, or as `git -C <folder> push`.
 - The limits of `guard.lookupAgent` hold for every use of that agent in this repository, not only for the `investigate` skill.
 - `gh` runs inside the hook with the environment of Claude Code. A special setup, such as `GH_CONFIG_DIR`, goes under `env` in your personal Claude Code settings.
 - The documentation check knows names: paths, links, npm scripts, settings. Whether a sentence is right is the auditor's work.
 - Two sessions in one folder share the state of the checks. A worktree separates files, not permissions, ports or a development database.
-- `run.mjs` finds failing lines by usual words such as "error" or "not ok". A failure in other words is only in the file it names. It starts no shell, and a permission rule for `npm test` does not cover `node .ai-kit/run.mjs npm test`. The files are in the system's temporary folder and go when the system clears it.
+- `run.mjs` finds failing lines by usual words such as "error" or "not ok". A failure in other words is only in the file it names. It starts no shell, and a permission rule for `npm test` does not cover `node .ai-kit/run.mjs npm test`. The files are in the system's temporary folder; the next run deletes those older than a day.
 - `parallel.mjs` sees tracked files only: a new file that was never added is not compared.
 
 ## Turning it off

@@ -177,7 +177,7 @@ export function plan(root, { components, remove = false } = {}) {
 
   const wanted = remove ? {} : payload(on)
   const files = {}
-  // The kit's own files without its record: the record was lost, so these are ours.
+  // The kit's own folder without its record: the record was lost. Elsewhere an identical file may be the project's.
   const lost = !manifest && wanted['.ai-kit/lib.mjs'] !== undefined && read(root, '.ai-kit/lib.mjs') === wanted['.ai-kit/lib.mjs']
   for (const [path, text] of Object.entries(wanted)) {
     const now = read(root, path)
@@ -186,7 +186,7 @@ export function plan(root, { components, remove = false } = {}) {
     if (now !== null && now !== text && known === sha(text)) { step('keep', path, { why: 'your version; the kit has not changed this file since' }); files[path] = known; continue }
     if (now !== null && now !== text && sha(now) !== known) { step('conflict', path, { why: known ? 'changed here, and the kit has a new version' : 'exists and is not from the kit', theirs: text }); files[path] = sha(text); continue }
     // An identical file that was there before us stays theirs.
-    if (now === text && !known && !lost) { step('keep', path, { why: 'already there, identical' }); continue }
+    if (now === text && !known && !(lost && path.startsWith('.ai-kit/'))) { step('keep', path, { why: 'already there, identical' }); continue }
     files[path] = sha(text)
     put(path, text)
   }
@@ -272,17 +272,15 @@ export function apply(root, steps) {
     throw new Error(`${error.message}\n${left.length ? `Not everything could be put back: ${left.join('; ')}` : 'Everything was put back as it was.'}`)
   }
 }
-/** Removes folders that are now empty, up to `last`. @returns what is needed to make them again, outermost first. */
-function removeEmpty(dir, last) {
-  const gone = []
+/** Removes folders that are now empty, up to `last`. `gone` gets what is needed to make them again, outermost first. */
+function removeEmpty(dir, last, gone = []) {
   for (; dir !== last && existsSync(dir) && !readdirSync(dir).length; dir = dirname(dir)) { gone.unshift({ dir, mode: statSync(dir).mode }); rmdirSync(dir) }
-  return gone
 }
 function write(root, steps, undo) {
   for (const s of steps) {
     const path = join(root, s.path)
     let made
-    let gone = []
+    const gone = []
     if (['create', 'update', 'delete'].includes(s.do)) {
       const before = existsSync(path) ? { bytes: readFileSync(path), mode: statSync(path).mode } : null
       undo.push(() => {
@@ -300,7 +298,7 @@ function write(root, steps, undo) {
     if (s.do === 'delete') {
       rmSync(path)
       // Folders that are now empty, never the repository itself.
-      gone = removeEmpty(dirname(path), root)
+      removeEmpty(dirname(path), root, gone)
     }
     if (s.do === 'run') {
       const before = git(root, 'config', '--local', '--get', 'core.hooksPath')
