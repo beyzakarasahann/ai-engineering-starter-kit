@@ -63,6 +63,15 @@ export function untrue(x, repo, c = config()) {
   return out
 }
 
+/**
+ * What an idea rests on. supported: the project itself shows the need. original: a new combination of what
+ * is there, so nobody asked for it. speculative: a bet, which names what has to be true and the cheapest test.
+ */
+export const BASES = ['supported', 'original', 'speculative']
+const placesOf = (x) => new Set((x.evidence ?? []).filter((e) => e?.at).map((e) => e.at.replace(/:\d+$/, '')))
+export const basisOf = (x) => x.basis ?? (TYPES[x.type]?.adds && (x.evidence ?? []).length < 2 ? 'speculative' : 'supported')
+// Nobody in this repository has counted users. Whoever says what they want has to show where they said it.
+const DEMAND = /\b(users|customers|people|clients|everyone|the market|competitors)\b[^.]{0,40}\b(want|ask for|asked for|demand|expect|request|love|complain|prefer|need)\b|\b(market (research|demand)|studies show|high demand|\d+ ?% of)\b/i
 const SAID = { title: 100, who: 250, problem: 700, solution: 900, instead: 400, inspiredBy: 250, goal: 200 }
 const text = (v) => typeof v === 'string' && v.trim().length > 0
 /** Everything that keeps an entry off the list. The sentences are for whoever has to correct it. */
@@ -77,6 +86,11 @@ export function refusals(x, repo, c = config()) {
     else if (x[name] !== undefined && (!text(x[name]) || x[name].length > max)) out.push(`${name}: a text of at most ${max} characters`)
   }
   for (const f of FACTORS) if (!Number.isInteger(x[f]) || x[f] < 1 || x[f] > 5) out.push(`${f}: a whole number from 1 to 5`)
+  if (x.basis !== undefined && !BASES.includes(x.basis)) out.push(`basis: ${BASES.join(', ')}`)
+  if (basisOf(x) === 'speculative' && !(Array.isArray(x.assumes) && x.assumes.length && x.assumes.every(text) && text(x.test))) out.push('a speculative entry needs "assumes": [what has to be true], and "test": the cheapest way to find out')
+  if (x.basis === 'original' && placesOf(x).size < 2) out.push('an original entry combines what exists: quote the parts it connects, from two files')
+  const claim = DEMAND.exec([x.title, x.who, x.problem, x.solution].filter(text).join('. '))
+  if (claim && basisOf(x) !== 'speculative' && !x.goal && !(x.evidence ?? []).some((e) => e?.at && /\.(md|txt|csv|json|ya?ml)(:\d+)?$/.test(e.at))) out.push(`"${claim[0]}": who said so? Quote the document, issue or feedback, name the "goal", or call the entry speculative`)
   if (!['low', 'medium', 'high'].includes(x.risk)) out.push('risk: low, medium or high')
   for (const name of ['evidence', 'files', 'requirements', 'criteria']) if (!Array.isArray(x[name]) || !x[name].length) out.push(`${name}: a list with at least one entry`)
   for (const name of ['requirements', 'files', 'notDoing']) if (Array.isArray(x[name]) && !x[name].every(text)) out.push(`${name}: a list of texts`)
@@ -143,7 +157,7 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     }
     const id = shortId(`idea\0${x.title}\0${x.despite?.because ?? ''}`)
     if (ideas[id]) { refused.push({ title: x.title, because: [`is on the list as ${id}`] }); continue }
-    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'despite'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])), id, at: now }
+    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'despite'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])), id, at: now }
     ideas[id] = entry
     added.push(entry)
   }

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { brake, ineligible, pick } from '../template/.ai-kit/autopilot.mjs'
+import { brake, failureOf, ineligible, pick, tokensOf } from '../template/.ai-kit/autopilot.mjs'
 import { judgeCommand, judgeRun } from '../template/.ai-kit/hooks/guard.mjs'
 import { carryOn } from '../template/.ai-kit/hooks/session.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
-import { barred, barredCommand, limitsOf } from '../template/.ai-kit/limits.mjs'
+import { barred, barredCommand, limitsOf, overdue } from '../template/.ai-kit/limits.mjs'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { using } from './helpers.mjs'
 
 const A = { ...DEFAULTS.autonomy, mode: 'autonomous' }
@@ -49,6 +51,35 @@ test('guard: the owner confirms a start once; during a run nothing asks, and it 
   assert.equal(judgeRun(run, { path: '/r/CLAUDE.md', root: '/r' }).decision, 'deny')
   assert.equal(judgeRun(run, { path: '/elsewhere/ideas.json', root: '/r' }), null)
 })
+test('guard: no ordinary form of a command gets around the start, the limits or the records', () => {
+  const c = merge(DEFAULTS, { autonomy: { mode: 'autonomous' } })
+  const says = (line, settings = c) => judgeCommand(line, { settings })?.decision ?? null
+  for (const line of ['node .ai-kit/autopilot.mjs start --met x', 'timeout 600 node .ai-kit/autopilot.mjs start', 'caffeinate -i node .ai-kit/autopilot.mjs start', 'nice -n 5 node .ai-kit/autopilot.mjs start', 'npx node .ai-kit/autopilot.mjs start', 'bun .ai-kit/autopilot.mjs start', 'sh -c "node .ai-kit/autopilot.mjs start"', 'node .ai-kit/AUTOPILOT.mjs start', 'node .ai-kit/autopilot.mjs start --mode autonomous --goal "--mode discovery"', 'timeout 9 node .ai-kit/discover.mjs accept a']) assert.equal(says(line), 'ask', line)
+  assert.equal(says('git checkout -q auto/x && node .ai-kit/autopilot.mjs start', DEFAULTS), 'ask', 'the other branch may allow more')
+  for (const line of ['cd .git/ai-kit-learning && echo null > autopilot.json', 'rm .git/ai-kit-learning/a.json', 'mv .git/ai-kit-learning .git/old', 'cp /tmp/a.json .git/ai-kit-learning/', 'cd .git && rm ai-kit-l*/autopilot.json', 'sed -i s/a/b/ .git/ai-kit-learning/a.json']) assert.equal(says(line), 'deny', line)
+  for (const line of ['cat .git/ai-kit-learning/autopilot.json', 'rg ai-kit-learning .', 'sed -n 1p .git/ai-kit-learning/a.json', 'node .ai-kit/where.mjs ai-kit-learning', 'grep -n start .ai-kit/autopilot.mjs', 'timeout 60 npm test', 'npx vitest run a']) assert.equal(says(line), null, line)
+  const run = runWith()
+  const inRun = (line) => judgeRun(run, { line })?.decision ?? null
+  for (const line of ['bash -c "git push origin auto/p"', 'eval "git push"', 'timeout -s KILL 60 git push origin x', 'node .ai-kit/run.mjs sh -c "git push"', 'sh -c "npm install left-pad"', 'npx gh pr create', 'git switch -c other', 'git checkout main', 'git worktree add ../w', 'gh pr create --title status', 'gh issue create --label list', 'npm --prefix web install left-pad', 'npm rm left-pad', 'npm update', 'npm audit fix', 'python3 -m pip install x', 'uv pip install x', 'sudo -u me git push', 'dash -c "git push"', 'bash -c "bash -c \\"git push\\""', 'bash <<EOF\ngit push\nEOF', 'npm exec -- gh pr create', 'composer require x', 'npm pkg set dependencies.x=1', 'go mod tidy']) assert.equal(inRun(line), 'deny', line)
+  for (const line of ['git checkout -- src/a.js', 'git worktree list', 'gh pr view 5', 'gh status', 'npm run build', 'npm ci', 'npm test', 'timeout 60 npm test', 'git log --oneline', 'git grep push', 'git log --grep checkout', 'git stash push', 'npm config get registry', 'npm exec -- vitest', 'go mod graph']) assert.equal(inRun(line), null, line)
+})
+test('limits: a task that never ends is stopped in the middle, and what was written is measured', () => using({ 'a.txt': '1' }, (r) => {
+  const run = runWith({ maxMinutes: 60, maxSteps: 100 })
+  const start = Date.parse(run.started)
+  assert.equal(overdue(run, { now: start + 70 * 60_000, steps: 110 }), null, 'some time to finish')
+  assert.match(overdue(run, { now: start + 73 * 60_000, steps: 0 }), /60 minutes/)
+  assert.match(overdue(run, { now: start, steps: 121 }), /121 commands/)
+  assert.match(brake(run, start, 100), /limit of 100 commands/)
+  assert.equal(judgeRun({ ...run, started: '2020-01-01' }, { path: '/r/src/a.js', root: '/r' }).decision, 'deny')
+  const row = (id, n, at = run.started) => JSON.stringify({ type: 'assistant', timestamp: at, message: { id, usage: { output_tokens: n } } })
+  const log = join(r.dir, 'log.jsonl')
+  writeFileSync(log, [row('1', 50), row('1', 50), 'no json', row('2', 7), row('0', 999, '2020-01-01')].join('\n'))
+  assert.match(tokensOf(run, [log]), /: 57, without helper/, 'each answer once, and only of this run')
+  assert.equal(tokensOf(run, [null, 'gone.jsonl']), 'Tokens: not measured.')
+}))
+test('a failure is named by what was counted, with what it usually means', () => {
+  for (const [text, type] of [['changes what it must not: a', 'limit'], ['changes dependencies: package.json', 'dependency'], ['300 changed lines; 20 were left', 'size'], ['weakens a check: a', 'gate'], ['criterion 1 "x": y fails', 'criterion'], ['verify does not pass:\n', 'checks'], ['?', 'other']]) assert.equal(failureOf(text).type, type, text)
+})
 test('brake: every limit stops the run', () => {
   const done = (n, lines = 1) => Array(n).fill({ state: 'done', lines })
   assert.equal(brake(runWith()), null)
@@ -68,6 +99,7 @@ test('choice: permitted kinds, risk, size and worth; the yes of the owner opens 
   assert.match(no({ risk: 'medium' }, run), /medium risk/)
   assert.match(no({ idea: { effort: 5 } }, run), /owner's/)
   assert.match(no({ score: 3 }, run), /below/)
+  assert.match(no({ idea: { effort: 1, type: 'bug', basis: 'speculative', assumes: ['they print it'] } }, run), /a bet .*they print it/)
   assert.match(no({ state: 'blocked', because: 'no key' }, run), /no key/)
   assert.match(no({ idea: { effort: 1, criteria: [{ check: 'git push --force origin main' }] } }, run), /unattended/)
   assert.match(no({}, runWith({}, { limits: limitsOf(A, { mode: 'assisted' }) })), /waits for the owner/)
@@ -126,8 +158,14 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   // Somebody else commits meanwhile: that stays, whatever happens to the task.
   r.write('notes.txt', 'of the owner\n'); r.commit('docs: notes')
   work('get lost')
-  assert.match(pilot('done', id, '--did', 'rude again').out, /NOT ACCEPTED[\s\S]*criterion 1[\s\S]*REVISE: 1 attempt/)
+  assert.match(pilot('done', id, '--did', 'rude again').out, /commits that are not of this task: \w+ "docs: notes" \(notes\.txt\)/)
+  assert.match(pilot('done', id, '--did', 'rude again', '--foreign', 'notes.txt').out, /NOT ACCEPTED[\s\S]*criterion 1[\s\S]*REVISE: 1 attempt/)
   assert.match(pilot('next').out, /earlier attempts:\n- rude again/, 'the same task again, with what failed')
+  assert.match(pilot('done', id, '--did', 'again').out, /the decision is open \(thinking: structured[\s\S]*nothing was committed since the attempt that failed/)
+  const reason = (draft) => r.node('.ai-kit/reason.mjs', ['decide', '-'], JSON.stringify({ assumptions: [], fails: 'the word is wrong', because: 'the criterion names it', choice: 'a', ...draft })).out
+  assert.match(reason({ options: [{ name: 'a', how: 'write hello' }] }), /cause: why the last approach failed/)
+  assert.match(reason({ cause: 'x', options: [{ name: 'a', how: 'rude again' }] }), /this is the approach that failed/)
+  assert.match(reason({ cause: 'the word was missing', options: [{ name: 'a', how: 'write the word the criterion looks for' }] }), /DECIDED: a/)
   // The criterion holds now, and the project's own check breaks.
   work('hello BROKEN')
   assert.match(pilot('done', id, '--did', 'broke the rest').out, /verify does not pass[\s\S]*blocked: Polite alpha[\s\S]*2 commit\(s\) taken back[\s\S]*So far:[\s\S]*# Polite/)
@@ -137,13 +175,15 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   work()
   assert.match(pilot('done', open(), '--did', 'politely').out, /KEPT[\s\S]*# Polite/, 'the next task without being asked')
   work()
-  assert.match(pilot('done', open(), '--did', 'politely').out, /KEPT[\s\S]*STOP: the limit of 2 tasks[\s\S]*Failed approaches:\n- \w+: rude again[\s\S]*Checks on the present content: passed[\s\S]*Nothing was pushed/)
+  assert.match(pilot('done', open(), '--did', 'politely').out, /KEPT[\s\S]*STOP: the limit of 2 tasks[\s\S]*Commits that belong to no task and were not judged:\n- \w+ docs: notes[\s\S]*Failed approaches:\n- \w+: rude again[\s\S]*Checks on the present content: passed[\s\S]*Nothing was pushed/)
   assert.match(pilot('status').out, /no run is open\. The last one/)
   assert.match(r.node('.ai-kit/discover.mjs', ['backlog']).out, /\(blocked: 2 attempt/)
   const list = r.node('.ai-kit/discover.mjs', ['--all']).out
   assert.doesNotMatch(list, /answers so far/, 'what a run did is no approval')
   assert.doesNotMatch(r.node('.ai-kit/quality.mjs').out, /f[012]\.js/, 'and no sign of an unstable project')
-  assert.deepEqual(r.read('.git/ai-kit-learning/attempts.jsonl').trim().split('\n').map((l) => JSON.parse(l).state), ['blocked', 'done', 'done'])
+  const attempts = r.read('.git/ai-kit-learning/attempts.jsonl').trim().split('\n').map((l) => JSON.parse(l))
+  assert.deepEqual(attempts.map((a) => a.state), ['blocked', 'done', 'done'])
+  assert.deepEqual([attempts[0].tries.map((t) => t.type), attempts[0].cause, attempts[1].level], [['criterion', 'checks'], 'the word was missing', 'direct'], 'for the phase that learns from it')
 }))
 test('installed: closed places, uncommitted work, weakened tests and false claims are not accepted', () => using({ ...CODE, 'test/a.test.js': "test('a', () => { assert.ok(1) })\n" }, (r) => {
   const { pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', protect: ['secret/**'], maxAttempts: 1 })
@@ -162,6 +202,42 @@ test('installed: closed places, uncommitted work, weakened tests and false claim
   assert.equal(r.read('owner.txt'), 'x')
   r.write('test/a.test.js', "test.skip('a', () => {})\n"); r.run('add', 'test'); work()
   assert.match(pilot('done', open(), '--did', 'x').out, /weakens a check[\s\S]*STOP: 3 tasks in a row failed/)
+}))
+test('installed: what was done beside the task is found, and the limits follow the session', () => using({ ...CODE, 'pyproject.toml': 'a=1\n' }, (r) => {
+  const { pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', protect: ['secret/**'], maxAttempts: 1 })
+  const hook = (session_id, tool_name, tool_input, cwd = r.dir) => r.hook('guard.mjs', { session_id, cwd, tool_name, tool_input, transcript_path: '/none' }).stdout
+  const edit = (id, cwd) => hook(id, 'Edit', { file_path: `${r.dir}/secret/a.js` }, cwd)
+  propose([idea(0), idea(1), idea(2)])
+  for (const id of ['declined', 'worker']) assert.match(hook(id, 'Bash', { command: 'node .ai-kit/autopilot.mjs start' }), /ask/)
+  hook('early', 'Bash', { command: 'node .ai-kit/autopilot.mjs next' })
+  pilot('start', '--goal', 'alpha')
+  assert.equal(edit('s1') + edit('declined') + edit('early'), '', 'who did not start it is not held by it')
+  assert.match(edit('worker'), /deny/)
+  hook('s1', 'Bash', { command: 'timeout 900 node .ai-kit/autopilot.mjs next' })
+  hook('s2', 'Bash', { command: 'bash -c "node .ai-kit/autopilot.mjs next"' })
+  assert.match(edit('s1') + edit('s2'), /deny.*deny/s, 'both sessions, however they asked')
+  r.run('switch', '-qc', 'elsewhere')
+  assert.match(edit('s1'), /deny/, 'another branch is no way out')
+  r.run('switch', '-q', 'auto/polite')
+  assert.match(r.read('.git/ai-kit-learning/autopilot-steps') ?? '', /^\.{0,2}$/, 'only what was not refused counts')
+  r.write('secret/a.js', 'x\n'); r.commit('chore: beside it')
+  work()
+  assert.match(pilot('done', open(), '--did', 'x').out, /commits that are not of this task: \w+ "chore: beside it" \(secret\/a\.js\)/)
+  assert.match(pilot('done', open(), '--did', 'x', '--foreign', 'secret/a.js').out, /KEPT/)
+  // A late touch to the task before is not of this one, whatever its last line says.
+  const before = state().tasks[0].id
+  r.write('secret/b.js', 'x\n'); r.commit(`polish\n\nTask: ${before}`)
+  r.write('secret/c.js', 'x\n'); r.commit('polish\n\nThis reverts commit 0000')
+  work()
+  assert.match(pilot('done', open(), '--did', 'x').out, /not of this task: .*secret\/c\.js.*secret\/b\.js/)
+  assert.match(pilot('done', open(), '--did', 'x', '--foreign', 'secret/b.js,secret/c.js').out, /KEPT/)
+  // What a run may not do is not done by a check it writes down either.
+  r.node('.ai-kit/reason.mjs', ['open', 'x', '--level', 'structured', '--why', 'x'])
+  assert.match(r.node('.ai-kit/reason.mjs', ['decide', '-'], JSON.stringify({ options: [{ name: 'a', how: 'b' }], choice: 'a', because: 'c', fails: 'd', assumptions: [{ text: 't', state: 'verified', check: 'sh -c "git push origin x"' }] })).out, /not run: a run never pushes/)
+  r.write('pyproject.toml', 'a=2\n'); r.commit(`x\n\nTask: ${open()}`)
+  assert.match(pilot('done', open(), '--did', 'x').out, /changes dependencies: pyproject\.toml/)
+  assert.match(pilot('report').out, /not judged:[\s\S]*polish: secret\/b\.js[\s\S]*chore: beside it: secret\/a\.js \(closed to the run: the owner protects it\)[\s\S]*called somebody else's:\n- secret\/a\.js \(closed/)
+  assert.equal(edit('s1'), '', 'nobody is limited by a run that is over')
 }))
 test('installed: discovery looks, changes nothing and ends; the hooks hold the run', () => using(CODE, (r) => {
   const { pilot, propose } = setUp(r, {})

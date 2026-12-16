@@ -141,3 +141,11 @@ test('installed: look, propose, answer, do; the project stays untouched and noth
   assert.match(hand([{ ...IDEA, title: 'Order can be cancelled' }]).out, /refused[\s\S]*said no: shops want/)
   assert.match(d('next', '--count', '0').out, /--count/)
 }))
+test('installed: a false statement of the project is found, one of the kit itself is not its owner\'s work', () => using({ 'README.md': 'See `src/gone.js` for details.\n', 'src/a.js': 'export const a = 1\n' }, (r) => {
+  // Without hooks there is no .claude/settings.json, which the kit's README names.
+  r.kit('install', '--without', 'guard,session,auditor')
+  r.merged()
+  const { out } = r.node('.ai-kit/discover.mjs', ['--all'])
+  assert.match(out, /README\.md:1: src\/gone\.js/)
+  assert.doesNotMatch(out, /false statement: \.ai-kit\//)
+}))

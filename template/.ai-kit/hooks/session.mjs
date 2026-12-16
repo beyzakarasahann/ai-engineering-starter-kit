@@ -8,7 +8,7 @@ import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerpr
 import { worktrees } from '../parallel.mjs'
 import { lessons, line, relevant } from '../memory.mjs'
 import { load, log, shortId, slug } from '../state.mjs'
-import { runOf } from '../limits.mjs'
+import { overdue, runOf } from '../limits.mjs'
 
 export function stopDecision({ id, risk, seen, receipt, audit }) {
   if (!id || !seen || seen.start === id || seen.asked?.includes(id)) return null
@@ -154,7 +154,8 @@ function main(event) {
   if (input.background_tasks?.length) return
   const run = runOf(input.session_id, cwd)
   if (run) {
-    const stamp = shortId(JSON.stringify([run.tasks, run.idle, git(['rev-parse', 'HEAD'], { cwd }), id]))
+    // Over time it is sent back once, for the report, and not again for every change.
+    const stamp = overdue(run) ? 'overdue' : shortId(JSON.stringify([run.tasks, run.idle, git(['rev-parse', 'HEAD'], { cwd }), id]))
     const go = carryOn(run, stamp, seen.run)
     if (!go) return
     writeState(key, { ...seen, run: stamp })

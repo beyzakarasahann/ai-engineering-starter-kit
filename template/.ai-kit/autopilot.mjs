@@ -12,16 +12,17 @@
 //                                          both take back what was done; --foreign a,b: files somebody else changed
 //   node .ai-kit/autopilot.mjs status | report          halt: the owner's brake, from any terminal
 import { execFileSync, spawnSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEPENDENCIES, ROOT, config, git, isMain, isTest, needsAudit, readState, snapshot } from './lib.mjs'
-import { backlog } from './backlog.mjs'
-import { decide, look, prompt, sideOf, specification, survey } from './discover.mjs'
+import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit, readState, snapshot } from './lib.mjs'
+import { backlog, basisOf } from './backlog.mjs'
+import { decide, factsOf, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { run as integrity } from './integrity.mjs'
-import { LEVEL, barred, describe, limitsOf } from './limits.mjs'
+import { LEVEL, barred, claimPending, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
 import { wordsOf } from './memory.mjs'
+import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, log, options, readLog, runCheck, save, slug } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
@@ -33,11 +34,12 @@ const linesOf = (run) => finished(run, 'done').reduce((n, t) => n + t.lines, 0)
 const keep = (run) => { if (load('autopilot')?.halted) run.halted = true; save('autopilot', run) }
 
 /** Why no further task is handed out, or null. Everything it looks at is measured or counted, not reported. */
-export function brake(run, now = Date.now()) {
+export function brake(run, now = Date.now(), steps = stepsOf()) {
   const l = run.limits
   const last = run.tasks.slice(-l.maxFailures)
   if (run.halted) return 'the owner halted it'
   if (minutesOf(run, now) >= l.maxMinutes) return `the limit of ${l.maxMinutes} minutes is reached`
+  if (steps >= l.maxSteps) return `the limit of ${l.maxSteps} commands and edits is reached`
   if (finished(run, 'done').length >= l.maxTasks) return `the limit of ${l.maxTasks} tasks is reached`
   if (run.tasks.length >= l.maxTasks * 3) return `${run.tasks.length} tasks were tried`
   if (linesOf(run) >= l.maxLines) return `${linesOf(run)} lines changed, the limit is ${l.maxLines}: this is enough for one review`
@@ -57,6 +59,7 @@ export function ineligible(x, run, c = config()) {
     if (!l.kinds.includes('*') && !l.kinds.includes(x.kind)) return `"${x.kind}" is not among the permitted kinds`
     if (LEVEL[x.risk] > LEVEL[l.maxRisk]) return `${x.risk} risk`
     if ((x.idea?.effort ?? 0) > l.maxEffort) return `effort ${x.idea.effort}: a decision this large is the owner's`
+    if (x.idea && basisOf(x.idea) === 'speculative') return `rests on a bet that is for the owner: ${(x.idea.assumes ?? []).join('; ')}`
     if (x.score < l.minScore) return `worth ${x.score}, below ${l.minScore}`
   }
   for (const f of x.files) { const why = barred(f.replace(/^new:/, ''), l, c); if (why) return `${f.replace(/^new:/, '')}: ${why}` }
@@ -73,6 +76,8 @@ export function pick(list, run, c = config()) {
   const weight = (x) => x.score * 0.8 ** finished(run, 'done').filter((t) => t.side === sideOf(x.kind)).length
     * (finished(run, 'blocked', 'rejected').some((t) => t.files.some((f) => x.files.includes(f))) ? 0.5 : 1)
     * ([...wordsOf(`${x.title} ${x.idea?.problem ?? ''} ${x.files.join(' ')}`)].some((w) => goal.has(w)) ? 1.4 : 1)
+    // Late in a run something small gets finished, and something large is begun for nothing.
+    * ((x.idea?.effort ?? 0) >= 3 && minutesOf(run) > run.limits.maxMinutes * 0.7 ? 0.5 : 1)
     * (run.accepted.includes(x.id) ? 1000 : 1)
   const best = open.sort((a, b) => weight(b) - weight(a))[0] ?? null
   return (best?.first && open.find((x) => x.id === best.first)) || best
@@ -81,15 +86,17 @@ export function pick(list, run, c = config()) {
 const dirty = () => { const out = []; const f = git(['status', '--porcelain', '-z', '-uall']).split('\0'); for (let i = 0; i < f.length; i++) if (f[i]) { out.push({ code: f[i].slice(0, 2), path: f[i].slice(3) }); if (/R|C/.test(f[i].slice(0, 2))) out.push({ code: ' D', path: f[++i] }) } return out }
 /** The commits that say they belong to this task, newest first. Others are somebody else's and stay. */
 const commitsOf = (t) => git(['log', '--format=%H', '-E', `--grep=^Task: ${t.id}$`, `${t.from}..HEAD`]).split('\n').filter(Boolean)
+/** Commits since then that `known` does not know: somebody else's, forgotten, or under the name of another task. */
+const strangers = (from, known) => git(['log', '--format=%H%x00%s%x00%b%x01', `${from}..HEAD`]).split('\x01').map((r) => r.trim().split('\0')).filter(([sha, , body]) => sha && !known(sha, body ?? '')).map(([sha, subject]) => ({ sha, subject, files: git(['show', '-m', '--first-parent', '--format=', '--name-only', '--no-renames', '-z', sha]).split('\0').filter(Boolean) }))
 function changesOf(t) {
   const commits = commitsOf(t)
-  const files = [...new Set(commits.flatMap((sha) => git(['show', '--format=', '--name-only', '--no-renames', '-z', sha]).split('\0').filter(Boolean)))]
+  const files = [...new Set(commits.flatMap((sha) => git(['show', '-m', '--first-parent', '--format=', '--name-only', '--no-renames', '-z', sha]).split('\0').filter(Boolean)))]
   const lines = files.length ? git(['diff', '--no-renames', '--numstat', t.from, 'HEAD', '--', ...files]).split('\n').filter(Boolean).reduce((n, row) => { const [a, b, path] = row.split('\t'); return n + (DEPENDENCIES.test(path) || isTest(path) ? 0 : (Number(a) || 0) + (Number(b) || 0)) }, 0) : 0
   return { commits, files, lines }
 }
 function dependenciesChanged(t, files) {
   const named = (ref, path) => { try { const p = JSON.parse(git(['show', `${ref}:${path}`], { allowFail: true }) || '{}'); return JSON.stringify([p.dependencies, p.devDependencies, p.peerDependencies, p.optionalDependencies]) } catch { return '' } }
-  return files.filter((f) => DEPENDENCIES.test(f) && (!/(^|\/)package\.json$/.test(f) || named(t.from, f) !== named('HEAD', f)))
+  return files.filter((f) => MANIFESTS.test(f) || (DEPENDENCIES.test(f) && (!/(^|\/)package\.json$/.test(f) || named(t.from, f) !== named('HEAD', f))))
 }
 /** The project's own checks for the present content. Only a full pass counts; "partial" means nothing proves the change. */
 function verify() {
@@ -115,11 +122,13 @@ function takeBack(run, t) {
     }
   }
   const commits = commitsOf(t)
+  const head = git(['rev-parse', 'HEAD']).trim()
   if (commits.length) try { execFileSync('git', ['revert', '--no-edit', ...commits], { cwd: ROOT, stdio: 'pipe' }) } catch (error) {
     git(['revert', '--abort'], { allowFail: true })
     return { again: false, why: `the commits of ${t.id} could not be taken back (${commits.map((s) => s.slice(0, 8)).join(', ')}): ${String(error.stderr || error.message).trim().split('\n')[0]}` }
   }
   t.reverted = commits
+  run.reversals = [...(run.reversals ?? []), ...git(['rev-list', `${head}..HEAD`]).split('\n').filter(Boolean)]
   return null
 }
 
@@ -134,7 +143,13 @@ function evaluate(run, t, o) {
   const open = dirty().filter((f) => !run.foreign.includes(f.path)).map((f) => f.path)
   if (open.length) todo.push(`commit the rest (${open.slice(0, 8).join(', ')}), or name what somebody else changed: --foreign`)
   const { commits, files, lines } = changesOf(t)
+  const others = strangers(t.from, (sha) => commits.includes(sha)).filter((x) => x.files.some((f) => !run.foreign.includes(f)))
+  if (others.length) todo.push(`commits that are not of this task: ${others.map((x) => `${x.sha.slice(0, 8)} "${x.subject}" (${x.files.slice(0, 5).join(', ')})`).join('; ')}. Yours: give them the line "Task: ${t.id}", they are judged like the rest. Somebody else's: --foreign with their files; the report names them`)
   if (!commits.length) todo.push(`no commit since the task began ends with the line "Task: ${t.id}". If nothing had to be changed, "skip" it with the reason`)
+  const thought = decisionOf(t.id)
+  if (thought && thought.level !== 'direct' && !thought.settled) todo.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${t.id}`)
+  if (thought?.settled && chosenOf(thought)?.kind === 'nothing') todo.push('it was decided to do nothing: "skip" the task with that reason, or decide again')
+  if (t.attempts.at(-1)?.head === git(['rev-parse', 'HEAD']).trim()) todo.push('nothing was committed since the attempt that failed, so it would fail again')
   if (!o.did) todo.push('--did: the approach in one sentence, so that the next attempt or task can learn from it')
   const met = numbered(o.met)
   const unchecked = numbered(o.unchecked)
@@ -174,7 +189,26 @@ function close(run, t, state, why) {
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed }) => ({ did, failed })) })
+  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), ...thoughtOf(t) })
+}
+/** The decision behind a task, short, for whoever learns from it later. */
+function thoughtOf(t) {
+  const item = decisionOf(t.id)
+  // After a failure the decision is open again; what was thought then is what there is to learn from.
+  const d = (item?.rounds.at(-1) ?? item?.earlier?.at(-1))?.draft
+  return { level: item?.level, ...(d ? { choice: d.options.find((o) => o.name === d.choice).how, because: d.because, cause: d.cause, despite: item.settled?.despite, assumptions: d.assumptions.map(({ text, state, matters }) => ({ text, state, matters })) } : {}) }
+}
+/**
+ * What Claude Code wrote down about this session's answers. Its format is not documented and helpers are not in
+ * it, so it is reported when it is there, and no limit hangs on it.
+ */
+export function tokensOf(run, transcripts = sessions().map((s) => s.transcript)) {
+  const seen = new Map()
+  for (const path of transcripts) if (path && existsSync(path)) for (const l of readFileSync(path, 'utf8').split('\n')) {
+    try { const r = JSON.parse(l); if (r.type === 'assistant' && r.message?.usage && Date.parse(r.timestamp) >= Date.parse(run.started)) seen.set(r.message.id, r.message.usage.output_tokens) } catch { /* not a message */ }
+  }
+  const sum = [...seen.values()].reduce((n, x) => n + (Number(x) || 0), 0)
+  return sum ? `Tokens written, from the session's own log: ${sum}, without helper agents. Measured, not limited.` : 'Tokens: not measured.'
 }
 const row = (t) => `${t.state.padEnd(8)} ${t.id} ${t.title}${t.why ? ` - ${t.why}` : ''}`
 /** Closes the run. @returns the report, which is also kept. */
@@ -187,13 +221,19 @@ function finish(run, stop, code = 1) {
   const next = rest[0]
   const within = rest.find((x) => !ineligible(x, run))
   const now = snapshot()
+  const judged = new Set([...(run.reversals ?? []), ...run.tasks.flatMap((t) => [...(t.commits ?? []), ...(t.reverted ?? [])]), ...(open ? commitsOf(open) : [])])
   const part = (name, list) => (list.length ? `${name}:\n${list.map((x) => `- ${x}`).join('\n')}` : '')
   const text = [
     `STOP: ${stop}`,
-    `${l.mode} on ${run.branch}${run.goal ? `, goal: ${run.goal}` : ''}. Used: ${minutesOf(run)} of ${l.maxMinutes} minutes, ${finished(run, 'done').length} of ${l.maxTasks} tasks, ${linesOf(run)} of ${l.maxLines} lines (tests not counted).`,
+    `${l.mode} on ${run.branch}${run.goal ? `, goal: ${run.goal}` : ''}. Used: ${minutesOf(run)} of ${l.maxMinutes} minutes, ${stepsOf()} of ${l.maxSteps} commands and edits, ${finished(run, 'done').length} of ${l.maxTasks} tasks, ${linesOf(run)} of ${l.maxLines} lines (tests not counted).`,
+    tokensOf(run),
     part('Tasks', run.tasks.map(row)),
+    part('Commits that belong to no task and were not judged', strangers(run.from, (sha) => judged.has(sha)).map((x) => `${x.sha.slice(0, 8)} ${x.subject}: ${x.files.slice(0, 6).map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f)).join(', ')}`)),
+    part('Files the run called somebody else\'s', run.foreign.map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f))),
     part('Failed approaches', run.tasks.flatMap((t) => t.attempts.filter((a) => a.failed).map((a) => `${t.id}: ${a.did} -> ${a.failed}`))),
     part('Accepted without a command that proves it', unproved),
+    part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),
+    part('Kept although an objection stands', finished(run, 'done').flatMap((t) => { const d = decisionOf(t.id)?.settled?.despite; return d ? [`${t.id}: ${d}`] : [] })),
     part('Changed beyond the places the task named', finished(run, 'done').flatMap((t) => (t.unexpected ?? []).map((f) => `${t.id}: ${f}`))),
     open ? `Left open, with its changes: ${open.id} ${open.title}` : '',
     l.mode === 'discovery' ? part('Best entries', rest.slice(0, 5).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)) : '',
@@ -205,19 +245,24 @@ function finish(run, stop, code = 1) {
   save('autopilot-last', { ...run, stop, ended: new Date().toISOString(), recommended: next?.id ?? null, report: text })
   log('autopilot', { mode: l.mode, stop, minutes: minutesOf(run), lines: linesOf(run), done: finished(run, 'done').length, blocked: finished(run, 'blocked').length, rejected: finished(run, 'rejected').length })
   save('autopilot', null)
+  dismiss()
   return { text, code }
 }
 
-/** One sentence on how to go about it; the task itself says the rest. */
-function strategy(x, s) {
-  if (x.kind === 'performance') return 'measured rounds: `node .ai-kit/loop.mjs start`, so that only a measured gain is kept'
-  if ((x.idea?.effort ?? 0) >= 3 || s.requirements.length > 4) return 'a plan first: `node .ai-kit/plan.mjs set`, then step by step'
-  if (['bug', 'repeated failure', 'repaired again and again'].includes(x.kind)) return 'the failing test first, then the cause. More than one plausible cause: the `hard-question` skill'
-  return 'directly, as one small change'
-}
+/** What kind of failure it was, counted from what the judgement found, and what that usually means. */
+const FAILURES = [
+  ['limit', /^changes what it must not/, 'The approach needs a place this run may not touch. Reach the goal without it, or block: that is for the owner.'],
+  ['dependency', /^changes dependencies/, 'Use what is installed or the platform itself, or block.'],
+  ['size', /changed lines; -?\d+ were left/, 'Do less: the smallest part that is useful alone.'],
+  ['gate', /^weakens a check|marked|skipped/, 'The check stays as it was. If it is wrong, show that and block.'],
+  ['criterion', /^criterion/, 'The change does not reach the goal yet, or the cause is another one. See what really happens before you change more.'],
+  ['checks', /^verify/, 'Something that worked is broken. Find out who relies on it before you repair the place where it shows.'],
+]
+export const failureOf = (text) => { const [type, , advice] = FAILURES.find(([, re]) => re.test(text)) ?? ['other', null, 'Read what was printed before you change anything.']; return { type, advice } }
+const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, ...a }) }
 function handOut(run, t, x, s) {
-  const spec = specification(x, { ...s, run: true })
   const l = run.limits
+  const believed = beliefs(t.files, t.id).slice(-5)
   const tried = readLog('attempts').filter((a) => a.state !== 'done' && (a.id === t.id || a.files?.some((f) => t.files.includes(f)))).slice(-4)
   return [
     `# Run on ${run.branch}: task ${run.tasks.length}, ${l.maxTasks - finished(run, 'done').length} of ${l.maxTasks} left, ${Math.max(0, l.maxMinutes - minutesOf(run))} minutes, ${l.maxLines - linesOf(run)} lines`,
@@ -226,8 +271,9 @@ function handOut(run, t, x, s) {
     tried.length ? `Tried here before and failed, so take another way:\n${tried.flatMap((a) => (a.tries?.length ? a.tries.map((y) => `- ${a.title}: ${y.did} -> ${y.failed}`) : [`- ${a.title}: ${a.why}`])).join('\n')}` : '',
     t.attempts.length ? `This task, earlier attempts:\n${t.attempts.map((a) => `- ${a.did} -> ${a.failed}`).join('\n')}` : '',
     commitsOf(t).length ? `Already committed for it: ${commitsOf(t).map((c) => c.slice(0, 8)).join(', ')}` : '',
-    `Strategy: ${strategy(x, spec)}.`,
+    believed.length ? `Said about these places before. Only "verified" is a fact:\n${believed.map((a) => `- ${a.state}: ${a.text}`).join('\n')}` : '',
     prompt(x, { ...s, run: true }),
+    `# Think first\n${instructions(decisionOf(t.id) ?? consider(t, x, s))}`,
     `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
   ].filter(Boolean).join('\n\n')
 }
@@ -247,6 +293,7 @@ function advance(run) {
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
+    consider(t, x, s)
     keep(run)
     return { text: handOut(run, t, x, s) }
   }
@@ -266,7 +313,7 @@ function advance(run) {
 
 export const status = (run) => [
   `${describe(run.limits)}`, run.goal ? `goal: ${run.goal}` : '',
-  `on ${run.branch}, ${minutesOf(run)} of ${run.limits.maxMinutes} minutes, ${linesOf(run)} of ${run.limits.maxLines} lines${run.halted ? ', HALTED by the owner' : ''}`,
+  `on ${run.branch}, ${minutesOf(run)} of ${run.limits.maxMinutes} minutes, ${linesOf(run)} of ${run.limits.maxLines} lines, ${stepsOf()} of ${run.limits.maxSteps} commands and edits${run.halted ? ', HALTED by the owner' : ''}`,
   ...run.tasks.map(row),
   run.halted ? 'go on with: node .ai-kit/autopilot.mjs report' : `go on with: node .ai-kit/autopilot.mjs next${run.open ? ` (prints the open task ${run.open} again)` : ''}`,
 ].filter(Boolean).join('\n')
@@ -290,6 +337,7 @@ export function main(argv) {
     // Accepted during the run does not count: the yes has to come before it.
     const next = { version: 1, branch, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), goal: o.goal ?? null, limits, accepted: Object.keys(decisions).filter((k) => decisions[k].state === 'accepted'), tasks: [], open: null, idle: 0, foreign: [], halted: false }
     save('autopilot', next)
+    claimPending()
     const first = advance(next)
     return { ...first, text: `started. ${describe(limits)}\n\n${first.text}` }
   }
@@ -335,10 +383,12 @@ export function main(argv) {
     return after(`KEPT: ${t.title}. ${r.criteria.map((k, i) => `${i + 1}: ${k.result}`).join(', ')}; verify passed${r.unexpected.length ? `; also changed ${r.unexpected.join(', ')}` : ''}`)
   }
   const failed = signature('judged', r.failures[0]).replace(/^judged: /, '')
-  t.attempts.push({ at: new Date().toISOString(), did: o.did, failed })
+  const { type, advice } = failureOf(r.failures[0])
+  t.attempts.push({ at: new Date().toISOString(), did: o.did, failed, type, head: git(['rev-parse', 'HEAD']).trim() })
+  const thought = rethink(t.id, { did: o.did, failed, type })
   const left = run.limits.maxAttempts - t.attempts.length
   const text = `NOT ACCEPTED:\n${r.failures.map((f) => `- ${f}`).join('\n')}`
-  if (left > 0 && minutesOf(run) < run.limits.maxMinutes && !run.halted) { keep(run); return { text: `${text}\n\nREVISE: ${left} attempt(s) left. Find out why this approach failed before you change it, do not touch the check, commit, and "done" again. If the approach cannot work: "block".`, code: 1 } }
+  if (left > 0 && minutesOf(run) < run.limits.maxMinutes && !run.halted) { keep(run); return { text: `${text}\n\nREVISE: ${left} attempt(s) left. ${advice} The check is not touched. If the goal cannot be reached: "block".${thought ? `\n\n${instructions(thought)}\n\nThen change, commit, and "done" again.` : ''}`, code: 1 } }
   const ended = giveUp('blocked', `${t.attempts.length} attempt(s) failed, last: ${failed}`)
   return { ...ended, text: `${text}\n\n${ended.text}` }
 }

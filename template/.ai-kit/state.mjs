@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { ROOT, git } from './lib.mjs'
-import { judgeCommand } from './hooks/guard.mjs'
+import { commandsIn, judgeCommand } from './hooks/guard.mjs'
+import { barredCommand } from './limits.mjs'
 
 const KEEP = 2000
 export const learningDir = (cwd = ROOT) => resolve(cwd, git(['rev-parse', '--git-common-dir'], { cwd }).trim(), 'ai-kit-learning')
@@ -50,6 +51,10 @@ export function log(name, entry, cwd = ROOT) {
 export function runCheck(command, { cwd = ROOT, minutes = 10 } = {}) {
   const verdict = judgeCommand(command, { root: cwd, cwd })
   if (verdict) return { ok: false, refused: true, output: `not run: ${verdict.reason}` }
+  // No hook sees this command, so what a run may not do is refused here as well.
+  const run = load('autopilot', null, cwd)
+  const why = run && commandsIn(command).map((words) => barredCommand(words, run.limits)).find(Boolean)
+  if (why) return { ok: false, refused: true, output: `not run: ${why}` }
   const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: minutes * 60_000, maxBuffer: 64 * 1024 * 1024 })
   return { ok: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }
 }

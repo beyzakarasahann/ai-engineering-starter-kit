@@ -6,8 +6,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
-import { barred, barredCommand, describe, limitsOf, runOf } from '../limits.mjs'
-import { options, save } from '../state.mjs'
+import { RUN_COMMANDS, barred, barredCommand, describe, ghWords, join as joinRun, limitsOf, overdue, pend, runOf, step, subcommandAt } from '../limits.mjs'
+import { load, options } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
 export function parse(line) {
@@ -42,7 +42,7 @@ export function parse(line) {
       while (end < text.length && text[end] !== c) end += c === '"' && text[end] === '\\' ? 2 : 1
       const inner = text.slice(i + 1, end)
       if (c === '"') for (const m of inner.matchAll(/\$\(([^)]*)\)|`([^`]*)`/g)) commands.push(...parse(m[1] ?? m[2]))
-      word = (word ?? '') + inner
+      word = (word ?? '') + (c === '"' ? inner.replace(/\\(["\\$`])/g, '$1') : inner)
       operator = false
       i = end
       continue
@@ -66,11 +66,12 @@ export function parse(line) {
   endCommand()
   return commands.map(strip).filter((w) => w.length).flatMap((w) => [w, ...started(w)])
 }
-const WRAPPERS = new Set(['sudo', 'command', 'builtin', 'exec', 'time', 'nohup', 'env', 'then', 'do', 'else', 'if', '!', 'xargs', 'while', 'until'])
+const WRAPPERS = new Set(['sudo', 'command', 'builtin', 'exec', 'time', 'nohup', 'env', 'then', 'do', 'else', 'if', '!', 'xargs', 'while', 'until', 'timeout', 'gtimeout', 'nice', 'ionice', 'caffeinate', 'stdbuf', 'setsid', 'npx', 'bunx'])
 /** The command without words that only start another one. */
 function strip(words) {
   let i = 0
-  while (i < words.length && (WRAPPERS.has(words[i]) || /^\w+=/.test(words[i]) || (i > 0 && WRAPPERS.has(words[i - 1]) && words[i].startsWith('-')))) i++
+  // Behind such a word: its options, a time or number, and a signal. "timeout -s KILL 60 git push" is a push.
+  while (i < words.length && (WRAPPERS.has(words[i].split('/').pop()) || /^\w+=/.test(words[i]) || (i > 0 && /^(-.*|\d+(\.\d+)?[smhd]?|(SIG)?(KILL|TERM|INT|HUP))$/.test(words[i])) || (i > 1 && /^(-u|-g|--user|--group|--unset)$/.test(words[i - 1])))) i++
   const { redirects = [], runner = false } = words
   const left = words.slice(i)
   return Object.assign(left.length || !redirects.length ? left : [':'], { redirects, runner })
@@ -85,14 +86,16 @@ function started(words) {
   return words.flatMap((w, i) => (i && /(^|\/)run\.mjs$/i.test(w) && i < words.length - 1 ? [Object.assign(strip(words.slice(i + 1)), { runner: true })] : []))
 }
 
-/** gh words without its options, which may stand anywhere: gh -R owner/repo pr merge 5. */
-function ghWords(args) {
-  const words = []
-  for (let i = 0; i < args.length; i++) {
-    if (/^(-R|--repo|--hostname)$/.test(args[i])) i++
-    else if (!args[i].startsWith('-')) words.push(args[i])
-  }
-  return words
+/** Every command of a line, also those inside "sh -c", "eval" and run.mjs. */
+const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh']
+export function commandsIn(line, depth = 4) {
+  const fed = depth ? [...line.matchAll(/^(.*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n([\s\S]*?)\n\s*\3(?=\n|$)/gm)].filter((m) => /(^|[\s;&|/])(bash|sh|zsh|dash|ksh)\s/.test(m[1])).flatMap((m) => commandsIn(m[4], depth - 1)) : []
+  return fed.concat(parse(line).flatMap((words) => {
+    const name = words[0].split('/').pop()
+    const at = SHELLS.includes(name) ? words.findIndex((a) => /^-\w*c$/.test(a)) : -1
+    const inner = name === 'eval' ? words.slice(1).join(' ') : at > 0 ? words[at + 1] ?? '' : ''
+    return [words, ...(inner && depth ? commandsIn(inner, depth - 1) : [])]
+  }))
 }
 
 const deny = (reason) => ({ decision: 'deny', reason })
@@ -104,12 +107,6 @@ const safeToDelete = (path, folders) => !path.includes('..') && (TEMPORARY.test(
 /** The branch of the checkout a command works in. A folder that is unknown or not ours counts as the main one. */
 const branchIn = (dir) => git(['branch', '--show-current'], { allowFail: true, cwd: checkoutOf(dir) }).trim()
 const folderFrom = (dir, path) => resolve(dir, path.replace(/^~(?=\/|$)/, homedir()))
-/** Index of the git subcommand, after global options such as -C dir and -c key=value. */
-function subcommandAt(args) {
-  let i = 0
-  while (args[i]?.startsWith('-')) i += /^(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)$/.test(args[i]) ? 2 : 1
-  return i
-}
 /**
  * Every folder a command of this line may run in. Only "cd X && ..." at the start is certain, and only
  * without a background job, which takes the cd with it. Subshells, pipes, popd and conditions are not followed: then each folder that is named counts, and so does the first.
@@ -152,10 +149,11 @@ function judgeGit(args, branchOf, main, folders, elsewhere) {
 }
 
 // The state of a run counts as a receipt: whoever could write it could give itself more time.
-const RECEIPT_PATH = new RegExp(`${RECEIPTS}|ai-kit-learning/(autopilot|opportunities)`)
-const READERS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'jq', 'wc', 'git'])
+const RECEIPT_PATH = new RegExp(`${RECEIPTS}|ai-kit-learning|ai-kit-[lr]\\w*[*?[]`)
+const READERS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'jq', 'wc', 'git', 'rg', 'gh'])
+const onlyReads = (words) => READERS.has(words[0].split('/').pop()) || (words[0] === 'sed' && words[1] === '-n' && /^[\d,$]+p$/.test(words[2] ?? '') && !words.some((w) => /^-\w*i/.test(w))) || (words[0] === 'node' && /(^|\/)where\.mjs$/.test(words[1] ?? ''))
 const touchesReceipts = (words) => [...words, ...words.redirects].some((w) => RECEIPT_PATH.test(w))
-  && !(READERS.has(words[0].split('/').pop()) && !words.redirects.some((w) => RECEIPT_PATH.test(w) || /(^|[^2&])>/.test(w)))
+  && !(onlyReads(words) && !words.redirects.some((w) => RECEIPT_PATH.test(w) || /(^|[^2&])>/.test(w)))
 const AUDITOR_READS = new Set(['status', 'diff', 'log', 'show', 'blame', 'grep', 'ls-files', 'ls-tree', 'rev-parse', 'merge-base', 'cat-file', 'branch'])
 /**
  * The agent behind the investigate skill looks things up and can do nothing else. A list of what
@@ -173,7 +171,7 @@ export function judgeLookup(line, root = ROOT) {
   // Expansions, redirections, assignments and escapes can turn an allowed command into another one.
   if (/[$`<>\\{}()#!]|(^|[\s;&|])\w+=/.test(bare)) return NO_LOOKUP
   // parse() looks through these words; xargs would hand an allowed command paths nobody checked.
-  if (bare.split(/[;&|\n]/).some((part) => WRAPPERS.has(part.trim().split(/\s/)[0]))) return NO_LOOKUP
+  if (bare.split(/[;&|\n]/).some((part) => WRAPPERS.has(part.trim().split(/\s/)[0].split('/').pop()))) return NO_LOOKUP
   for (const words of parse(line)) {
     const [command, ...args] = words
     if (words.runner) return NO_LOOKUP
@@ -206,7 +204,8 @@ export function judgeRead(path, { agent = null, root = ROOT, cwd = root, setting
 }
 /** The path without links. For a file that does not exist: its nearest real folder, so every system answers the same. */
 function realPath(path) {
-  if (existsSync(path)) return realpathSync(path)
+  // The native form also gives the case as it is on the disk: ".AI-KIT" is ".ai-kit" on macOS.
+  if (existsSync(path)) return realpathSync.native(path)
   const parent = dirname(path)
   return parent === path ? path : join(realPath(parent), basename(path))
 }
@@ -232,13 +231,13 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
       }
     }
     if (name === 'git') found.push(judgeGit(args, branch, mainBranches, folders, elsewhere))
-    if (['bash', 'sh', 'zsh'].includes(name) && args.some((a) => /^-\w*c$/.test(a))) for (const dir of folders) found.push(judgeCommand(args[args.findIndex((a) => /^-\w*c$/.test(a)) + 1] ?? '', { agent, branch, settings, root, cwd: dir }))
+    if (SHELLS.includes(name) && args.some((a) => /^-\w*c$/.test(a))) for (const dir of folders) found.push(judgeCommand(args[args.findIndex((a) => /^-\w*c$/.test(a)) + 1] ?? '', { agent, branch, settings, root, cwd: dir }))
     if (name === 'eval') for (const dir of folders) found.push(judgeCommand(args.join(' '), { agent, branch, settings, root, cwd: dir }))
     if (name === 'rm' && args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive') && args.some((a) => !a.startsWith('-') && !safeToDelete(a, disposable))) found.push(ask('Permanently deletes a folder outside the build and cache folders.'))
     if (name === 'find' && (args.includes('-delete') || args.some((a, i) => /^-(exec|execdir|ok)$/.test(a) && /(^|\/)rm$/.test(args[i + 1] ?? '')))) found.push(ask('Permanently deletes the files it finds.'))
     if (name === 'alembic' && args.includes('downgrade')) found.push(ask('A downgrade can drop columns and their data.'))
     if (['psql', 'sqlite3', 'mysql'].includes(name) && SQL.test(line)) found.push(ask('Destructive SQL.'))
-    if (name === 'node') found.push(judgeStart(args, settings))
+    found.push(judgeStart([command, ...args], settings))
     if (['dropdb', 'pg_restore'].includes(name)) found.push(ask('Replaces or drops a database.'))
     if ((name === 'docker' || name === 'docker-compose') && ((args.includes('down') && args.some((a) => a === '-v' || a === '--volumes')) || (args[0] === 'volume' && ['rm', 'prune'].includes(args[1])) || (args[0] === 'system' && args[1] === 'prune'))) found.push(ask('Deletes stored data volumes.'))
     if (['vercel', 'netlify', 'flyctl', 'kubectl', 'ansible-playbook'].includes(name) || (name === 'npm' && args[0] === 'publish')) found.push(ask('Deploys or publishes outside this machine.'))
@@ -258,15 +257,18 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
 
 /** The two places where the owner gives a yes: that a run may work alone, and that an entry is to be built. */
 function judgeStart(args, settings) {
-  const i = args.findIndex((a) => /(^|\/)(autopilot|discover)\.mjs$/.test(a))
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover)\.mjs$/i.test(a))
   if (i < 0) return null
   const [command, ...rest] = args.slice(i + 1)
-  if (/discover/.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
+  if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
   if (command !== 'start') return null
+  // Only this form can never change anything, whatever the settings of the checkout say that it runs in.
+  if (rest.length >= 2 && rest.some((a, n) => a === '--mode' && rest[n + 1] === 'discovery') && rest.filter((a) => a === '--mode').length === 1) return null
   try {
     const limits = limitsOf(settings.autonomy, options(rest))
-    return limits.mode === 'discovery' ? null : ask(`Starts a run that goes from task to task without asking. ${describe(limits)}. It does not push, merge or publish.`)
-  } catch { return null /* the script refuses it with the reason */ }
+    if (limits.mode !== 'discovery') return ask(`Starts a run that goes from task to task without asking. ${describe(limits)}. It does not push, merge or publish.`)
+  } catch { /* the script judges its options itself; the yes is asked for in any case */ }
+  return ask('Starts a run with the settings of the checkout it is started in. If those allow it, it goes from task to task without asking. To only look around: start --mode discovery')
 }
 /**
  * The limits of a run, for the session that works on it. What would be asked is refused instead: nobody may
@@ -279,9 +281,10 @@ export function judgeRun(run, { line = null, path = null, verdict = null, root =
     if (inside.startsWith('..')) return verdict
     if (run.halted) return deny('The owner halted this run. Finish it with: node .ai-kit/autopilot.mjs report')
     const why = barred(inside, run.limits, settings)
+    if (!why && overdue(run)) return deny(`${overdue(run)}. Nothing more is built: "done" if the task is finished and committed, otherwise node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
     if (why) return deny(`This run must not change ${inside}: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
   }
-  for (const words of line === null ? [] : parse(line)) {
+  for (const words of line === null ? [] : commandsIn(line)) {
     const why = barredCommand(words, run.limits)
     if (why) return deny(`Not during this run: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
   }
@@ -340,16 +343,22 @@ function main(input) {
   const path = given.file_path || given.notebook_path || ''
   const cwd = input.cwd || ROOT
   const here = checkoutOf(input.cwd)
-  const general = input.tool_name === 'Bash' ? judgeCommand(given.command || '', { agent, root: here, cwd })
+  const bash = ['Bash', 'Monitor'].includes(input.tool_name)
+  const general = bash ? judgeCommand(given.command || '', { agent, root: here, cwd })
     : input.tool_name === 'Read' ? judgeRead(path, { agent, cwd, root: checkoutWith(path, cwd) })
     // Their patterns override .gitignore, so a search could end in a private folder.
     : ['Grep', 'Glob'].includes(input.tool_name) ? (isLookup(agent) ? NO_LOOKUP : null)
     : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
-  const bash = input.tool_name === 'Bash'
   const edits = !bash && !['Read', 'Grep', 'Glob'].includes(input.tool_name)
-  const verdict = bash || edits ? judgeRun(runOf(input.session_id, here), { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general
+  const run = bash || edits ? runOf(input.session_id, here) : null
+  const verdict = bash || edits ? judgeRun(run, { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general
   // Whoever works with the run is the one its limits and its continuation apply to.
-  if (bash && verdict?.decision !== 'deny' && parse(given.command || '').some((w) => /(^|\/)autopilot\.mjs$/.test(w[1] ?? '') && ['start', 'next', 'done', 'skip', 'block'].includes(w[2]))) save('autopilot-session', { id: input.session_id }, here)
+  if (bash && verdict?.decision !== 'deny') {
+    const asked = commandsIn(given.command || '').flatMap((w) => w.filter((a, n) => RUN_COMMANDS.includes(a) && /(^|\/)autopilot\.mjs$/i.test(w[n - 1] ?? '')))
+    if (asked.length && load('autopilot', null, here)) joinRun(input.session_id, input.transcript_path, here)
+    else if (asked.includes('start')) pend(input.session_id, input.transcript_path, here)
+  }
+  if (run && verdict?.decision !== 'deny') step(here)
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))
 }
 if (isMain(import.meta.url)) {

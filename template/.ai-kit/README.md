@@ -57,6 +57,8 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.kinds` | permitted kinds, as `discover.mjs` prints them, or `"*"`. Add `new feature`, `missing functionality`, `innovation`, `automation` or `architecture` to allow them without a yes for each | repairs, user experience, performance, simplification |
 | `autonomy.maxRisk`, `autonomy.maxEffort`, `autonomy.minScore` | `low` or `medium`; larger work (1 to 5) and less valuable entries are left to you | `low`; 3; 8 |
 | `autonomy.maxTasks`, `maxMinutes`, `maxLines`, `maxAttempts`, `maxFailures`, `maxLooks` | kept tasks, time, changed lines without tests, tries per task, failed tasks in a row, looks without a result | 5, 90, 400, 2, 3, 2 |
+| `autonomy.maxSteps` | commands and edits of one run | 500 |
+| `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
 
 ## Learning and planning
 Each script explains its commands in its first lines.
@@ -67,6 +69,7 @@ Each script explains its commands in its first lines.
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | lessons: `find`, `add`, `confirm`, `drop`, `check` |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
+| `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `decide`, `critique`, `settle`, `show`, `list` |
 | `autopilot.mjs`, `limits.mjs` | the development cycle within `autonomy`; `status`, and `halt` from any terminal |
 
 They keep their records in `.git/ai-kit-learning`, shared by all worktrees of this clone. Check commands written into a plan or loop pass the command guard first.
@@ -76,7 +79,11 @@ Scripts find what can be counted. An agent finds the rest, with the skill `impro
 - quotes nothing from this project, or quotes what is not there;
 - says something is missing that the code has, or adds something without naming a smaller way;
 - repeats an entry that is open, done or rejected, also in other words;
-- has no acceptance criterion that a command or a person can check.
+- has no acceptance criterion that a command or a person can check;
+- says what users or the market want and quotes no document where they say it;
+- is `speculative` without what has to be true and the cheapest test, or `original` without the parts it connects.
+
+`basis` is shown with each entry: *supported* (the project shows the need), *original* (made from what exists; nobody asked), *speculative* (a bet: half the weight, and a run never builds it without your yes).
 
 The rank grows with the square of the gain and falls gently with effort, so a large improvement beats several trifles. Proof is counted by the script. An equal gain ranks higher when it comes from less code. An entry whose proof is no longer true leaves the list by itself.
 
@@ -85,7 +92,7 @@ Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `ver
 ### A development batch
 `/autopilot 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:
 
-choose → hand out → build → `done` judges → keep, revise or take back → record → next, or look for new opportunities
+choose → assess → decide the approach, where it is worth it → build → `done` judges → keep, rethink or take back → record → next, or look for new opportunities
 
 | Mode | Does |
 |---|---|
@@ -94,26 +101,51 @@ choose → hand out → build → `done` judges → keep, revise or take back �
 | `autonomous` | builds what is inside scope, kinds, risk and size |
 
 - **Kept** only when the work is committed with `Task: <id>`, stays inside the limits, changes no dependency, weakens no check, meets its criteria and passes `verify.mjs`. A criterion whose command passed before the work began proves nothing and needs a statement; statements are listed in the report as not proven.
+- **Work beside the task** is found: a commit without the line `Task: <id>` has to be given one, or be named as somebody else's with `--foreign`; then the report lists it, with a note where the run was not allowed to go.
 - **Taken back** by a reversing commit, only the commits of that task. Uncommitted work is kept under `refs/ai-kit/tried/<id>` first. Changes of other people stay.
 - **The next choice** uses the run so far: no entry twice, less where something just failed, another perspective after each kept task, more for the goal. Failed approaches are shown to whoever tries the same place later.
-- **Closed in every mode**: gates, `.ai-kit/`, `.claude/`, `CLAUDE.md`, private files; pushing, GitHub, publishing, dependencies. In the mode `autonomous` also everything of high risk. A command the guard would ask about is refused during a run, and the task is blocked.
+- **Closed in every mode**: gates, `.ai-kit/`, `.claude/`, `CLAUDE.md`, private files; pushing, GitHub, publishing, dependencies, another branch or worktree. In the mode `autonomous` also everything of high risk. A command the guard would ask about is refused during a run, and the task is blocked.
 
 | Goes on by itself | Because of |
 |---|---|
 | from task to task, in one turn | every answer of the script contains the next task: an instruction the agent follows |
 | when the agent ends its turn too early | the `Stop` hook, while the state of the run still changes |
 | after a compaction | the `SessionStart` hook names the open run |
-| after the session was closed | nothing. Open a session and type `/autopilot`; state and time limit are still there. The clock runs on meanwhile |
+| after the session was closed | nothing starts by itself. Open a session and type `/autopilot`; state and time limit are still there. The clock runs on meanwhile |
 
-State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended).
+State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended), `reasoning.json` (the last 60 decisions), `reasoned.jsonl` (how they came about, in numbers).
+
+### How much thinking
+`reason.mjs` chooses from what was counted or rated: effort, impact, risk, places, requirements, how many files depend on them, whether it adds something to keep, how certain the finding is, whether it can be taken back, and what failed there before.
+
+| Level | When | Before the first change |
+|---|---|---|
+| direct | nothing, or one thing, speaks for more | nothing |
+| structured | some things do, or one approach failed | one short draft: approach, assumptions, how it would go wrong |
+| advanced | many do; high risk; migrations and dependencies; two approaches failed | options that differ, what happens if nothing is done, and criticism in at most `reasoning.maxRounds` rounds |
+
+- The level can be raised with a reason and not lowered. In a run, `done` refuses work whose decision is open.
+- **Assumptions**: *verified* needs a quote that is there or a command that passes, checked at that moment. What matters and is *unverified* needs an answer: look, check, stay reversible, do less, ask. What was *contradicted* comes back only with a proof. Doubts are shown to the next task at the same place and in the report of the run.
+- **Criticism**: a serious objection names a source. The same objection twice ends the rounds. Where a mistake cannot be undone, an open objection goes to the owner.
+- **After a failure** the decision is open again. The next draft says why the last one failed; the same approach is refused, and so is `done` without a new commit.
+- A decision gives no permission. Limits, gates and your yes are the same for every level.
+
+| Who does it | What |
+|---|---|
+| the script | the level, the form, proof of quotes and commands, repetition, the number of rounds, the order of ratings, which installed skills to name |
+| the model, by instruction | the options, the ratings, the criticism, loading a skill, asking an `advisor` |
+| nobody | choosing the model that thinks. Claude Code has no router; an agent call can name a model, the session keeps its own |
+
+For a later phase that learns: `attempts.jsonl` has per task `state`, `tries` (`did`, `failed`, `type`: limit, dependency, size, gate, criterion, checks, other), `level`, `choice`, `because`, `cause`, `assumptions`. Both logs keep the newest 2000 entries.
 
 ## Limits
+- `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.
 - `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists, not that the conclusion is right, and the ratings are the agent's.
 - The places `look` names come from patterns for common languages and frameworks; an unusual project gets fewer of them.
 - The backlog is in this clone only. A new clone knows no earlier answers.
 - `hygiene.mjs` compares names. Code that is found only at run time looks unused; a finding is a question, not an order to delete.
 - `quality.mjs` reads commit subjects: without words like "fix" it sees no repairs.
-- A run limits the session that works on it. The guard sees edits and commands; a file written by a script is found only when `done` looks at the commits. Time is checked between steps. Tokens and cost are not measured; use the limits of Claude Code for them.
+- A run limits the session that works on it. The guard sees edits and commands; a file written by a script is found only when `done` looks at the commits. Time and steps are checked between tasks; a fifth above the limit, edits are refused in the middle of a task too. The number of tokens comes from the session's own log, whose format is not documented: it is reported when it is there, without helper agents, and is no limit. Cost is not measured; use the limits of Claude Code.
 - The guard reads commands; it is not a sandbox. A script that hides what it does can get past it, and it sees neither connected MCP tools nor merges in a browser. Protect the main branch on the server as well.
 - A push without a branch name is judged by the checkout it runs in. Where that is not certain (subshells, several `cd`, `--git-dir`), every possible one counts, so a push from a feature branch can be refused: run it alone, or as `git -C <folder> push`.
 - The limits of `guard.lookupAgent` hold for every use of that agent in this repository, not only for the `investigate` skill.

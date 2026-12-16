@@ -12,14 +12,15 @@
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
 import { classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { RISK, TYPES, admit, backlog, locate, proof, untrue, worth } from './backlog.mjs'
-import { tree, wrong } from './docs.mjs'
+import { BASES, RISK, TYPES, admit, backlog, basisOf, locate, proof, untrue, worth } from './backlog.mjs'
+import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
 import { gather, proposals } from './learn.mjs'
 import { lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
-import { cli, log, options, save, shortId } from './state.mjs'
+import { assess, skillsFor } from './reason.mjs'
+import { cli, log, options, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
 const KINDS = {
@@ -92,7 +93,7 @@ export function rank(list, { q, decisions = {}, c = config() }) {
     const found = paths.length ? classify(paths.map((path) => ({ path, status: 'M' })), 0, c).level : 'low'
     const risk = x.idea && RISK[x.idea.risk] > RISK[found] ? x.idea.risk : found
     const type = TYPES[x.kind]
-    const factors = x.idea ? { ...x.idea, sure: proof(x.idea), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
+    const factors = x.idea ? { ...x.idea, sure: proof(x.idea) * (basisOf(x.idea) === 'speculative' ? 0.5 : 1), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
     return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, because: decisions[x.id]?.why, score: worth({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }) }
   }).sort((a, b) => b.score - a.score || RISK[a.risk] - RISK[b.risk])
   // Building on something that should go first is work done twice.
@@ -104,6 +105,21 @@ const users = (path, repo, c) => {
   const stem = path.split('/').pop().replace(/\.\w+$/, '')
   if (stem.length < 4 || ['index', 'main', 'page', 'route', 'utils', 'types'].includes(stem)) return []
   return repo.paths.filter((p) => p !== path && !p.startsWith('.ai-kit/') && SOURCE.test(p) && !isTest(p, c) && new RegExp(`['"/.]${stem.replace(/[^\w]/g, '.')}(\\.\\w+)?['"]|import.*\\b${stem.replace(/[^\w]/g, '.')}\\b`).test(repo.text(p))).slice(0, 5)
+}
+/** Documents that speak of these files: the answer to a question may be written down already. */
+const documents = (paths, repo, c) => repo.paths.filter((p) => isLivingDoc(p, c) && !/^\.(ai-kit|claude)\//.test(p) && paths.some((f) => repo.text(p).includes(f) || (f.split('/').pop().length > 8 && repo.text(p).includes(f.split('/').pop())))).slice(0, 4)
+/** Approaches that were tried on these places and did not hold. Work that was only refused a key is none. */
+export const failuresAt = (x, attempts = readLog('attempts')) => attempts.filter((a) => a.state !== 'done' && a.tries?.some((t) => t.failed) && (a.id === x.id || a.files?.some((f) => x.files.includes(f))))
+/** What reason.mjs needs to know to choose how much thinking a task deserves. */
+export function factsOf(x, { repo = null, c = config() }) {
+  const rated = x.idea ?? KINDS[x.kind]
+  const criteria = x.idea?.criteria ?? []
+  return {
+    kind: x.kind, title: x.title, problem: x.idea?.problem ?? '', files: x.files, risk: x.risk, effort: rated.effort, impact: rated.impact,
+    requirements: x.idea?.requirements.length ?? 0, adds: !!TYPES[x.kind]?.adds, structural: ['architecture', 'hidden dependency'].includes(x.kind),
+    users: repo ? new Set(x.files.filter((f) => !f.startsWith('new:')).slice(0, 6).flatMap((f) => users(f, repo, c))).size : 0,
+    ...(x.idea ? { proof: proof(x.idea), unproved: !criteria.some((k) => k.check) } : { proof: rated.sure }), failures: failuresAt(x).length,
+  }
 }
 /**
  * The task as data: what a person reads in "brief", and what a program that hands out work relies on.
@@ -128,10 +144,12 @@ export function specification(x, { q, repo = null, c = config(), known = [], run
     objective: idea ? `${idea.title}. For: ${idea.who}` : `${k.how} ${capital(k.why)}.`,
     context: {
       files: x.files, evidence: x.items, excerpts,
+      documents: repo ? documents(paths, repo, c) : [],
       history: paths.filter((f) => q.hot.some((h) => h.path === f) || !idea).map((f) => about(f, q)),
       usedBy: repo ? Object.fromEntries(paths.slice(0, 6).map((f) => [f, users(f, repo, c)]).filter(([, u]) => u.length)) : {},
       lessons: relevant(known, { files: paths, text: `${x.title} ${x.items.join(' ')}`, c }).map((l) => line(l, c)),
     },
+    thinking: assess(factsOf(x, { repo, c }), c), basis: idea ? basisOf(idea) : 'counted', assumes: idea?.assumes ?? [],
     problem: idea ? idea.problem : `${capital(k.why)}.`,
     solution: idea ? [idea.solution, idea.instead && `Less would not do: ${idea.instead}`, idea.inspiredBy && `Seen elsewhere (not checked): ${idea.inspiredBy}`].filter(Boolean).join('\n') : k.how,
     requirements: idea ? idea.requirements : [],
@@ -165,7 +183,10 @@ export function brief(x, context) {
     ...s.context.excerpts.map((e) => `${e.path}, from line ${e.line}:\n~~~\n${e.text}\n~~~`),
     part('What history says', s.context.history.join('\n')),
     part('Used by', Object.entries(s.context.usedBy).map(([f, u]) => `${f}: ${u.join(', ')}`)),
+    part('Documents that name these places', s.context.documents),
     part('Lessons that apply', s.context.lessons),
+    s.basis === 'original' ? 'Nobody asked for this: it is an idea of an agent, made from parts that exist.' : '',
+    s.basis === 'speculative' ? part('A bet, not a finding. It has to be true that', [...s.assumes, `cheapest test: ${x.idea.test}`]) : '',
     ...(x.idea ? [part('Problem', s.problem), part('Proposed solution', s.solution), part('Requirements', s.requirements)] : []),
     part('Limits', s.constraints),
     part('Accepted when', s.acceptance.map((a, i) => `${i + 1}. ${a.text}`).join('\n')),
@@ -183,7 +204,8 @@ export function prompt(x, context) {
     `## How to work\n${[
       'Read the named places first and decide whether the evidence is true and the proposal is still the best answer to it. If a smaller change reaches the objective, do that one and say so.',
       ...(METHOD[methodOf(x.kind)] ? [METHOD[methodOf(x.kind)]] : []),
-      ...(s.risk === 'high' || s.requirements.length > 4 ? ['Plan it with `node .ai-kit/plan.mjs` before the first change.'] : []),
+      ...(context.run ? [] : [`Thinking: ${s.thinking.level}${s.thinking.why.length ? ` (${s.thinking.why.join('; ')})` : ''}. ${s.thinking.level === 'direct' ? 'Do it without a plan or agents.' : `First: \`node .ai-kit/reason.mjs open "${s.title.replace(/["`$\\]/g, '')}" --for ${s.id}${s.context.files.length ? ` --files "${s.context.files.join(',')}"` : ''} --level ${s.thinking.level} --why "assessed"\`, which says how.`}`]),
+      ...skillsFor(factsOf(x, context), s.thinking.level).map((k) => `Skill \`${k.name}\`: ${k.why}. Load it when you get there, not before.`),
       'Work on a branch that is not a main branch. Do not push, merge or publish unless you were told to.',
     ].map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
     context.run ? '' : `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/discover.mjs done ${s.id}\`.`,
@@ -203,7 +225,8 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
   const open = ideas.filter((x) => !['dismissed', 'done'].includes(kept.decisions[x.id]?.state))
   const outdated = open.flatMap((x) => { const why = untrue(x.idea, repo, c); return why.length ? [{ ...x, outdated: why }] : [] })
   const current = open.filter((x) => !outdated.some((y) => y.id === x.id))
-  const found = candidates({ findings, q, repeated: proposals(data), stale, falseStatements: wrong(repo, undefined, c) })
+  // The kit's own documents name files that a project can do without. docs.mjs, the gate, still reads them.
+  const found = candidates({ findings, q, repeated: proposals(data), stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
   return { list: rank([...found, ...current], { q, decisions: kept.decisions, c }), q, known, repo, c, findings, outdated, ...kept }
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */
@@ -233,6 +256,7 @@ const EXAMPLE = `[{
   "problem": "what happens today", "solution": "what to build, change or remove",
   "instead": "the smaller change or removal that would nearly do, and why it does not (needed for what adds something)",
   "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}],
+  "basis": "${BASES.join(' | ')}", "assumes": ["only for speculative: what has to be true"], "test": "only for speculative: the cheapest way to find out",
   "goal": "exact words from a document or discovery.goals that this serves, or leave it out",
   "value": 1, "impact": 1, "innovation": 1, "technical": 1, "effort": 1, "risk": "low | medium | high",
   "files": ["src/file", "new:src/other"], "requirements": ["..."], "notDoing": ["..."],
@@ -266,7 +290,7 @@ export function look(s, only = []) {
     `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project.' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
 }
-const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
+const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.idea && basisOf(x.idea) !== 'supported' ? `  (${basisOf(x.idea)})` : ''}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
 const sides = (text) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean)
 
 if (isMain(import.meta.url)) cli((argv) => {

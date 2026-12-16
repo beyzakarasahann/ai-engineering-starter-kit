@@ -41,6 +41,8 @@ export const DEFAULTS = {
   memory: { file: 'LESSONS.md', days: 180 },
   // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
   discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
+  // reason.mjs: rounds of criticism for one decision, and how many advisor agents it may suggest (0 to 3).
+  reasoning: { maxRounds: 2, maxAdvisers: 2 },
   // What a run of autopilot.mjs may do. mode: discovery (changes nothing), assisted (entries the owner
   // accepted) or autonomous. kinds: types of discover.mjs, "*" for all; the ones that add functions are not
   // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.
@@ -48,6 +50,8 @@ export const DEFAULTS = {
     mode: 'discovery', scope: ['**'], protect: [],
     kinds: ['bug', 'incomplete workflow', 'user experience', 'accessibility', 'performance', 'reliability', 'maintainability', 'simplification', 'repeated failure', 'unstable check', 'untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'false statement', 'stale lesson'],
     maxRisk: 'low', maxEffort: 3, maxTasks: 5, maxAttempts: 2, maxFailures: 3, maxMinutes: 90, maxLines: 400, maxLooks: 2, minScore: 8,
+    // Commands and edits of the sessions that work on the run, counted by the guard.
+    maxSteps: 500,
   },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -111,6 +115,8 @@ export const isTest = (path, c = config()) => /(^|\/)(tests?|__tests__|e2e|spec)
   || /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(path) || /_test\.(go|rb|dart)$/.test(path) || /_spec\.rb$/.test(path) || /Tests?\.(java|kt|cs|swift)$/.test(path) || matches(path, c.tests)
 export const isPrivate = (path, c = config()) => /(^|\/)\.env(?!rc$|\.(example|sample|template)$)[^/]*$/i.test(path) || /\.(sqlite3?|pem|key|p12|pfx)$/i.test(path) || matches(path, c.privatePaths)
 export const DEPENDENCIES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|poetry\.lock|uv\.lock|go\.sum|Cargo\.lock|Gemfile\.lock)$/
+/** Files in which somebody writes which packages are used. They can hold other settings too. */
+export const MANIFESTS = /(^|\/)(pyproject\.toml|Pipfile|Cargo\.toml|go\.mod|Gemfile|composer\.json|build\.gradle(\.kts)?|pom\.xml)$/
 
 /**
  * Changed files since the merge base, as {path, status, blob}. Blob ids come from git, so a

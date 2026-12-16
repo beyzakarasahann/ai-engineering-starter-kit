@@ -1,6 +1,6 @@
 ---
 name: hard-question
-description: Works through a question with more than one plausible answer - a cause that a first attempt missed, behaviour that contradicts the code, an architecture or data decision that is expensive to undo. Keeps rival explanations and evidence, and asks independent advisers when one view is not enough. Not for lookups, for a bug whose cause is visible, or for choices that are cheap to change later.
+description: Works through a question with more than one plausible answer - a cause that a first attempt missed, behaviour that contradicts the code, an architecture or data decision that is expensive to undo. Keeps rival explanations and evidence, and asks independent advisers when one view is not enough. What to do, when the facts are known, is `weigh-options`. Not for lookups, for a bug whose cause is visible, or for choices that are cheap to change later.
 argument-hint: "[the question, with what is already known]"
 ---
 Question: $ARGUMENTS
