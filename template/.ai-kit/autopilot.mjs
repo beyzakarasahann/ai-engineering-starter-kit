@@ -61,7 +61,8 @@ export function ineligible(x, run, c = config()) {
     if (LEVEL[x.risk] > LEVEL[l.maxRisk]) return `${x.risk} risk`
     if ((x.idea?.effort ?? 0) > l.maxEffort) return `effort ${x.idea.effort}: a decision this large is the owner's`
     if (x.idea && basisOf(x.idea) === 'speculative') return `rests on a bet that is for the owner: ${(x.idea.assumes ?? []).join('; ')}`
-    if (x.score < l.minScore) return `worth ${x.score}, below ${l.minScore}`
+    const value = Math.min(x.score, x.plain ?? x.score)
+    if (value < l.minScore) return `worth ${value}, below ${l.minScore}`
   }
   for (const f of x.files) { const why = barred(f.replace(/^new:/, ''), l, c); if (why) return `${f.replace(/^new:/, '')}: ${why}` }
   for (const k of x.idea?.criteria ?? []) if (k.check && judgeCommand(k.check, { settings: c })) return `its check cannot run unattended: ${k.check}`

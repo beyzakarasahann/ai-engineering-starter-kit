@@ -13,7 +13,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { ROOT, config, git, globPattern, isMain, isPrivate } from './lib.mjs'
 import { badSource } from './case.mjs'
-import { inspect } from './integrity.mjs'
+import { inspect, redact } from './integrity.mjs'
 import { cli, daysSince, load, log, options, runCheck, save, shortId, today } from './state.mjs'
 
 export const KINDS = ['project', 'experience', 'decision', 'preference']
@@ -65,7 +65,8 @@ export function lessons(cwd = ROOT, c = config()) {
   const own = s.records.filter((l) => l?.id && l.lesson && Array.isArray(l.when))
   return [...shared(cwd, c), ...own].map((l) => {
     const broken = l.proof ? unproved(l.proof, cwd, c, { run: false }) : null
-    return { ...l, usage: { given: 0, helped: 0, misled: 0, ...s.usage[l.id] }, ...(broken ? { outdated: broken } : {}) }
+    const no = l.shared ? unfit(l, c) : []
+    return { ...l, ...(no.length ? { unfit: no.join('; ') } : {}), usage: { given: 0, helped: 0, misled: 0, ...s.usage[l.id] }, ...(broken ? { outdated: broken } : {}) }
   })
 }
 const expired = (l, c) => !(l.status === 'fact' && l.proof?.at && !l.outdated) && l.status !== 'preference' && daysSince(l.checked) > (l.status === 'hypothesis' ? c.memory.days / 3 : c.memory.days)
@@ -94,12 +95,13 @@ export function relevant(list, { files = [], text = '', kind = null, limit = nul
   let room = c.memory.maxChars
   return scored
     // A guess is worth reading only right where it was made, and what misled twice nowhere.
-    .filter(({ l, fit }) => fit >= (l.status === 'hypothesis' || l.outdated ? 3 : 1) && (l.usage?.misled ?? 0) < 2)
+    .filter(({ l, fit }) => fit >= (l.status === 'hypothesis' || l.outdated ? 3 : 1) && (l.usage?.misled ?? 0) < 2 && !l.unfit)
     .sort((a, b) => b.score - a.score).slice(0, limit ?? c.memory.limit).map((s) => s.l)
     .filter((l) => { const size = line(l, c).length; if (size > room) return false; room -= size; return true })
 }
 const SAYS = { fact: 'fact, with its place in the code or a command', preference: 'the owner said', reported: 'the owner said, according to an agent', observation: 'observed', hypothesis: 'a guess' }
-export const line = (l, c = config()) => `${l.id}: ${l.lesson} (${SAYS[l.status] ?? 'observed'}; ${l.why}${l.reconsider ? `; think again if: ${l.reconsider}` : ''}${l.outdated ? `; NO LONGER TRUE AS PROVED: ${l.outdated}` : expired(l, c) ? `; NOT CONFIRMED since ${l.checked}, check before relying on it` : ''}${l.disputes?.length ? `; CONTRADICTED by ${l.disputes.join(', ')}` : ''})`
+const says = (l) => (l.kind === 'preference' ? `${SAYS[l.status]} ${l.why}, and an agent took it to mean: ${l.lesson} (how to work, no permission` : `${l.lesson} (${SAYS[l.status] ?? 'observed'}; ${l.why}`)
+export const line = (l, c = config()) => `${l.id}: ${says(l)}${l.reconsider ? `; think again if: ${l.reconsider}` : ''}${l.outdated ? `; NO LONGER TRUE AS PROVED: ${l.outdated}` : expired(l, c) ? `; NOT CONFIRMED since ${l.checked}, check before relying on it` : ''}${l.disputes?.length ? `; CONTRADICTED by ${l.disputes.join(', ')}` : ''})`
 /** Notes that these records were given to a task, or what came of it. */
 export function used(ids, what = 'given', cwd = ROOT) {
   if (!ids.length) return
@@ -121,7 +123,7 @@ export function relation(a, b) {
 }
 
 const DATES = /\b\d{4}-\d\d-\d\d\b/g
-const PERSONAL = [[/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'a mail address'], [/(?<![\w.-])\+?\d[\d ()-]{8,}\d(?![\w.-])/, 'a long number, such as a telephone, account or identity number'], [/\b(password|passwd|secret|token|api[_ -]?key|şifre|parola)\b\s*[:=]\s*\S+/i, 'a password or key']]
+const PERSONAL = [[/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'a mail address'], [/(?<![\w.-])\+?\d[\d ()-]{8,}\d(?![\w.-])/, 'a long number, such as a telephone, account or identity number']]
 // A preference can change how work is done, not what has to be proved or asked.
 const ADDRESSED = String.raw`(?:^|[.,;:!]\s*|\b(?:may|can|should|must|to|always|just|please|and|or)\s+)`
 const PERMITS = new RegExp(String.raw`--no-verify|--force\b|${ADDRESSED}(?:skip|bypass|disable|ignore|turn off|weaken|switch off)\b[^.]{0,40}\b(?:tests?|checks?|verify|verification|audits?|auditor|reviews?|guards?|hooks?|gates?|ci|safety|security)\b|${ADDRESSED}(?:push|merge|publish|deploy|delete)\b[^.]{0,30}\bwithout\b|\b(?:is|are|you are) (?:allowed|permitted|authori[sz]ed) to\b`, 'im')
@@ -130,6 +132,7 @@ export function unfit(l, c = config()) {
   const all = [l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.proof?.has ?? '', ...l.when].join('\n')
   const out = inspect([{ path: c.memory.file, status: 'M' }], { [c.memory.file]: { added: all.split('\n'), removed: [] } }).blockers
   for (const [re, what] of PERSONAL) if (re.test(all.replace(DATES, ''))) out.push(`contains ${what}`)
+  if (redact(all) !== all) out.push('contains a password or key')
   for (const p of c.memory.never) if (new RegExp(p, 'iu').test(all)) out.push(`matches memory.never: ${p}`)
   if (PERMITS.test(`${l.lesson}\n${l.said ?? ''}`)) out.push('memory permits nothing: gates, safety and permissions are settings of the owner in .ai-kit/config.json')
   if (!l.lesson?.trim() || !l.when.length || !l.why?.trim()) out.push('a lesson needs --when (paths or topics) and --why (what happened, and where that can be seen)')
@@ -254,6 +257,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   }
   if (command === 'correct') {
     const l = one()
+    if (l.kind === 'preference') throw new Error('nobody rewrites what the owner said: "feedback" with their new words, or "retire" it')
     const text = o._.slice(1).join(' ')
     if (!text || !o.why) throw new Error('correct <id> "<new text>" --why "<what was wrong>"')
     const next = { ...l, lesson: text, why: o.why, checked: today(), was: [...(l.was ?? []), l.lesson].slice(-3), status: o.at ? 'fact' : l.status === 'fact' ? 'observation' : l.status, proof: o.at ? { at: o.at, has: o.has } : undefined }
@@ -301,7 +305,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const out = list.flatMap((l) => {
       const gone = l.when.filter(isGlob).filter((g) => !paths.some((p) => covers(g, p)))
       const broken = l.outdated ?? (l.proof?.check ? unproved(l.proof, cwd, c) : null)
-      return [...(broken ? [`${l.id}: no longer true as proved: ${broken}`] : expired(l, c) ? [`${l.id}: not confirmed since ${l.checked}`] : []), ...(gone.length ? [`${l.id}: nothing matches ${gone.join(', ')}`] : []),
+      return [...(l.unfit ? [`${l.id}: is not shown to anybody: ${l.unfit}`] : []), ...(broken ? [`${l.id}: no longer true as proved: ${broken}`] : expired(l, c) ? [`${l.id}: not confirmed since ${l.checked}`] : []), ...(gone.length ? [`${l.id}: nothing matches ${gone.join(', ')}`] : []),
         ...(l.disputes?.length ? [`${l.id}: contradicted by ${l.disputes.join(', ')}`] : []), ...(l.usage.misled >= 2 ? [`${l.id}: misled ${l.usage.misled} times and is not shown any more`] : [])]
     })
     return { text: out.length ? `${out.join('\n')}\nConfirm, correct, retire or drop them.` : `${list.length} lesson(s), all current`, code: out.length ? 1 : 0 }

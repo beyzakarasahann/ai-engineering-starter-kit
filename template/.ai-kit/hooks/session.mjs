@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerprint, git, isCode, needsAudit, readState, writeState, isMain } from '../lib.mjs'
 import { worktrees } from '../parallel.mjs'
+import { redact } from '../integrity.mjs'
 import { absorb } from '../experience.mjs'
 import { lessons, line, relevant } from '../memory.mjs'
 import { load, log, shortId, slug } from '../state.mjs'
@@ -147,7 +148,7 @@ function main(event) {
       console.log(JSON.stringify(input.stop_hook_active ? { systemMessage: `No audit verdict was filed. ${error}` } : { decision: 'block', reason: error }))
       return
     }
-    log('audits', { id: reviewed, verdict, findings: report.split('\n').filter((l) => /[\w./-]+\.\w+:\d+/.test(l)).slice(0, 12).map((l) => l.trim().slice(0, 300)) })
+    log('audits', { id: reviewed, verdict, findings: report.split('\n').filter((l) => /[\w./-]+\.\w+:\d+/.test(l)).slice(0, 12).map((l) => redact(l.trim()).slice(0, 300)) })
     writeState(`audit-${reviewed}`, { id: reviewed, verdict, agent: input.agent_id, report: report.slice(0, 6000), at: new Date().toISOString() })
     return
   }

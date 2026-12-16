@@ -4,6 +4,7 @@
 //   node .ai-kit/learn.mjs            repeated failures with evidence and a proposal
 //   node .ai-kit/learn.mjs --effect   for every lesson with "stops": failures before and after it
 import { isMain, isTest } from './lib.mjs'
+import { redact } from './integrity.mjs'
 import { lessons } from './memory.mjs'
 import { history } from './quality.mjs'
 import { suspicious } from './run.mjs'
@@ -14,7 +15,7 @@ const FAILURE = /\b(error|exception|fail(ed|ure)?|not ok|assert\w*|cannot|missin
 export const signature = (check, output) => {
   const lines = output.replace(/\x1b\[[\d;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean)
   const first = lines.find((l) => FAILURE.test(suspicious(l.replace(/^\d+: /, '')))) ?? lines.at(-1) ?? 'no output'
-  return `${check}: ${first.replace(/(\/[\w.@-]+)+\/(?=[\w.-]+)/g, '').replace(/\b[0-9a-f]{7,}\b/gi, '#').replace(/\d+(\.\d+)?/g, '#').slice(0, 140)}`
+  return `${check}: ${redact(first).replace(/(\/[\w.@-]+)+\/(?=[\w.-]+)/g, '').replace(/\b[0-9a-f]{7,}\b/gi, '#').replace(/\d+(\.\d+)?/g, '#').slice(0, 140)}`
 }
 /** Repetition counts per content and branch: ten runs of the same broken state are one failure. */
 export function repeated(runs) {

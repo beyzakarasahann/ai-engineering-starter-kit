@@ -83,6 +83,8 @@ const agreed = (list) => { const all = list.filter((d) => d.by !== 'run' && d.st
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
 export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind))
 export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))
+/** plain: without what the owner said about more or less of it. That moves the order, and lifts nothing over a limit. */
+const scores = (x, how, lean) => ({ score: worth(x, { ...how, trust: how.trust * lean }), plain: worth(x, how) })
 export function rank(list, { q, decisions = {}, known = [], c = config() }) {
   const place = new Map(q.hot.map((x, i) => [x.path, i]))
   const ranked = list.filter((x) => !['dismissed', 'done'].includes(decisions[x.id]?.state)).map((x) => {
@@ -95,7 +97,7 @@ export function rank(list, { q, decisions = {}, known = [], c = config() }) {
     const risk = x.idea && RISK[x.idea.risk] > RISK[found] ? x.idea.risk : found
     const type = TYPES[x.kind]
     const factors = x.idea ? { ...x.idea, sure: proof(x.idea) * (basisOf(x.idea) === 'speculative' ? 0.5 : 1), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
-    return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, because: decisions[x.id]?.why, score: worth({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions) * leaning(known, x), warm, size }) }
+    return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, because: decisions[x.id]?.why, ...scores({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }, leaning(known, x)) }
   }).sort((a, b) => b.score - a.score || RISK[a.risk] - RISK[b.risk])
   // Building on something that should go first is work done twice.
   for (const x of ranked) if (TYPES[x.kind]?.adds) x.first = ranked.find((y) => y.side === 'simplification' && y.files.some((f) => x.files.includes(f)))?.id
@@ -249,7 +251,7 @@ export function decide(id, state, why, list, by) {
   const kind = x?.kind ?? kept.ideas[id]?.type ?? before?.kind
   if (!kind) throw new Error(`no entry ${id ?? ''}`)
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
-  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(by && before?.state !== 'accepted' ? { by } : {}), at: new Date().toISOString() }
+  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
   save('opportunities', kept)
   log('opportunities', { id, kind, state, why })
 }

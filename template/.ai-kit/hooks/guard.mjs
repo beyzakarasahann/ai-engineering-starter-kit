@@ -338,13 +338,14 @@ function checkoutWith(path, cwd) {
 }
 
 /**
- * Whether the owner typed these words in this session. Only messages that Claude Code marks as a person's count, and
+ * Whether the owner typed this in this session: whole sentences, because a part of one can say the opposite. Only messages that Claude Code marks as a person's count, and
  * nothing they pasted into them. That mark is not documented: without it the answer is no, never yes.
  */
 export function typed(said, transcript) {
   const flat = (t) => t.toLowerCase().replace(/\s+/g, ' ').trim()
-  const words = flat(said)
-  if (words.split(' ').length < 3 || !transcript || !existsSync(transcript)) return false
+  const sentences = (t) => t.split(/[.!?]+(?=\s|$)|\n+/).map(flat).filter(Boolean)
+  const words = sentences(said)
+  if (words.join(' ').split(' ').length < 3 || !transcript || !existsSync(transcript)) return false
   return readFileSync(transcript, 'utf8').split('\n').some((l) => {
     if (!l.includes('"human"')) return false
     try {
@@ -352,7 +353,8 @@ export function typed(said, transcript) {
       if (r.type !== 'user' || r.isMeta || r.isSidechain || r.origin?.kind !== 'human') return false
       const body = r.message?.content
       const text = typeof body === 'string' ? body : (body ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n')
-      return flat(text.replace(/<(pasted_content|system-reminder)\b[\s\S]*?<\/\1\b[^>]*>/g, ' ')).includes(words)
+      const all = sentences(text.replace(/<(pasted_content|system-reminder)\b[\s\S]*?<\/\1\b[^>]*>/g, '\n'))
+      return words.every((w) => all.includes(w))
     } catch { return false }
   })
 }

@@ -159,10 +159,10 @@ Nothing is kept of a task that worked at once, and an event counts once: a recor
 
 - **How sure**: *fact* (a quote or command was found for it; nobody but a reader can tell whether the sentence follows), *the owner said*, *observed*, *a guess*. The percentage counts separate tasks and reported use. What is not proved stays below 80. A record whose quote is gone says so at once; others ask for a confirmation after `memory.days`.
 - **Contradictions**: a better proof wins, your newer word replaces your older one, and between equals both stay and name each other. The comparison is by words and negation.
-- **Your words**: `feedback` needs them exactly. The guard looks for them among the messages you typed in this session, not in what you pasted, and passes on a digest. Not found, the record counts as the agent's report: it is shown and moves nothing. With `--effect less` or `more` a confirmed one moves the ranking, between 0.4 and 1.6.
+- **Your words**: `feedback` needs whole sentences, exactly; part of one can say the opposite. What an agent concludes from them is shown as its conclusion, and nobody can rewrite it. The guard looks for them among the messages you typed in this session, not in what you pasted, and passes on a digest. Not found, the record counts as the agent's report: it is shown and moves nothing. With `--effect less` or `more` a confirmed one moves the ranking, between 0.4 and 1.6, and lifts nothing over `autonomy.minScore`.
 - **What fits**: the same files first, then topic and kind of work; proved before guessed. A guess appears only at its own place, and what misled twice nowhere.
 - **After a failure** in a run it is compared with earlier ones. If it comes back, thinking rises to *advanced*, the other tasks' approaches are shown, and the same one again needs `"different"`: what has changed.
-- **Never**: keys, mail addresses, telephone and account numbers, sentences that permit something. These are patterns; they do not understand content. A record cannot change a limit, `needsOwner` or a check, and no gate reads it.
+- **Never**: keys, mail addresses, telephone and account numbers, sentences that permit something. What a failed check printed is cleaned of what looks like a password or key before it is written down. These are patterns; they do not understand content. A record cannot change a limit, `needsOwner` or a check, and no gate reads it.
 
 | Who does it | What |
 |---|---|
