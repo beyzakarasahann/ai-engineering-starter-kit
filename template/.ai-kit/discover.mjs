@@ -79,7 +79,8 @@ export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
 /** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
 // What a run finished without being asked to is its own work and nobody's approval.
-const agreed = (list) => { const all = list.filter((d) => d.by !== 'run' && d.state !== 'blocked'); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
+// "done" alone says that something was built, and any agent can say it.
+const agreed = (list) => { const said = (d) => d.agreed || d.state === 'accepted'; const all = list.filter((d) => d.state === 'dismissed' || said(d)); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
 export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind))
 export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))

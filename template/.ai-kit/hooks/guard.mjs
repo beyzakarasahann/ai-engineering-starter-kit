@@ -343,7 +343,8 @@ function checkoutWith(path, cwd) {
  */
 export function typed(said, transcript) {
   const flat = (t) => t.toLowerCase().replace(/\s+/g, ' ').trim()
-  const sentences = (t) => t.split(/[.!?]+(?=\s|$)|\n+/).map(flat).filter(Boolean)
+  // A line that ends in a colon belongs to the list below it: "never do these:" turns its meaning around.
+  const sentences = (t) => t.replace(/:[ \t]*\n[\s\S]*?(?=\n\s*\n|$(?![\s\S]))/g, (list) => list.replace(/[.!?]?\n+/g, ' ')).split(/[.!?]+(?=\s|$)|\n+/).map(flat).filter(Boolean)
   const words = sentences(said)
   if (words.join(' ').split(' ').length < 3 || !transcript || !existsSync(transcript)) return false
   return readFileSync(transcript, 'utf8').split('\n').some((l) => {

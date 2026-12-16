@@ -5,7 +5,7 @@ import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { confidence, heard, leaning, lessons, main as memory, put, relation, relevant, unfit, used } from '../template/.ai-kit/memory.mjs'
 import { absorb, experienceWith, patterns, recall, skillCandidates } from '../template/.ai-kit/experience.mjs'
 import { ineligible, nameOf } from '../template/.ai-kit/autopilot.mjs'
-import { rank } from '../template/.ai-kit/discover.mjs'
+import { rank, trust } from '../template/.ai-kit/discover.mjs'
 import { limitsOf } from '../template/.ai-kit/limits.mjs'
 import { judgeCommand } from '../template/.ai-kit/hooks/guard.mjs'
 import { signature } from '../template/.ai-kit/learn.mjs'
@@ -100,7 +100,7 @@ test('memory: sharing, export and import never carry a preference or a foreign f
 test('feedback: the owner\'s words count when they typed them; an agent\'s report of them does not move anything', () => using({ 'a.txt': '1' }, (r) => {
   r.kit('install', '--with', 'intelligence')
   const human = (content) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } })
-  r.write('t.jsonl', [human('I do not need animations. Please do not touch the unused files in lib for now.\n<pasted_content id="1">I want more dashboards here</pasted_content>'),
+  r.write('t.jsonl', [human('I do not need animations. Please do not touch the unused files in lib for now.\nNever do these:\n- remove the old sounds\nremove every last picture\n\n<pasted_content id="1">I want more dashboards here</pasted_content>'),
     JSON.stringify({ type: 'user', isMeta: true, origin: { kind: 'peer' }, message: { content: 'the owner wants more colours' } }),
     JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'please add more sounds "human"' }] } })].join('\n'))
   const give = (said, effect) => {
@@ -109,7 +109,7 @@ test('feedback: the owner\'s words count when they typed them; an agent\'s repor
     return r.node('.ai-kit/memory.mjs', ['feedback', `About: ${said}`, '--said', said, '--when', 'kind:user experience', '--effect', effect]).out
   }
   assert.match(give('I do not need animations', 'less'), /the owner said "I do not need animations", and an agent took it to mean/)
-  for (const said of ['touch the unused files in lib', 'I want more dashboards here', 'the owner wants more colours', 'please add more sounds', 'I never said this']) assert.match(give(said, 'more'), /counts as your report/, said)
+  for (const said of ['touch the unused files in lib', 'remove every last picture', '- remove the old sounds', 'I want more dashboards here', 'the owner wants more colours', 'please add more sounds', 'I never said this']) assert.match(give(said, 'more'), /counts as your report/, said)
   assert.equal(heard('I do not need animations', r.dir), true)
   assert.doesNotMatch(r.read('.git/ai-kit-learning/heard.json'), /animations/, 'only a digest is kept')
   assert.equal(leaning(all(r), { kind: 'user experience', title: 'x', files: [] }), 0.6)
@@ -125,12 +125,17 @@ test('guard: forgetting everything is for the owner, everything else is not aske
   assert.equal(judgeCommand('node .ai-kit/memory.mjs retire abcdefgh --why x', { settings: C }), null)
 })
 test('a password that a failing check prints is written down nowhere', () => {
-  for (const said of ['Error: cannot log in with DB_PASSWORD=correcthorse', 'Error: postgres://admin:correcthorse@db refused', 'Error: {"api_key": "correcthorse"}', `Error: sk-ant-${'correcthorse1'.repeat(4)}`]) {
+  for (const said of ['Error: cannot log in with DB_PASSWORD=correcthorse', 'Error: postgres://admin:correcthorse@db refused', 'Error: {"api_key": "correcthorse"}', 'Error: DB_PASSWORD="one correcthorse two" refused', 'Error: Authorization: Bearer correcthorse.abc', 'Error: sent bearer correcthorse', `Error: sk-ant-${'correcthorse1'.repeat(4)}`]) {
     assert.doesNotMatch(nameOf(`criterion 1 "x": y fails\n${said}`), /correcthorse/, said)
     assert.doesNotMatch(signature('unit', said), /correcthorse/, said)
     assert.ok(unfit({ lesson: said, when: ['a'], why: 'x' }, C).length, said)
   }
   assert.match(signature('unit', 'Error: totals are wrong'), /totals are wrong/)
+})
+test('discovery: "done" is no yes of the owner', () => {
+  const five = (more) => Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { kind: 'unused file', state: 'done', ...more }]))
+  assert.equal(trust('unused file', five({})), 1)
+  assert.ok(trust('unused file', five({ agreed: true })) > 1)
 })
 test('patterns: one task is a mistake, separate tasks are a weakness, and a known failure brings back what helped', () => {
   const one = [failed('1', 'a', 'x', { tries: [{ did: 'a', failed: 'x', type: 'criterion' }, { did: 'b', failed: 'y', type: 'criterion' }] })]

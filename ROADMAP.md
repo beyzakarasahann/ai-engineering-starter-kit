@@ -86,7 +86,7 @@ The trial found more than its tasks: a quote was taken for a proof of any senten
 
 Recognising words that a person typed was tried once on the log of a real session: typed words were found, pasted ones and those of another agent were not. That log is not documented and can change; then the answer is "not heard".
 
-The same independent agent attacked the memory. No mode, gate or protected place was opened. It did get a password out of a failing check into the records, and an agent's reading of half a sentence counted as the owner's wish and lifted an entry over `minScore`. Both are closed, with two smaller ones, each with a test; nobody else has looked at these repairs.
+The same independent agent attacked the memory. No mode, gate or protected place was opened. It did get a password out of a failing check into the records, and an agent's reading of half a sentence counted as the owner's wish and lifted an entry over `minScore`. Both are closed, with two smaller ones, each with a test. A second look confirmed them and let the memory be used in unattended runs; three smaller gaps it named (a quoted password with spaces, an authorization header, "done" counted as the owner's yes) are closed with tests. Patterns will never catch every secret: read a lesson before it is shared.
 
 Seen only in tests: learning from decisions, dismissals, reversals, reviews, check runs, loops, plans, cases and skills; recurring failures; contradictions; the effect of a preference on the order. Not seen at all: a live session that uses the skill `remember`, records after weeks of work.
 
