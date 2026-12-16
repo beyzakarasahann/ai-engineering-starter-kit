@@ -46,11 +46,14 @@ const count = (lines, re) => lines.filter((line) => re.test(line)).length
 const largest = (lines, re, group) => Math.max(-1, ...lines.map((line) => Number((line.match(re)?.[group] ?? '-1').replaceAll('_', ''))))
 
 /** Values that a program prints next to their names, and passwords inside an address. */
-export const PRINTED = /\b(\w*(?:password|passwd|pwd|secret|token|api[_ -]?key|şifre|parola)\w*)(["']?\s*[:=]\s*)(?:"[^"\n]*"?|'[^'\n]*'?|\S+)/giu
-const HEADER = /\b(authorization["']?\s*[:=]\s*["']?(?:\w+\s+)?|(?:bearer|basic)\s+)[\w.~+/=-]{6,}/gi
+export const PRINTED = /\b(\w*(?:password|passwd|pwd|secret|token|api[_ -]?key|şifre|parola)\w*)(\\?["']?\s*[:=]\s*)(?:\\"[^\n]*?(?:\\"|$)|"(?:\\.|[^"\\\n])*"?|'[^'\n]*'?|\S+)/gimu
+/** After "Authorization:" the whole value; "bearer" and "basic" are also words, so there only what looks like a key. */
+const HEADER = /\b((?:proxy-)?authorization\\?["']?\s*[:=]\s*)(?:\\?"(?:\\[^"]|[^"\\\n])*\\?"?|'[^'\n]*'?|[^\n]+)/gi
+const BEARER = /\b((?:bearer|basic)\s+["']?)(?=[\w.~+/=-]*\d|[\w.~+/=-]{20})[\w.~+/=-]{6,}/gi
+const FLAG = /(--?(?:password|passwd|token|secret|api-?key)[ =])(?!\*)(?:"[^"\n]*"?|'[^'\n]*'?|[^\s-]\S*)/gi
 const LOGIN = /:\/\/[^\s/@]+@/g
 /** For every text of a program that is written down: what looks like a key does not get into a record. */
-export const redact = (text) => SECRETS.reduce((t, [re]) => t.replace(new RegExp(re.source, [...new Set(`${re.flags}g`)].join('')), '***'), text.replace(LOGIN, '://***@').replace(HEADER, '$1***').replace(PRINTED, '$1$2***'))
+export const redact = (text) => SECRETS.reduce((t, [re]) => t.replace(new RegExp(re.source, [...new Set(`${re.flags}g`)].join('')), '***'), text.replace(LOGIN, '://***@').replace(HEADER, '$1***').replace(BEARER, '$1***').replace(FLAG, '$1***').replace(PRINTED, '$1$2***'))
 export function inspect(files, diff) {
   const blockers = []
   const weakened = []

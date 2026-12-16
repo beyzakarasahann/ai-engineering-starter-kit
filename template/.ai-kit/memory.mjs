@@ -14,7 +14,7 @@ import { join, relative } from 'node:path'
 import { ROOT, config, git, globPattern, isMain, isPrivate } from './lib.mjs'
 import { badSource } from './case.mjs'
 import { inspect, redact } from './integrity.mjs'
-import { cli, daysSince, load, log, options, runCheck, save, shortId, today } from './state.mjs'
+import { cli, daysSince, load, log, options, ownersYes, runCheck, save, shortId, today } from './state.mjs'
 
 export const KINDS = ['project', 'experience', 'decision', 'preference']
 /** fact: somebody named a quote or command for it, and it was found. Whether the sentence follows from it, no script can tell. preference: the owner said it, and a hook heard it. reported: an agent says that the owner said it. */
@@ -302,6 +302,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   }
   if (command === 'forget-all') {
     if (!o.yes) throw new Error(`removes ${s.records.length} local records, ${s.retired.length} retired ones, for good; ${c.memory.file} and the logs of the other scripts stay. With --yes`)
+    ownersYes('memory', 'forget-all', '', cwd)
     save('memory', {}, cwd); save('heard', [], cwd); save('learned', { until: new Date().toISOString() }, cwd)
     return 'nothing is remembered in this clone any more'
   }

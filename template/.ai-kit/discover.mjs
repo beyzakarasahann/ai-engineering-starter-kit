@@ -22,7 +22,7 @@ import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
 import { skillsFor, wording } from './skills.mjs'
-import { cli, log, options, readLog, save, shortId } from './state.mjs'
+import { cli, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
 const KINDS = {
@@ -312,7 +312,9 @@ if (isMain(import.meta.url)) cli((argv) => {
   const one = () => { const x = s.list.find((y) => y.id === id) ?? s.outdated.find((y) => y.id === id); if (!x) throw new Error(`no open entry ${id ?? ''}`); if (x.outdated) throw new Error(`${id} is no longer true: ${x.outdated.join('; ')}. Mark it done or dismiss it, or propose it again as it is now.`); return x }
   if (['accept', 'done', 'dismiss'].includes(command)) {
     if (command === 'dismiss' && !o.why) throw new Error('--why: the next survey learns from it')
-    for (const x of command === 'accept' && o._.length > 2 ? o._.slice(1) : [id]) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed' }[command], o.why, [...s.list, ...s.outdated])
+    const ids = command === 'accept' && o._.length > 2 ? o._.slice(1) : [id]
+    if (command === 'accept') for (const x of ids) ownersYes('discover', 'accept', x)
+    for (const x of ids) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed' }[command], o.why, [...s.list, ...s.outdated])
     return `${o._.slice(1).join(', ')}: ${command}`
   }
   if (command === 'look') return look(s, sides(o.sides))

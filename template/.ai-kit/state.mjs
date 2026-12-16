@@ -59,6 +59,19 @@ export function runCheck(command, { cwd = ROOT, minutes = 10 } = {}) {
   return { ok: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }
 }
 
+/**
+ * For what only the owner decides. An agent gets here only when the guard has just asked about exactly this; a
+ * command written so that the guard cannot read it was not asked about, and ends here. A person in their own
+ * terminal is the owner. Keeps out mistakes and shortcuts, not somebody who sets out to break it.
+ */
+export function ownersYes(script, command, what = '', cwd = ROOT) {
+  if (!process.env.CLAUDECODE) return
+  const key = [script, command, what].filter(Boolean).join(' ')
+  const asked = load('asked', [], cwd)
+  if (!asked.includes(key)) throw new Error(`The owner decides this, and nobody asked them. Run "node .ai-kit/${script}.mjs ${command}${what ? ` ${what}` : ''}" as a plain command of its own, with the guard installed, or let them run it in their terminal.`)
+  save('asked', asked.filter((k) => k !== key), cwd)
+}
+
 /** "--name value" options, repeatable ones as lists, and the remaining words. */
 export function options(argv, { many = [], flags = [] } = {}) {
   const out = { _: [], ...Object.fromEntries(many.map((k) => [k, []])) }

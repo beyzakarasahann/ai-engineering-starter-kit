@@ -125,7 +125,7 @@ test('guard: forgetting everything is for the owner, everything else is not aske
   assert.equal(judgeCommand('node .ai-kit/memory.mjs retire abcdefgh --why x', { settings: C }), null)
 })
 test('a password that a failing check prints is written down nowhere', () => {
-  for (const said of ['Error: cannot log in with DB_PASSWORD=correcthorse', 'Error: postgres://admin:correcthorse@db refused', 'Error: {"api_key": "correcthorse"}', 'Error: DB_PASSWORD="one correcthorse two" refused', 'Error: Authorization: Bearer correcthorse.abc', 'Error: sent bearer correcthorse', `Error: sk-ant-${'correcthorse1'.repeat(4)}`]) {
+  for (const said of ['Error: cannot log in with DB_PASSWORD=correcthorse', 'Error: postgres://admin:correcthorse@db refused', 'Error: {"api_key": "correcthorse"}', 'Error: DB_PASSWORD="one correcthorse two" refused', 'Error: Authorization: Bearer correcthorse.abc', 'Error: sent bearer correcthorse1', 'Error: {\\"password\\":\\"a correcthorse b\\"}', 'Error: --password correcthorse', 'Error: Authorization: Digest user="a", response="correcthorse"', 'Error: Authorization: ApiKey a:correcthorse', `Error: sk-ant-${'correcthorse1'.repeat(4)}`]) {
     assert.doesNotMatch(nameOf(`criterion 1 "x": y fails\n${said}`), /correcthorse/, said)
     assert.doesNotMatch(signature('unit', said), /correcthorse/, said)
     assert.ok(unfit({ lesson: said, when: ['a'], why: 'x' }, C).length, said)

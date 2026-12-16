@@ -216,6 +216,7 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
   const found = []
   for (const [rules, answer] of [[settings.guard.deny, deny], [settings.guard.ask, ask]]) for (const { pattern, reason } of rules) if (new RegExp(pattern).test(line)) found.push(answer(reason || `Project rule: ${pattern}`))
   const commands = parse(line)
+  if (UNSEEN.test(line) && /\b(autopilot|discover|memory|evolve)\b/.test(line)) found.push(deny('What only the owner decides is not run in a way that hides who runs it.'))
   // Text written into a file may name the receipts; a command word or an inline script may not.
   const scripts = [...line.matchAll(/^(.*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n([\s\S]*?)\n\s*\3(?=\n|$)/gm)]
     .filter((m) => /(^|[\s;&|/])(python[\d.]*|node|perl|ruby|bash|sh|zsh)\s/.test(m[1])).map((m) => m[4])
@@ -255,6 +256,8 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
   return found.find((f) => f?.decision === 'deny') ?? found.find((f) => f) ?? null
 }
 
+/** Lines that hide from a script who runs it. */
+const UNSEEN = /\bCLAUDECODE\b|\benv\s+(-\w*\s+)*(-i|-|--ignore-environment)(\s|$)/
 /** Where the owner gives a yes: that a run may work alone, that an entry is to be built, that instructions change. */
 function judgeStart(args, settings) {
   const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve)\.mjs$/i.test(a))
@@ -364,6 +367,14 @@ export function typed(said, transcript) {
     } catch { return false }
   })
 }
+/** What the owner is being asked about, for the script that does it: it runs only after this question. */
+const askedAbout = (line) => commandsIn(line).flatMap((words) => {
+  const i = words.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve)\.mjs$/i.test(a))
+  const script = i < 0 ? null : /(\w+)\.mjs$/.exec(words[i])[1].toLowerCase()
+  const [command, ...rest] = words.slice(i + 1)
+  if (!script || !command) return []
+  return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' ? rest.slice(0, 1) : [])].join(' ')]
+})
 function main(input) {
   const agent = input.agent_type || null
   // No input at all is an error and blocks, except for reading, which only the lookup agent is limited in.
@@ -389,6 +400,8 @@ function main(input) {
     if (works && asked.includes('start')) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Start the run in a command of its own, then "next".' } })); return }
     if (works && load('autopilot', null, here)) joinRun(input.session_id, input.transcript_path, here)
   }
+  // A question holds for the command it was asked about. Whatever comes next ends it, or a no would stay open.
+  if (bash || edits) { const about = bash && verdict?.decision === 'ask' ? askedAbout(given.command || '') : []; if (about.length || load('asked', [], here).length) save('asked', about, here) }
   // memory.mjs cannot see the conversation. It gets a digest of words that were really said, and nothing else of it.
   if (bash && /memory\.mjs/.test(given.command || '')) for (const words of commandsIn(given.command)) {
     const said = words.some((w) => /(^|\/)memory\.mjs$/.test(w)) && words.includes('feedback') ? words[words.indexOf('--said') + 1] : null

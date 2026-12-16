@@ -24,9 +24,10 @@ import { signature } from './learn.mjs'
 import { assign, report as evolution } from './evolve.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
 import { lessons, used, wordsOf } from './memory.mjs'
+import { skillsFor } from './skills.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
-import { cli, currentBranch, load, log, options, readLog, runCheck, save, slug } from './state.mjs'
+import { cli, currentBranch, load, log, options, ownersYes, readLog, runCheck, save, slug } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
 
 const finished = (run, ...states) => run.tasks.filter((t) => states.includes(t.state))
@@ -309,8 +310,9 @@ function advance(run) {
     run.idle = 0
     t.lessons = specification(x, s).context.lessonIds
     used(t.lessons)
-    t.trial = assign(t)
     consider(t, x, s)
+    const facts = factsOf(x, s)
+    t.trial = assign({ ...t, ...facts }, ROOT, undefined, (id) => skillsFor(facts, specification(x, s).thinking.level).some((k) => k.trial === id))
     keep(run)
     return { text: handOut(run, t, x, s) }
   }
@@ -350,6 +352,7 @@ export function main(argv) {
       if (config().guard.mainBranches.includes(branch) || branch === 'detached') throw new Error('not on a main branch: create one for this run')
       if (dirty().length) throw new Error('commit or put away the present changes first, so that the run can be told apart')
     }
+    if (limits.mode !== 'discovery') ownersYes('autopilot', 'start')
     const { decisions } = backlog()
     // Accepted during the run does not count: the yes has to come before it.
     const next = { version: 1, branch, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), goal: o.goal ?? null, limits, accepted: Object.keys(decisions).filter((k) => decisions[k].state === 'accepted'), tasks: [], open: null, idle: 0, foreign: [], halted: false }

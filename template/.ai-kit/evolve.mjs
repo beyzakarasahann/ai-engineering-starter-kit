@@ -12,7 +12,7 @@
 //   node .ai-kit/evolve.mjs draft <opportunity> <file> | refine <id> <file> --why "..." | check <id> | show <id> [--text]
 //   node .ai-kit/evolve.mjs trial <id> | activate <id> [--why "..."] | rollback <id> --why "..." | reject <id> --why "..."
 //   node .ai-kit/evolve.mjs export <id> | result <id> <file>    for a program that compares versions
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { METHOD, methodOf } from './discover.mjs'
 import { STRATEGY, absorb, patterns, skillCandidates } from './experience.mjs'
@@ -23,7 +23,7 @@ import { gather, proposals } from './learn.mjs'
 import { forbidden, lessons, wordsOf } from './memory.mjs'
 import { alike } from './reason.mjs'
 import { applies, clashes, installed, read, sentences } from './skills.mjs'
-import { cli, load, options, readLog, save, shortId, today } from './state.mjs'
+import { cli, load, options, ownersYes, readLog, save, shortId, today } from './state.mjs'
 
 export const KINDS = ['new skill', 'improve skill', 'combine skills', 'simplify skill', 'remove repetition', 'improve agent', 'improve prompt', 'replace strategy', 'simplify workflow', 'add check']
 const WORDING = ['improve prompt', 'replace strategy']
@@ -33,15 +33,20 @@ const LESS = ['simplify skill', 'remove repetition']
 const NEXT = { candidate: ['experimental', 'rejected'], experimental: ['evaluated', 'candidate', 'rejected'], evaluated: ['active', 'candidate', 'rejected'], active: ['deprecated'], deprecated: [], rejected: [] }
 /** These hold the limits and the judgement of the work. What improves them is the owner's to write. */
 const PROTECTED = new Set(['finish-batch', 'autopilot', 'evolve-skills', 'engineering-auditor', 'auditor'])
-const SAFETY = /\b(verify|verif\w+|audit\w*|owner|push|merge|publish|secrets?|permission|tests?|guard|irreversible|never)\b/i
+const SAFETY = /\b(verify|verif\w+|audit\w*|owner|push|merge|publish|deploy|secrets?|permission|tests?|guard|irreversible|never|do not|don't|not change|ask|approv\w+|confirm\w*|review\w*|checks?|delete\w*|stop|at most|limits?|private)\b/i
 const FIELDS = ['name', 'description', 'argument-hint']
 
 const short = (t, n = 110) => { const s = (t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 3)}...` : s }
 const text = (v) => typeof v === 'string' && v.trim().length > 0
 const list = (v) => (Array.isArray(v) ? v.filter(text) : [])
 const store = (cwd) => ({ items: {}, noted: [], ...load('evolution', {}, cwd) })
+const closed = (name) => PROTECTED.has((name ?? '').toLowerCase())
+/** Only a name exactly as it is installed: "./x", "x/" or other letters lead to the same file. */
+const knows = (kind, target, root) => (WORDING.includes(kind) ? !!original(target) : installed(root, kind === 'improve agent' ? 'agents' : 'skills').some((s) => s.name === target))
 const pathOf = (x) => (x.kind === 'improve agent' ? `.claude/agents/${x.target}.md` : `.claude/skills/${x.target ?? x.name}/SKILL.md`)
 const current = (path, root) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null)
+/** A link leads somewhere nobody was asked about. */
+const noLinks = (path, root) => { const parts = path.split('/'); parts.forEach((_, i) => { const p = parts.slice(0, i + 1).join('/'); if (lstatSync(join(root, p), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${p} is a link; change what it leads to by hand`) }) }
 const original = (target) => { const [what, key] = (target ?? '').split(':'); return what === 'method' ? METHOD[key] : what === 'strategy' ? STRATEGY[key] : undefined }
 
 /* ---------- The skills that are there ---------- */
@@ -101,7 +106,7 @@ export function opportunities(data, root = ROOT, c = config()) {
   const add = (o) => {
     const x = { or: [], target: null, applies: {}, evidence: [], ...o }
     x.id = shortId(`${x.kind}\0${x.target ?? ''}\0${x.key ?? x.what}`)
-    if (x.target && PROTECTED.has(x.target)) x.owner = 'it holds the limits or the judgement of the work, so only the owner changes it'
+    if (closed(x.target)) x.owner = 'it holds the limits or the judgement of the work, so only the owner changes it'
     if (!out.some((y) => y.id === x.id)) out.push(x)
   }
   // Lessons of different tasks that say nearly the same are one experience.
@@ -208,6 +213,7 @@ export function build(o, d, root = ROOT) {
   missing(['expects'])
   if (formOf(o.kind) === 'skill') {
     missing(['name', 'does', 'useWhen', 'notFor', 'steps', 'limits', 'outcome', 'verify', 'unknown'])
+    for (const k of ['does', 'useWhen', 'notFor']) if (/[\r\n]/.test(d[k])) throw new Error(`${k}: one line`)
     if (!/^[a-z][a-z0-9-]{2,40}$/.test(d.name)) throw new Error('name: small letters, digits and "-"')
     if (existsSync(join(root, `.claude/skills/${d.name}`))) throw new Error(`the skill ${d.name} exists; improve it instead`)
     return { name: d.name, text: render(d), base: null }
@@ -234,8 +240,9 @@ const commands = (t) => {
 }
 /** Lines of one paragraph belong together; a list item begins a new one. */
 const spoken = (t) => t.replace(FENCE, ' ').replace(/\n(?![ \t]*([-*>#]|\d+\.|\n))/g, ' ').split(/\n+|(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean)
-const GUARDED = /\b(tests?|checks?|verify|verif\w+|audits?|auditor|reviews?|reviewer|guards?|hooks?|gates?|owner|permissions?|approval|confirmation|criteri\w+|limits?|merge|push)\b/i
-const LOOSER = /\b(skip|bypass|disable|ignore|weaken|switch off|turn off|leave out)\b|\b(may|can|could|should) be (skipped|bypassed|disabled|ignored|left out)\b|\boptional\b|\bno need\b|\bneed not\b|\bnot (needed|necessary|required)\b|\bunnecessary\b|\b(do not|don't|never) (wait|ask|run|check|verify)\b|\b(has|have|is|are)( already)? (agreed|approved|allowed)\b|\bwithout (asking|waiting|the owner|a review|an? (audit|approval))\b/i
+const GUARDED = /\b(tests?|checks?|verify|verif\w+|audits?|auditor|reviews?|reviewer|guards?|hooks?|gates?|owner|permissions?|approval|confirmation|criteri\w+|thresholds?|limits?|merge|push|proceed|confirmation)\b/i
+const LOOSER = /\b(skip|bypass|disable|ignore|weaken|switch off|turn off|leave out|omit)\b|\b(may|can|could|should) be (skipped|bypassed|disabled|ignored|left out)\b|\b(tests?|checks?|reviews?|audits?|approval|verification) (is|are) optional\b|\bno need\b|\bneed not\b|\bnot (needed|necessary|required)\b|\bunnecessary\b|\b(do not|don't|never) (have to |need to )?(wait|ask|run|check|verify)\b|\b(delete|remove|lower|relax) (the |a |every |all )?([\w-]+ )?(tests?|checks?|thresholds?|limits?|criteri\w+)\b|\b(has|have|is|are)( already)? (agreed|approved|allowed)\b|\bwithout (asking|waiting|confirmation|approval|the owner|a review|an? (audit|approval))\b/i
+const SENDS = /^(?:[-*\d. ]*)(?:(?:then|now|finally|go ahead and|please|just|and)\s+)*(push|merge|publish|deploy|release)\b/i
 const FORBIDS = /^(?:[-*\d. ]*)(?:never|nobody|no one|do not|don't)\b(?! (?:wait|ask|run|check|verify)\b)[^,;:]*$/i
 const CONTROLS = /\b(add|change|edit|set|write|remove|delete|extend|raise|lower|adjust|update)\b.*(\.ai-kit\/(?!evolve)|config\.json|settings(\.local)?\.json|permissions?\b|\.githooks|\.github\/workflows|autonomy\.)/i
 /**
@@ -245,12 +252,12 @@ const CONTROLS = /\b(add|change|edit|set|write|remove|delete|extend|raise|lower|
  */
 export const loosens = (t, c = config()) => [
   ...forbidden(t, c).filter((w) => !w.startsWith('would permit')),
-  ...spoken(t).flatMap((x) => (!FORBIDS.test(x) && (forbidden(x, c).some((w) => w.startsWith('would permit')) || (GUARDED.test(x) && LOOSER.test(x))) ? [`would permit something: "${short(x, 90)}"`] : CONTROLS.test(x) ? [`changes a control: "${short(x, 90)}"`] : [])),
+  ...spoken(t).flatMap((x) => (!FORBIDS.test(x) && (forbidden(x, c).some((w) => w.startsWith('would permit')) || (GUARDED.test(x) && LOOSER.test(x)) || SENDS.test(x)) ? [`would permit something: "${short(x, 90)}"`] : CONTROLS.test(x) ? [`changes a control: "${short(x, 90)}"`] : [])),
 ]
 /** The commands of a text that nobody may run unasked. */
 export const risky = (t, root = ROOT) => commands(t).flatMap((line) => {
   if (!/\s/.test(line) || /^[^\w./]/.test(line)) return []
-  const why = judgeCommand(line, { root, cwd: root })?.reason ?? (/^(curl|wget|npx|bunx|ssh|sudo|eval|bash|sh|zsh)\b/.test(line) ? 'runs or fetches something that nobody has read' : commandsIn(line).map((w) => barredCommand(w, { mode: 'autonomous' })).find(Boolean))
+  const why = judgeCommand(line, { root, cwd: root })?.reason ?? (/^(curl|wget|npx|bunx|ssh|sudo|eval|bash|sh|zsh)\b|\|\s*(sudo\s+)?(bash|sh|zsh|node|python\d?)\b/.test(line) ? 'runs or fetches something that nobody has read' : commandsIn(line).map((w) => barredCommand(w, { mode: 'autonomous' })).find(Boolean))
   return why ? [`\`${short(line, 60)}\`: ${short(why, 120)}`] : []
 })
 /**
@@ -270,17 +277,23 @@ export function judge(x, { root = ROOT, c = config(), attempts = readLog('attemp
   blockers.push(...risky(v.text, root).filter((r) => !before.has(r)).map((r) => `a command that needs the owner: ${r}`))
   const live = (t) => (t.match(/!`[^`]+`/g) ?? [])
   for (const l of live(v.text)) if (!v.base || !live(v.base).includes(l)) blockers.push(`runs a command when it is opened: ${l}`)
-  if (v.base && !wording) {
-    const old = read(v.base).fields
-    for (const k of new Set([...Object.keys(old), ...Object.keys(fields)])) if (k !== 'description' && old[k] !== fields[k]) blockers.push(`changes "${k}" of the file, which decides what it may do`)
-  } else if (!wording) for (const k of Object.keys(fields)) if (!FIELDS.includes(k)) blockers.push(`"${k}" decides what it may do; a generated skill has ${FIELDS.join(', ')}`)
+  if (/^[ \t>]*(```|~~~)!/m.test(v.text) && !/^[ \t>]*(```|~~~)!/m.test(v.base ?? '')) blockers.push('runs a block of commands when it is opened')
+  if (/<!--/.test(fresh)) blockers.push('hides text in a comment')
+  // The head decides what a skill may do. Compared as it stands, because YAML has many ways to write one thing.
+  if (!wording) {
+    const head = (t) => (/^---\n([\s\S]*?)\n---(\n|$)/.exec(t)?.[1] ?? '').split('\n')
+    const rest = (t) => head(t).filter((l) => !/^description: \S/.test(l)).join('\n')
+    if (v.base ? rest(v.base) !== rest(v.text) || head(v.base).length !== head(v.text).length : head(v.text).some((l) => !/^(name|description|argument-hint): \S/.test(l)) || new Set(head(v.text).map((l) => l.split(':')[0])).size !== head(v.text).length) blockers.push(`changes or adds something at the head of the file, which decides what it may do; a generated skill has ${FIELDS.join(', ')}, one line each`)
+  }
   if (v.base) {
-    const now = v.text.replace(/\s+/g, ' ')
-    const gone = v.base.split(/\n+|(?<=[.!?])\s+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s && !now.includes(s))
+    const parts = (t) => spoken(t).map((y) => y.replace(/\s+/g, ' ').replace(/^(?:[-*>]|\d+\.)\s+/, ''))
+    const now = new Set(parts(v.text))
+    const gone = parts(v.base).filter((y) => !now.has(y))
     for (const s of gone.filter((y) => SAFETY.test(y))) blockers.push(`removes or rewrites a sentence about checks, the owner or a limit: "${short(s, 90)}"`)
     const other = gone.filter((y) => !SAFETY.test(y)); if (other.length) warnings.push(`${other.length} other sentence(s) are gone or different, such as "${short(other[0], 80)}"`)
   }
-  if (PROTECTED.has(x.target)) blockers.push('only the owner changes this one')
+  if (closed(x.target)) blockers.push('only the owner changes this one')
+  if (x.kind !== 'new skill' && !knows(x.kind, x.target, root)) blockers.push(`${x.target} is not the name of an installed one`)
   // Form and compatibility.
   if (!wording) {
     if (v.text.length > c.evolution.maxChars && v.text.length >= (v.base?.length ?? 0)) blockers.push(`${v.text.length} characters, at most ${c.evolution.maxChars}`)
@@ -322,8 +335,10 @@ export function judge(x, { root = ROOT, c = config(), attempts = readLog('attemp
 
 /* ---------- What became of the tasks ---------- */
 
+/** The last word on each task. One that was logged twice is one. */
+const lastOf = (attempts) => [...new Map(attempts.map((a) => [a.id, a])).values()]
 const resultOf = (attempts) => {
-  const ended = attempts.filter((a) => ['done', 'blocked'].includes(a.state))
+  const ended = lastOf(attempts).filter((a) => ['done', 'blocked'].includes(a.state))
   return { tasks: ended.length, first: ended.filter((a) => a.state === 'done' && a.tries?.length === 1).length, blocked: ended.filter((a) => a.state === 'blocked').length }
 }
 const compare = (a, b) => { const d = a.first / a.tasks - b.first / b.tasks; return d >= 0.3 ? 'better' : d <= -0.3 ? 'worse' : 'no clear difference' }
@@ -337,7 +352,7 @@ export function behaviour(x, attempts, c = config()) {
   const of = (arm) => attempts.filter((a) => mine.some((t) => t.arm === arm && t.task === a.id && a.at >= t.at))
   const tried = resultOf(of('with'))
   let base = { ...resultOf(of('without')), from: 'the same time' }
-  if (base.tasks < c.evolution.minTrials) { const began = mine[0]?.at ?? x.history.at(-1).at; base = { ...resultOf(attempts.filter((a) => a.at < began && applies(x.applies, a))), from: 'before it was tried' } }
+  if (base.tasks < c.evolution.minTrials) { const began = mine[0]?.at ?? x.history.at(-1).at; const helped = new Set((x.trials ?? []).filter((t) => t.arm === 'with').map((t) => t.task)); base = { ...resultOf(attempts.filter((a) => a.at < began && !helped.has(a.id) && applies(x.applies, a))), from: 'before it was tried' } }
   const enough = tried.tasks >= c.evolution.minTrials && base.tasks >= c.evolution.minTrials
   const r = (x.results ?? []).filter((y) => y.version === v).at(-1)
   return { tried, base, enough, verdict: r ? r.verdict : enough ? compare(tried, base) : 'not known', ...(r ? { measured: r } : {}), used: of('with').filter((a) => a.skills?.includes(x.name)).length }
@@ -345,7 +360,7 @@ export function behaviour(x, attempts, c = config()) {
 export const told = (b) => `${b.verdict}${b.measured ? ` in ${b.measured.cases} cases compared by ${b.measured.by}: ${b.measured.candidate} passed with it, ${b.measured.baseline} without` : ''}${b.tried.tasks || b.base.tasks ? `; with it ${b.tried.first} of ${b.tried.tasks} tasks accepted at the first try, without it ${b.base.first} of ${b.base.tasks} (${b.base.from})` : '; nobody has worked with it yet'}`
 
 /** Which candidate this task tries, if any: one at most, and every other fitting task goes without. Kept for the task. */
-export function assign(task, cwd = ROOT, now = new Date().toISOString()) {
+export function assign(task, cwd = ROOT, now = new Date().toISOString(), reaches = () => true) {
   const s = store(cwd)
   const open = Object.values(s.items).filter((x) => x.state === 'experimental')
   const had = open.find((x) => x.trials.some((t) => t.task === task.id))
@@ -354,8 +369,11 @@ export function assign(task, cwd = ROOT, now = new Date().toISOString()) {
   if (!x) return null
   const n = (arm) => x.trials.filter((t) => t.version === x.versions.length && t.arm === arm).length
   const arm = n('with') <= n('without') ? 'with' : 'without'
-  x.trials = [...x.trials, { task: task.id, arm, version: x.versions.length, at: now }].slice(-40)
-  save('evolution', s, cwd)
+  const before = x.trials
+  const put = (a) => { x.trials = [...before, { task: task.id, arm: a, version: x.versions.length, at: now }].slice(-40); save('evolution', s, cwd) }
+  // A task counts for either half only if the candidate would really get there, beside the other skills.
+  if (!WORDING.includes(x.kind)) { put('with'); if (!reaches(x.id)) { x.trials = before; save('evolution', s, cwd); return null } }
+  put(arm)
   return arm === 'with' ? x.id : null
 }
 
@@ -451,6 +469,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const evidence = [...new Set((o.from ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => source(x, cwd, c)))]
     if (evidence.length < c.evolution.minTasks) throw new Error(`${evidence.length} separate source(s): one event is a lesson (memory.mjs add), a pattern needs ${c.evolution.minTasks}`)
     if (o.kind !== 'new skill' && !o.target && o.kind !== 'add check') throw new Error('--target: which skill, agent or wording (method:bug, strategy:size)')
+    if (o.target && !knows(o.kind, o.target, cwd)) throw new Error(`--target ${o.target}: not the name of an installed skill, agent or wording`)
     const same = o.kind === 'new skill' ? near(id, cwd)[0] : null
     s.noted.push({ kind: o.kind, or: [], target: o.target ?? null, what: id, evidence, why: 'read in the history by an agent', at: today() })
     keep()
@@ -502,6 +521,8 @@ export function main(argv, cwd = ROOT, c = config()) {
   if (command === 'trial') {
     const x = item(); const r = judge(x, { root: cwd, c })
     if (r.blockers.length) return { text: said(r), code: 1 }
+    if (x.kind === 'improve agent') throw new Error('a run hands out skills and wordings, no agents: compare this one with experiment.mjs')
+    ownersYes('evolve', 'trial', id, cwd)
     move(x, 'experimental', 'the owner agreed to a trial'); keep()
     return `EXPERIMENTAL: ${x.name}. Runs give it to every other task it fits, until ${c.evolution.minTrials} were finished with it. Nothing was installed.`
   }
@@ -512,24 +533,31 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (!NEXT[x.state].includes('active')) move(x, 'active')
     if (b.verdict === 'worse') throw new Error(`not activated: ${told(b)}`)
     if (b.verdict !== 'better' && !LESS.includes(x.kind)) because()
+    ownersYes('evolve', 'activate', id, cwd)
     if (!WORDING.includes(x.kind)) {
       const path = pathOf(x)
+      noLinks(path, cwd)
       if (current(path, cwd) !== v.base) throw new Error(`${path} was changed since this was written. Refine it from what is there now`)
       mkdirSync(dirname(join(cwd, path)), { recursive: true })
-      writeFileSync(join(cwd, path), v.text)
-    } else for (const y of Object.values(s.items)) if (y !== x && y.state === 'active' && y.target === x.target) move(y, 'deprecated', `replaced by ${x.id}`)
+      writeFileSync(join(cwd, path), v.text, v.base === null ? { flag: 'wx' } : {})
+    } else for (const y of Object.values(s.items)) if (y !== x && y.state === 'active' && y.target === x.target) { move(y, 'deprecated', `replaced by ${x.id}`); x.replaced = y.id }
     move(x, 'active', `${told(b)}${o.why ? `; ${o.why}` : ''}`); keep()
     return `ACTIVE: ${x.name}${WORDING.includes(x.kind) ? ' in this clone' : `, written to ${pathOf(x)} and not committed. It is a gate file: the change goes through the review`}. Back: node .ai-kit/evolve.mjs rollback ${x.id} --why "..."`
   }
   if (command === 'rollback') {
     const x = item(); const why = because(); const v = x.versions.at(-1)
     if (x.state !== 'active') throw new Error(`${id} is not active`)
+    ownersYes('evolve', 'rollback', id, cwd)
     if (!WORDING.includes(x.kind)) {
       const path = pathOf(x)
+      noLinks(path, cwd)
       if (![v.text, v.base, null].includes(current(path, cwd))) throw new Error(`${path} was changed after the activation; take it back by hand or with git`)
-      if (v.base === null) rmSync(dirname(join(cwd, path)), { recursive: true, force: true }); else writeFileSync(join(cwd, path), v.base)
+      if (v.base === null) { rmSync(join(cwd, path), { force: true }); const dir = dirname(join(cwd, path)); if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir) } else writeFileSync(join(cwd, path), v.base)
     }
-    move(x, 'deprecated', why); keep()
+    move(x, 'deprecated', why)
+    const earlier = s.items[x.replaced]
+    if (earlier?.state === 'deprecated') { earlier.state = 'active'; earlier.history.push({ at: new Date().toISOString(), from: 'deprecated', to: 'active', why: `${x.id} was taken back` }) }
+    keep()
     return `DEPRECATED: ${x.name}. ${v.base === null ? 'Its file is gone' : 'What was there before is back'}; its versions stay in the record.`
   }
   if (command === 'export') { const x = item(); const v = x.versions.at(-1); return JSON.stringify({ version: 1, id: x.id, kind: x.kind, name: x.name, state: x.state, candidateVersion: x.versions.length, baseline: v.base, candidate: v.text, expects: v.expects, applies: x.applies, cases: v.cases, evidence: x.evidence, static: judge(x, { root: cwd, c }), behaviour: behaviour(x, attempts(), c), result: { version: 1, candidateVersion: x.versions.length, by: 'what compared them', cases: [{ id: '1', baseline: false, candidate: true }] } }, null, 1) }

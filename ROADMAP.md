@@ -102,7 +102,7 @@ One genuine lesson of this repository became a candidate. Six commits (`58f9588`
 
 The same session then followed its steps once, on the safety check it had just written for `evolve.mjs`: 12 of 23 forms that loosen a control got through, and 1 of 13 harmless sentences was refused. The check now splits the text first, and most of these sentences are its test. That is one use by its own author and says nothing about other tasks. The candidate lives in the records of one clone, not in this repository.
 
-Seen only in tests: every proposal from recorded tasks, the trial with two halves, activation, rollback, a worse version that stays out. Seen in an installed copy with real hooks and a run: a wording on trial reaches one task and not the next. Nobody else has looked at this phase yet.
+Seen only in tests: every proposal from recorded tasks, the trial with two halves, activation, rollback, a worse version that stays out. Seen in an installed copy with real hooks and a run: a wording on trial reaches one task and not the next. An independent agent then attacked it and found four serious gaps: a shell loop or variable got past the owner's question, another spelling of a name opened a protected skill, taking a skill back deleted files beside it, and extra rights got in at the head of a file. All are closed with tests, with six smaller ones. Nobody else has looked at these repairs yet.
 
 Limits that do not block:
 - Contradictions and copies are compared by words. Two sentences that disagree in other words are not seen.
