@@ -39,6 +39,11 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Context-Aware Retrieval (phase 4) | `relevant` | how often the right record is missing, or a useless one shown |
 | Failure Pattern Recognition (phase 4) | `patterns`, `recall` | a weakness that stopped after it was recognised |
 | Feedback-Driven Learning (phase 4) | `remember`, `typed` in the guard | a live session that notices a correction by itself; an owner who finds the order better afterwards |
+| Skill Opportunity Discovery (phase 5) | `opportunities` in `evolve.mjs` | records of a real product: how many proposals are worth a draft |
+| Candidate Generation, Lifecycle, Evaluation (phase 5) | `evolve.mjs`, `evolve-skills` | a candidate that was tried in real tasks and went better than without |
+| Existing Skill Optimization (phase 5) | `evolve.mjs review` | a skill that got shorter and worked as well |
+| Skill Composition (phase 5) | `skillsFor` in `skills.mjs` | whether the right skill leads, seen in live tasks |
+| Prompt Evolution Foundation (phase 5) | `wording`, targets `method:` and `strategy:` | a wording that beat the kit's own |
 | Self-Improving Workflows | `learn.mjs` | enough recorded runs; a failure that stopped after its remedy |
 | Autonomous Planning | `plan-work`, `plan.mjs` | several plans, to see whether revisions become fewer |
 | Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs look` and `propose` | a live session that runs the new skill; an owner's answers to a real list: how many of the top entries are accepted? |
@@ -92,7 +97,24 @@ Seen only in tests: learning from decisions, dismissals, reversals, reviews, che
 
 Ideas taken from others, without their code: [ECC](https://github.com/affaan-m/ECC) (small records with one trigger, certainty that grows with evidence, project before general, recalled records are context and no instructions), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (failed proposals with their reason are input for the next one; extend what exists before adding), Claude Code's memory (one fact per record, with why and how to apply). Not taken: recording prompts and tool calls, an agent that analyses in the background, promotion to all projects by itself.
 
-Open for phase 5, which is not begun: `experience.mjs skills` names what came back often enough, as data. Nothing writes or changes a skill.
+### Phase 5, what was tried
+One genuine lesson of this repository became a candidate. Six commits (`58f9588`, `66bfb5b`, `ab57a29`, `fc7d681`, `1046a54`, `d663575`) repaired, among other things, text that a script had judged by the one example at hand: another spelling got through, or harmless words were refused. The session that wrote phase 5 read them, entered the pattern and wrote `test-text-patterns`. Its form was checked; it is on no trial, evaluated by nothing and not active.
+
+The same session then followed its steps once, on the safety check it had just written for `evolve.mjs`: 12 of 23 forms that loosen a control got through, and 1 of 13 harmless sentences was refused. The check now splits the text first, and most of these sentences are its test. That is one use by its own author and says nothing about other tasks. The candidate lives in the records of one clone, not in this repository.
+
+Seen only in tests: every proposal from recorded tasks, the trial with two halves, activation, rollback, a worse version that stays out. Seen in an installed copy with real hooks and a run: a wording on trial reaches one task and not the next. Nobody else has looked at this phase yet.
+
+Limits that do not block:
+- Contradictions and copies are compared by words. Two sentences that disagree in other words are not seen.
+- Acceptance at the first try is the only measure. It does not see time, cost or how good the result is.
+- A skill on trial reaches only tasks of a run. Whether the agent followed it is what the agent says with `--skills`.
+- Unnecessary searching and long output are seen only where a task failed or was skipped because of them; nothing measures tokens.
+- Prompts that needed a question back are not recognised: no record holds that.
+- Activated wordings are in one clone. An activated skill travels with its commit, its evidence does not.
+
+Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (see it fail without the skill first; the form of a rule follows the kind of failure; no skill for what a script can enforce), [autoresearch](https://github.com/zircote-plugins/autoresearch) (fixed baseline, cases that should and should not open it, keep or discard), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (improve before adding, show what was turned down), [ECC](https://github.com/affaan-m/ECC) (groups of small lessons become one skill).
+
+Open for phase 6, which is not begun: `evolve.mjs export` and `result`. Nothing writes versions and compares them by itself.
 
 ## Next
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.

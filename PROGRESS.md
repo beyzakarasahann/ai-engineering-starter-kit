@@ -9,7 +9,8 @@ Goal: version 0.3 - the kit finds, plans, checks and learns by itself, within li
 - Done: Phase 2, recursive development: one start, then task after task within limits, kept or taken back by proof. One live batch of two tasks on a clone of this kit.
 - Done: Phase 3, adaptive reasoning inside the cycle of phase 2: level by facts, decision with proven assumptions, criticism in few rounds, another approach after a failure, bets named as bets. The hooks of phase 2 were reviewed independently, and the gaps closed.
 - Done: Phase 4, learning and memory inside the same cycle: records with proof and certainty, taken from the history by themselves, shown where they fit; failures that come back; the owner's words. Two real tasks on a clone, the second with the lesson of the first.
-- On hold: Phase 5, skills that improve themselves, until the owner starts it. Its input is `experience.mjs skills`.
+- Done: Phase 5, the way of working improves itself: opportunities from records, candidates with evidence, trial on every other task, activation and rollback by the owner, fewer skills per task. One genuine candidate, `test-text-patterns`, is written from six repairs of this repository and waits for a trial.
+- On hold: Phase 6, a loop that improves and compares versions by itself, until the owner starts it. Its input is `evolve.mjs export` and `result`.
 - Tried: discovery read-only on a large real project (631 commits, under two seconds); findings checked by hand there led to better rules for decorators, prose and test files.
 - Left for the release: a live batch with a task that fails, the independent review of everything but the hooks, the pull request to `main`.
 - Decided: continuous work on `develop`, review per release. New skills are in an optional component until they have proved themselves.
