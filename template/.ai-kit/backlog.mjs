@@ -141,7 +141,7 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
 export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.at.replace(/:\d+$/, '')))).size)]
 
-export const backlog = () => { const kept = load('opportunities', {}); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {} } }
+export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {} } }
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */
 export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config() }) {
   const added = []

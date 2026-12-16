@@ -101,7 +101,7 @@ export function main(argv, cwd = ROOT) {
   }
   if (command === 'end') {
     const top = best(loop)
-    log('loops', { goal: loop.goal, rounds: loop.rounds.length - 1, from: loop.rounds[0].score, to: top?.score ?? null, met: verdict(loop).why === 'the criteria are met' }, cwd)
+    log('loops', { goal: loop.goal, rounds: loop.rounds.length - 1, from: loop.rounds[0].score, to: top?.score ?? null, met: verdict(loop).why === 'the criteria are met', ...(loop.score && top?.n ? { helped: top.note, useless: loop.rounds.filter((r) => r.n && r !== top && !(r.score !== null && better(r.score, loop.rounds[0].score, loop.better))).map((r) => r.note).slice(0, 5) } : {}) }, cwd)
     for (const r of loop.rounds) if (r !== top) git(['update-ref', '-d', `refs/ai-kit/loop/${slug(loop.branch)}/${r.n}`], { cwd, allowFail: true })
     save(name, null, cwd)
     return `${show(loop)}\nended`

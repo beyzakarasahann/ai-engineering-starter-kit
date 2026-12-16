@@ -100,7 +100,7 @@ export function main(argv, root = ROOT) {
     // A guess may be recorded as a guess; only more than that needs to be earned.
     const missing = gaps(c, n, { confidence, why: o.why }).filter((g) => confidence !== 'low' || g.startsWith('there is no'))
     if (missing.length) return { text: `not decided:\n${missing.map((m) => `- ${m}`).join('\n')}`, code: 1 }
-    c.decision = { claim: n, confidence, why: o.why }
+    c.decision = { claim: n, confidence, why: o.why, at: new Date().toISOString() }
     log('decisions', { case: c.id, confidence, claims: c.claims.length, evidence: c.evidence.length, views: c.views.length }, root)
     return keep()
   }

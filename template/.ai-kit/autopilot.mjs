@@ -16,12 +16,13 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit, readState, snapshot } from './lib.mjs'
 import { backlog, basisOf } from './backlog.mjs'
-import { decide, factsOf, look, prompt, sideOf, specification, survey } from './discover.mjs'
+import { decide, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { run as integrity } from './integrity.mjs'
 import { LEVEL, barred, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
-import { wordsOf } from './memory.mjs'
+import { absorb, recall, recallText } from './experience.mjs'
+import { used, wordsOf } from './memory.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, log, options, readLog, runCheck, save, slug } from './state.mjs'
@@ -189,7 +190,8 @@ function close(run, t, state, why) {
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), ...thoughtOf(t) })
+  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, commits: t.commits, lessons: t.lessons, skills: t.skills, ...thoughtOf(t) })
+  try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
 }
 /** The decision behind a task, short, for whoever learns from it later. */
 function thoughtOf(t) {
@@ -234,6 +236,7 @@ function finish(run, stop, code = 1) {
     part('Accepted without a command that proves it', unproved),
     part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),
     part('Kept although an objection stands', finished(run, 'done').flatMap((t) => { const d = decisionOf(t.id)?.settled?.despite; return d ? [`${t.id}: ${d}`] : [] })),
+    part('Learned', [...new Set(run.tasks.flatMap((t) => t.learned ?? []))]),
     part('Changed beyond the places the task named', finished(run, 'done').flatMap((t) => (t.unexpected ?? []).map((f) => `${t.id}: ${f}`))),
     open ? `Left open, with its changes: ${open.id} ${open.title}` : '',
     l.mode === 'discovery' ? part('Best entries', rest.slice(0, 5).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)) : '',
@@ -259,7 +262,7 @@ const FAILURES = [
   ['checks', /^verify/, 'Something that worked is broken. Find out who relies on it before you repair the place where it shows.'],
 ]
 export const failureOf = (text) => { const [type, , advice] = FAILURES.find(([, re]) => re.test(text)) ?? ['other', null, 'Read what was printed before you change anything.']; return { type, advice } }
-const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, ...a }) }
+const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, tried: failuresAt(x).filter((y) => y.id !== t.id).flatMap((y) => y.tries.filter((z) => z.failed)).slice(-6), ...a }) }
 function handOut(run, t, x, s) {
   const l = run.limits
   const believed = beliefs(t.files, t.id).slice(-5)
@@ -274,7 +277,7 @@ function handOut(run, t, x, s) {
     believed.length ? `Said about these places before. Only "verified" is a fact:\n${believed.map((a) => `- ${a.state}: ${a.text}`).join('\n')}` : '',
     prompt(x, { ...s, run: true }),
     `# Think first\n${instructions(decisionOf(t.id) ?? consider(t, x, s))}`,
-    `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
+    `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task.${t.lessons?.length ? ' A lesson that helped or led you astray: --helped <id>, --misled <id>.' : ''} Skills you used: --skills a,b. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
   ].filter(Boolean).join('\n\n')
 }
 /** The step after every step: hand out a task, ask for a look at the project, or stop. */
@@ -293,6 +296,8 @@ function advance(run) {
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
+    t.lessons = specification(x, s).context.lessonIds
+    used(t.lessons)
     consider(t, x, s)
     keep(run)
     return { text: handOut(run, t, x, s) }
@@ -373,21 +378,30 @@ export function main(argv) {
     if (!o.why) throw new Error('--why: the next task and the next survey learn from it')
     return giveUp(command === 'skip' ? 'rejected' : 'blocked', o.why)
   }
+  const names = (text) => (text ?? '').split(',').map((n) => n.trim()).filter(Boolean)
+  for (const [what, ids] of [['helped', names(o.helped)], ['misled', names(o.misled)]]) {
+    const strange = ids.filter((i) => !t.lessons?.includes(i))
+    if (strange.length) throw new Error(`--${what}: this task was not given ${strange.join(', ')}`)
+    const news = ids.filter((i) => !t.judged?.includes(i))
+    used(news, what)
+    t.judged = [...(t.judged ?? []), ...news]
+  }
   const r = evaluate(run, t, o)
   if (r.todo.length) { keep(run); return { text: `not judged yet:\n${r.todo.map((x) => `- ${x}`).join('\n')}`, code: 1 } }
   if (!r.failures.length) {
     t.attempts.push({ at: new Date().toISOString(), did: o.did })
-    Object.assign(t, { lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits })
+    Object.assign(t, { skills: names(o.skills), lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits })
     close(run, t, 'done')
     return after(`KEPT: ${t.title}. ${r.criteria.map((k, i) => `${i + 1}: ${k.result}`).join(', ')}; verify passed${r.unexpected.length ? `; also changed ${r.unexpected.join(', ')}` : ''}`)
   }
   const failed = signature('judged', r.failures[0]).replace(/^judged: /, '')
   const { type, advice } = failureOf(r.failures[0])
   t.attempts.push({ at: new Date().toISOString(), did: o.did, failed, type, head: git(['rev-parse', 'HEAD']).trim() })
-  const thought = rethink(t.id, { did: o.did, failed, type })
+  const before = recall({ id: t.id, files: t.files, kind: t.kind, failed, type })
+  const thought = rethink(t.id, { did: o.did, failed, type, before })
   const left = run.limits.maxAttempts - t.attempts.length
   const text = `NOT ACCEPTED:\n${r.failures.map((f) => `- ${f}`).join('\n')}`
-  if (left > 0 && minutesOf(run) < run.limits.maxMinutes && !run.halted) { keep(run); return { text: `${text}\n\nREVISE: ${left} attempt(s) left. ${advice} The check is not touched. If the goal cannot be reached: "block".${thought ? `\n\n${instructions(thought)}\n\nThen change, commit, and "done" again.` : ''}`, code: 1 } }
+  if (left > 0 && minutesOf(run) < run.limits.maxMinutes && !run.halted) { keep(run); return { text: `${text}\n\nREVISE: ${left} attempt(s) left. ${advice} The check is not touched. If the goal cannot be reached: "block".${before ? `\n\n${recallText(before)}` : ''}${thought ? `\n\n${instructions(thought)}\n\nThen change, commit, and "done" again.` : ''}`, code: 1 } }
   const ended = giveUp('blocked', `${t.attempts.length} attempt(s) failed, last: ${failed}`)
   return { ...ended, text: `${text}\n\n${ended.text}` }
 }

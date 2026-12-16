@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
 import { RUN_COMMANDS, barred, barredCommand, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, step, subcommandAt } from '../limits.mjs'
-import { load, options } from '../state.mjs'
+import { load, options, save, shortId } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
 export function parse(line) {
@@ -257,9 +257,10 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
 
 /** The two places where the owner gives a yes: that a run may work alone, and that an entry is to be built. */
 function judgeStart(args, settings) {
-  const i = args.findIndex((a) => /(^|\/)(autopilot|discover)\.mjs$/i.test(a))
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory)\.mjs$/i.test(a))
   if (i < 0) return null
   const [command, ...rest] = args.slice(i + 1)
+  if (/memory\.mjs$/i.test(args[i])) return command === 'forget-all' ? ask('Removes everything that was learned in this clone, for good.') : null
   if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
   if (command !== 'start') return null
   // Only this form can never change anything, whatever the settings of the checkout say that it runs in.
@@ -336,6 +337,25 @@ function checkoutWith(path, cwd) {
   return checkoutOf(at)
 }
 
+/**
+ * Whether the owner typed these words in this session. Only messages that Claude Code marks as a person's count, and
+ * nothing they pasted into them. That mark is not documented: without it the answer is no, never yes.
+ */
+export function typed(said, transcript) {
+  const flat = (t) => t.toLowerCase().replace(/\s+/g, ' ').trim()
+  const words = flat(said)
+  if (words.split(' ').length < 3 || !transcript || !existsSync(transcript)) return false
+  return readFileSync(transcript, 'utf8').split('\n').some((l) => {
+    if (!l.includes('"human"')) return false
+    try {
+      const r = JSON.parse(l)
+      if (r.type !== 'user' || r.isMeta || r.isSidechain || r.origin?.kind !== 'human') return false
+      const body = r.message?.content
+      const text = typeof body === 'string' ? body : (body ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n')
+      return flat(text.replace(/<(pasted_content|system-reminder)\b[\s\S]*?<\/\1\b[^>]*>/g, ' ')).includes(words)
+    } catch { return false }
+  })
+}
 function main(input) {
   const agent = input.agent_type || null
   // No input at all is an error and blocks, except for reading, which only the lookup agent is limited in.
@@ -360,6 +380,11 @@ function main(input) {
     // would give out a task before anybody could be told apart.
     if (works && asked.includes('start')) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Start the run in a command of its own, then "next".' } })); return }
     if (works && load('autopilot', null, here)) joinRun(input.session_id, input.transcript_path, here)
+  }
+  // memory.mjs cannot see the conversation. It gets a digest of words that were really said, and nothing else of it.
+  if (bash && /memory\.mjs/.test(given.command || '')) for (const words of commandsIn(given.command)) {
+    const said = words.some((w) => /(^|\/)memory\.mjs$/.test(w)) && words.includes('feedback') ? words[words.indexOf('--said') + 1] : null
+    if (said && typed(said, input.transcript_path)) save('heard', [...load('heard', [], here), shortId(said)].slice(-50), here)
   }
   if (run && verdict?.decision !== 'deny') step(here)
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))

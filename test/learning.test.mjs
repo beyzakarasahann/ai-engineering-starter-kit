@@ -54,6 +54,8 @@ test('memory: needs a reason, joins what is known, fits by path and topic, expir
   assert.throws(() => m('add', 'Store times in UTC'), /--when/)
   assert.match(m('add', 'Store order times in UTC', '--when', 'src/orders/**, time zone', '--why', 'PR 12: totals off by a day'), /added/)
   assert.match(m('add', 'Store all order times in UTC', '--when', 'src/new/**', '--why', 'again'), /now seen 2 times/)
+  assert.equal(r.read('LESSONS.md'), null, 'a record stays in this clone until somebody shares it')
+  m('share', lessons(r.dir, DEFAULTS)[0].id)
   assert.throws(() => m('add', 'use it', '--when', 'x', '--why', `key sk-ant-${'a1B2'.repeat(10)}`), /key/i)
   const [l] = lessons(r.dir, DEFAULTS)
   assert.equal(relevant([l], { files: ['src/orders/a.js'], c: DEFAULTS }).length, 1)

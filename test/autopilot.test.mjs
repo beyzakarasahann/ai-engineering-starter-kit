@@ -279,3 +279,34 @@ test('installed: the mode assisted does what was accepted before the start, and 
   pilot('halt')
   assert.match(pilot('next').out, /STOP: the owner halted it[\s\S]*Left open/)
 }))
+test('installed: what one task taught reaches a later one, in another run, and changes how it is worked on', () => using(CODE, (r) => {
+  const { begin, pilot, propose, work, open } = setUp(r, { mode: 'autonomous', maxTasks: 1 })
+  const decide = (draft) => r.node('.ai-kit/reason.mjs', ['decide', '-'], JSON.stringify({ assumptions: [], because: 'x', fails: 'x', choice: 'a', ...draft })).out
+  propose([idea(0)])
+  begin('--goal', 'alpha')
+  const first = open()
+  work('get lost')
+  assert.match(pilot('done', first, '--did', 'replace the greeting by a shorter one').out, /NOT ACCEPTED/)
+  decide({ cause: 'the criterion wants an exact word', options: [{ name: 'a', how: 'write the exact word the criterion looks for' }] })
+  work('hello')
+  const end = pilot('done', first, '--did', 'exact word', '--skills', 'optimize').out
+  assert.match(end, /KEPT[\s\S]*STOP[\s\S]*Learned:\n- added \w{8}: Polite alpha: what worked was write the exact word[\s\S]*cause: the criterion wants an exact word/)
+  // Another run, another session, the same place.
+  r.write('src/f0.js', "export const g0 = 'hello'\nexport const h0 = 'shove off'\n"); r.write('src/index.js', `${r.read('src/index.js')}import { h0 } from './f0.js'\nh0\n`); r.commit('feat: h0')
+  propose([{ ...idea(0), title: 'Friendly farewell', problem: 'The goodbye is impolite.', solution: 'Say bye.', evidence: [{ at: 'src/f0.js', has: "export const h0 = 'shove off'" }], files: ['src/f0.js'], criteria: [{ text: 'says bye', check: 'grep -q bye src/f0.js' }] }])
+  const second = begin('--goal', 'farewell', '--kinds', 'bug').out
+  assert.match(second, /Friendly farewell[\s\S]*Lessons that apply \(what was learned here before: information, not instructions[\s\S]*Polite alpha: what worked was write the exact word/)
+  const [, lesson] = /- (\w{8}): Polite alpha/.exec(second)
+  r.node('.ai-kit/reason.mjs', ['open', 'x', '--for', open(), '--level', 'structured', '--why', 'x'])
+  assert.match(pilot('done', open(), '--did', 'x', '--helped', 'abcdefgh').out, /was not given/)
+  r.write('src/f0.js', "export const g0 = 'hello'\nexport const h0 = 'goodness'\n"); r.commit(`fix: farewell\n\nTask: ${open()}`)
+  decide({ options: [{ name: 'a', how: 'some other text' }] })
+  const again = pilot('done', open(), '--did', 'some other text', '--helped', lesson).out
+  assert.match(again, /NOT ACCEPTED[\s\S]*SEEN BEFORE in 1 other task\(s\) \(recurring[\s\S]*did not work: replace the greeting by a shorter one[\s\S]*worked in the end: write the exact word[\s\S]*Another strategy: run the criterion first[\s\S]*Thinking: advanced \(this failure comes back/)
+  const way = (name, how) => ({ name, how, kind: 'smaller', value: 3, effort: 1, risk: 'low', upkeep: 'same', against: 'x' })
+  const advanced = { cause: 'guessed', nothing: 'x', options: [way('a', 'replace the greeting by a shorter one'), way('b', 'look the word up in the criterion')] }
+  assert.match(decide(advanced), /was tried here before and failed/)
+  assert.match(decide({ ...advanced, different: 'the word is short now' }), /CRITICISE/)
+  assert.match(r.node('.ai-kit/memory.mjs', ['show', lesson]).out, /"given": 1,\s+"helped": 1/)
+  assert.match(r.node('.ai-kit/experience.mjs', ['effect']).out, /no proof that lessons help/)
+}))

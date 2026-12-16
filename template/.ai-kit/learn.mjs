@@ -20,11 +20,11 @@ export const signature = (check, output) => {
 export function repeated(runs) {
   const groups = new Map()
   for (const r of runs.filter((x) => x.failed && x.signature)) {
-    const g = groups.get(r.signature) ?? groups.set(r.signature, { signature: r.signature, contents: new Set(), branches: new Set(), files: {}, last: r.at }).get(r.signature)
-    g.contents.add(r.id); g.branches.add(r.branch); g.last = r.at
+    const g = groups.get(r.signature) ?? groups.set(r.signature, { signature: r.signature, contents: new Set(), branches: new Set(), dates: new Set(), files: {}, last: r.at }).get(r.signature)
+    g.contents.add(r.id); g.branches.add(r.branch); g.dates.add(r.at.slice(0, 10)); g.last = r.at
     for (const f of r.files ?? []) g.files[f] = (g.files[f] ?? 0) + 1
   }
-  return [...groups.values()].filter((g) => g.contents.size > 1).map((g) => ({ ...g, times: g.contents.size, tasks: g.branches.size, files: Object.entries(g.files).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([f]) => f) })).sort((a, b) => b.tasks - a.tasks || b.times - a.times)
+  return [...groups.values()].filter((g) => g.contents.size > 1).map((g) => ({ ...g, times: g.contents.size, tasks: g.branches.size, days: g.dates.size, files: Object.entries(g.files).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([f]) => f) })).sort((a, b) => b.tasks - a.tasks || b.times - a.times)
 }
 export function effect(list, runs) {
   return list.filter((l) => l.stops).map((l) => {

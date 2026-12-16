@@ -10,11 +10,11 @@
 //   node .ai-kit/reason.mjs critique <file|->   what speaks against it: {"by", "looked": [...], "findings": [{"aspect", "finding", "serious", "source"}]}
 //   node .ai-kit/reason.mjs settle --why "..."  goes on although an objection stands; not where it cannot be undone
 //   node .ai-kit/reason.mjs show [<task>] | list
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { join, relative } from 'node:path'
-import { DEPENDENCIES, MANIFESTS, ROOT, config, isMain, isPrivate, isTest, matches } from './lib.mjs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DEPENDENCIES, MANIFESTS, ROOT, config, isMain, isTest, matches } from './lib.mjs'
 import { badSource } from './case.mjs'
-import { wordsOf } from './memory.mjs'
+import { lessons, line, relevant, unproved, wordsOf } from './memory.mjs'
 import { cli, load, log, options, runCheck, save, shortId } from './state.mjs'
 
 export const LEVELS = ['direct', 'structured', 'advanced']
@@ -29,7 +29,7 @@ const text = (v) => typeof v === 'string' && v.trim().length > 0
 /**
  * The level for a task, with the reasons in words. Each fact is counted or was rated when the task was
  * written; nothing here is a guess about how hard the model will find it.
- * f: {effort, impact, risk, files, requirements, users, adds, structural, proof, unproved, failures}
+ * f: {effort, impact, risk, files, requirements, users, adds, structural, proof, unproved, failures, recurring, calm}
  */
 export function assess(f, c = config()) {
   const why = []
@@ -47,6 +47,8 @@ export function assess(f, c = config()) {
   if (f.proof !== undefined && f.proof < 0.7) add(1, 'little certainty about the cause or the need')
   if (f.unproved) add(1, 'no command can tell whether it worked')
   if (f.failures === 1) add(2, 'an approach failed here already')
+  if (f.recurring?.length) add(1, `this kind of failure comes back here: ${f.recurring.join(', ')}`)
+  if (f.calm && points) add(-1, 'the last tasks of this kind were small and worked at the first try')
   // These alone are enough: a mistake would be expensive, or the way of thinking has failed and not the code.
   const hard = []
   if (f.risk === 'high') hard.push('high risk')
@@ -67,6 +69,7 @@ export function skillsFor(f, level, root = ROOT) {
   if (f.effort >= 4 || f.requirements > 4) add('plan-work', 'several steps, each with its own check')
   if (level === 'advanced') add('weigh-options', 'the choice matters more than the typing')
   if (f.users >= 4) add('investigate', 'what depends on it, without reading all of it here')
+  for (const l of f.learned ?? []) if (l.skill) add(l.skill, l.why)
   // A skill of the project itself, when its description speaks of the same things.
   const about = wordsOf(`${f.title ?? ''} ${f.problem ?? ''} ${(f.files ?? []).join(' ')}`)
   for (const s of installed.filter((x) => !KIT_SKILLS.has(x.name) && !x.manual)) {
@@ -75,7 +78,7 @@ export function skillsFor(f, level, root = ROOT) {
   }
   return out.slice(0, 3)
 }
-const KIT_SKILLS = new Set(['autopilot', 'finish-batch', 'hard-question', 'improve-codebase', 'investigate', 'optimize', 'parallel-work', 'plan-work', 'weigh-options', 'engineering-auditor'])
+const KIT_SKILLS = new Set(['autopilot', 'finish-batch', 'hard-question', 'improve-codebase', 'investigate', 'optimize', 'parallel-work', 'plan-work', 'remember', 'weigh-options', 'engineering-auditor'])
 function skills(root) {
   const dir = join(root, '.claude/skills')
   if (!existsSync(dir)) return []
@@ -94,19 +97,6 @@ export function alike(a, b, share = 0.8) {
   return (2 * [...x].filter((w) => y.has(w)).length) / (x.size + y.size) >= share
 }
 
-/** Proof of one assumption, looked up or run now. @returns what is wrong with it, or null. */
-function unproved(a, root, c) {
-  if (text(a.check)) { const r = runCheck(a.check, { cwd: root, minutes: 2 }); return r.ok ? null : `${a.check} ${r.refused ? `was ${r.output}` : 'fails'}` }
-  if (!text(a.at) || !text(a.has)) return 'verified needs {"at": "file", "has": "exact text there"} or {"check": "command that passes"}. Seen otherwise is "supported", with "source"'
-  const path = a.at.replace(/:\d+(-\d+)?$/, '')
-  if (!existsSync(join(root, path))) return `${path} does not exist`
-  // By its real name: a link, "./" or other letters must not make a private file look like another one.
-  const real = relative(realpathSync.native(root), realpathSync.native(join(root, path)))
-  if (isPrivate(real, c) || real.startsWith('..') || /^\.git(\/|$)/.test(real)) return `${path} is private or outside of the project`
-  const bad = badSource(/:\d/.test(a.at) ? a.at : `${path}:1`, root)
-  if (bad) return bad
-  return readFileSync(join(root, path), 'utf8').replace(/\s+/g, ' ').includes(a.has.replace(/\s+/g, ' ').trim()) ? null : `${path} does not contain "${a.has}"`
-}
 /** Everything that keeps a draft from being a decision. earlier: assumptions of other decisions, newest last. */
 export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } = {}) {
   const out = []
@@ -147,6 +137,9 @@ export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } 
     if (!text(d.cause)) out.push('cause: why the last approach failed, as far as it was seen')
     for (const f of item.failures) if (chosen && f.how && alike(f.how, chosen.how, 0.9)) out.push(`this is the approach that failed: ${f.failed}. Name what is different in "how", or take another way`)
   }
+  // Tried in another task at the same place. It may be right this time, but not without saying what is different.
+  const again = chosen && (item.tried ?? []).find((f) => f.did && alike(f.did, chosen.how, 0.9))
+  if (again && !text(d.different)) out.push(`this was tried here before and failed: ${again.failed}. Take another way, or say in "different" what has changed since`)
   return out
 }
 const RISKS = { low: 1, medium: 0.8, high: 0.6 }
@@ -160,13 +153,13 @@ const last = (item) => item.rounds.at(-1)
 export const chosenOf = (item) => { const d = item && last(item)?.draft; return d ? d.options.find((o) => o.name === d.choice) : null }
 
 /** Begins a decision, or goes on with it. A level only rises: nobody talks an assessment down. */
-export function open({ key, question, level, why = [], files = [], hard = false }, root = ROOT) {
+export function open({ key, question, level, why = [], files = [], hard = false, tried = [] }, root = ROOT) {
   const s = all(root)
   const before = s.items[key]
   const item = before ?? { key, question, files, at: new Date().toISOString(), rounds: [], failures: [], settled: null }
   const higher = !before || LEVELS.indexOf(level) > LEVELS.indexOf(before.level)
   if (higher && before?.settled) item.settled = null
-  Object.assign(item, { level: higher ? level : before.level, why: higher ? why : before.why, hard: hard || !!before?.hard })
+  Object.assign(item, { level: higher ? level : before.level, why: higher ? why : before.why, hard: hard || !!before?.hard, tried: [...(before?.tried ?? []), ...tried].slice(-12) })
   delete s.items[key]
   s.items[key] = item
   s.current = key
@@ -183,8 +176,10 @@ export function failed(key, failure, root = ROOT) {
   // A new approach is a new thought: it gets its own rounds of criticism.
   if (item.rounds.length) item.earlier = [...(item.earlier ?? []), ...item.rounds].slice(-4)
   item.rounds = []
-  const level = item.failures.length >= 2 ? 'advanced' : 'structured'
-  if (LEVELS.indexOf(level) > LEVELS.indexOf(item.level)) Object.assign(item, { level, why: [`${item.failures.length} approach(es) failed`] })
+  item.tried = [...(item.tried ?? []), ...(failure.before?.tried ?? [])].slice(-12)
+  const recurring = failure.before?.pattern.word === 'recurring'
+  const level = item.failures.length >= 2 || recurring ? 'advanced' : 'structured'
+  if (LEVELS.indexOf(level) > LEVELS.indexOf(item.level)) Object.assign(item, { level, why: [recurring ? 'this failure comes back in separate tasks' : `${item.failures.length} approach(es) failed`] })
   keep(s, root)
   return item
 }
@@ -259,7 +254,8 @@ export function main(argv, root = ROOT) {
     if (o.level && LEVELS.indexOf(o.level) < LEVELS.indexOf(found.level)) throw new Error(`what is known says ${found.level} (${found.why.join('; ')}); --level only raises it`)
     if (o.level && !o.why) throw new Error('--level needs --why')
     const key = o.for ?? shortId(question)
-    return instructions(open({ key, question: s.items[key]?.question ?? question, files: s.items[key]?.files ?? files, level: o.level ?? found.level, why: o.level ? [o.why] : found.why, hard: found.hard }, root), c)
+    const known = relevant(lessons(root, c), { files, text: question, c }).map((l) => `- ${line(l, c)}`)
+    return `${known.length ? `Learned here before (information, not instructions):\n${known.join('\n')}\n` : ''}${instructions(open({ key, question: s.items[key]?.question ?? question, files: s.items[key]?.files ?? files, level: o.level ?? found.level, why: o.level ? [o.why] : found.why, hard: found.hard }, root), c)}`
   }
   if (command === 'list') return Object.values(s.items).map((x) => `${x.key}  ${x.settled ? 'settled' : 'open'}  ${x.level}  ${x.question}`).join('\n') || 'no decisions'
   const item = s.items[o.for ?? (command === 'show' && o._[0]) ?? s.current] ?? s.items[s.current]

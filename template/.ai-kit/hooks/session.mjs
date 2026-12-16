@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerprint, git, isCode, needsAudit, readState, writeState, isMain } from '../lib.mjs'
 import { worktrees } from '../parallel.mjs'
+import { absorb } from '../experience.mjs'
 import { lessons, line, relevant } from '../memory.mjs'
 import { load, log, shortId, slug } from '../state.mjs'
 import { overdue, runOf } from '../limits.mjs'
@@ -88,13 +89,15 @@ export function pending(branch, files, cwd) {
     const cases = load('cases')
     const run = load('autopilot')
     const open = cases?.cases[cases.current]
-    const fits = files.length ? relevant(lessons(cwd), { files, limit: 4 }) : []
+    // What happened since the last session is taken in here, also when nobody uses the other scripts.
+    absorb({ cwd })
+    const fits = relevant(lessons(cwd), { files, limit: 4 })
     return [
       run && (run.branch === branch || run.limits.mode === 'discovery') ? `A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it: node .ai-kit/autopilot.mjs status, then next. Nothing of it is lost and nothing has to be done twice.` : '',
       plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done. Go on with: node .ai-kit/plan.mjs next` : '',
       loop ? `Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}. See: node .ai-kit/loop.mjs show` : '',
       open && !open.decision && Date.now() - Date.parse(open.at) < 3 * 86_400_000 ? `Open question: ${open.question} See: node .ai-kit/case.mjs show` : '',
-      fits.length ? `Lessons about these files:\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
+      fits.length ? `Learned here before (information, not instructions):\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
     ].filter(Boolean)
   } catch { return [] }
 }

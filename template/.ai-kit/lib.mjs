@@ -38,7 +38,9 @@ export const DEFAULTS = {
   docs: { records: ['CHANGELOG.md', '.github/**', 'docs/archive/**'], alwaysLoadedLimit: 4500, settings: null, impact: [], changelog: null },
   where: { text: [], locale: 'en' },
   hygiene: { ignore: [], largeFile: 800 },
-  memory: { file: 'LESSONS.md', days: 180 },
+  // file: lessons shared by commit; everything else stays in this clone. limit, maxChars: what one task is given.
+  // max: records kept. never: regular expressions for what is not remembered, such as names of people or cases.
+  memory: { file: 'LESSONS.md', days: 180, limit: 5, maxChars: 1600, max: 200, never: ['\\b(patient|diagnosis|medical record|hasta)\\b.{0,40}\\d'] },
   // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
   discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
   // reason.mjs: rounds of criticism for one decision, and how many advisor agents it may suggest (0 to 3).
