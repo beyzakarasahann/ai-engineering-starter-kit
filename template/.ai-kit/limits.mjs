@@ -69,10 +69,12 @@ export function join(id, transcript, cwd) {
   save('autopilot-session', { ids: [...members(cwd), { id, transcript: transcript ?? null }] }, cwd)
 }
 /** A start is asked for before it happens, and the owner may say no. Only the start itself makes the session a member. */
-export const pend = (id, transcript, cwd) => { if (id) save('autopilot-pending', { id, transcript: transcript ?? null, at: Date.now() }, cwd) }
+const pending = (cwd) => (load('autopilot-pending', null, cwd)?.ids ?? []).filter((p) => Date.now() - p.at < 3_600_000)
+export const pend = (id, transcript, cwd) => { if (id) save('autopilot-pending', { ids: [...pending(cwd).filter((p) => p.id !== id), { id, transcript: transcript ?? null, at: Date.now() }].slice(-10) }, cwd) }
+/** Several asked at nearly the same time: nobody can tell who got the yes, so the limits hold for each of them. */
 export function claimPending(cwd) {
-  const p = load('autopilot-pending', null, cwd)
-  if (p && Date.now() - p.at < 3_600_000) join(p.id, p.transcript, cwd)
+  const all = pending(cwd)
+  for (const p of all) if (p === all.at(-1) || Date.now() - p.at < 600_000) join(p.id, p.transcript, cwd)
   save('autopilot-pending', null, cwd)
 }
 /** Nobody belongs to a run any more: it has ended. */

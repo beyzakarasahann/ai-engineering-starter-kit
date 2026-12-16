@@ -355,8 +355,10 @@ function main(input) {
   // Whoever works with the run is the one its limits and its continuation apply to.
   if (bash && verdict?.decision !== 'deny') {
     const asked = commandsIn(given.command || '').flatMap((w) => w.filter((a, n) => RUN_COMMANDS.includes(a) && /(^|\/)autopilot\.mjs$/i.test(w[n - 1] ?? '')))
-    if (asked.length && load('autopilot', null, here)) joinRun(input.session_id, input.transcript_path, here)
-    else if (asked.includes('start')) pend(input.session_id, input.transcript_path, here)
+    // A start while a run is open is refused by the script and makes nobody a member of that run.
+    const open = load('autopilot', null, here)
+    if (open && asked.some((a) => a !== 'start')) joinRun(input.session_id, input.transcript_path, here)
+    else if (!open && asked.includes('start')) pend(input.session_id, input.transcript_path, here)
   }
   if (run && verdict?.decision !== 'deny') step(here)
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))
