@@ -193,7 +193,7 @@ function close(run, t, state, why) {
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, commits: t.commits, lessons: t.lessons, skills: t.skills, ...thoughtOf(t) })
+  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...thoughtOf(t) })
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
 }
 /** The decision behind a task, short, for whoever learns from it later. */

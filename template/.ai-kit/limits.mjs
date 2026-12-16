@@ -129,6 +129,8 @@ export function barredCommand([command, ...args], l) {
   if (script >= 0 && /autopilot/i.test(args[script]) && args[script + 1] === 'start') return 'a run does not extend itself'
   if (script >= 0 && /discover/i.test(args[script]) && args[script + 1] === 'accept') return 'the owner accepts entries, not the run'
   if (script >= 0 && /evolve/i.test(args[script]) && ['trial', 'activate', 'rollback'].includes(args[script + 1])) return 'a run writes candidates; the owner decides what is tried and what becomes active'
+  const tests = args.findIndex((a) => /(^|\/)experiment\.mjs$/i.test(a))
+  if (tests >= 0 && ['plan', 'enter', 'refine', 'decide'].includes(args[tests + 1])) return 'a run starts no experiments: that would be a loop inside a loop. Its report names what is worth one'
   if (l.mode === 'discovery' && ['commit', 'add', 'merge', 'rebase', 'reset', 'restore', 'checkout', 'switch', 'stash', 'revert'].includes(sub)) return 'the mode is discovery, which changes nothing'
   return null
 }

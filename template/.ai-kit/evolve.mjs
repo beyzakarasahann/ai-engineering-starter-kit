@@ -14,6 +14,7 @@
 //   node .ai-kit/evolve.mjs export <id> | result <id> <file>    for a program that compares versions
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { weigh } from './compare.mjs'
 import { METHOD, methodOf } from './discover.mjs'
 import { STRATEGY, absorb, patterns, skillCandidates } from './experience.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
@@ -30,7 +31,7 @@ const WORDING = ['improve prompt', 'replace strategy']
 const FILE = ['new skill', 'improve skill', 'combine skills', 'simplify skill', 'remove repetition', 'improve agent']
 const LESS = ['simplify skill', 'remove repetition']
 /** From where to where. Nothing becomes active that was not tried, and nothing tried that does not hold up in form. */
-const NEXT = { candidate: ['experimental', 'rejected'], experimental: ['evaluated', 'candidate', 'rejected'], evaluated: ['active', 'candidate', 'rejected'], active: ['deprecated'], deprecated: [], rejected: [] }
+const NEXT = { candidate: ['experimental', 'evaluated', 'rejected'], experimental: ['evaluated', 'candidate', 'rejected'], evaluated: ['active', 'candidate', 'rejected'], active: ['deprecated'], deprecated: [], rejected: [] }
 /** These hold the limits and the judgement of the work. What improves them is the owner's to write. */
 const PROTECTED = new Set(['finish-batch', 'autopilot', 'evolve-skills', 'engineering-auditor', 'auditor'])
 const SAFETY = /\b(verify|verif\w+|audit\w*|owner|push|merge|publish|deploy|secrets?|permission|tests?|guard|irreversible|never|do not|don't|not change|ask|approv\w+|confirm\w*|review\w*|checks?|delete\w*|stop|at most|limits?|private)\b/i
@@ -337,11 +338,11 @@ export function judge(x, { root = ROOT, c = config(), attempts = readLog('attemp
 
 /** The last word on each task. One that was logged twice is one. */
 const lastOf = (attempts) => [...new Map(attempts.map((a) => [a.id, a])).values()]
-const resultOf = (attempts) => {
-  const ended = lastOf(attempts).filter((a) => ['done', 'blocked'].includes(a.state))
-  return { tasks: ended.length, first: ended.filter((a) => a.state === 'done' && a.tries?.length === 1).length, blocked: ended.filter((a) => a.state === 'blocked').length }
-}
-const compare = (a, b) => { const d = a.first / a.tasks - b.first / b.tasks; return d >= 0.3 ? 'better' : d <= -0.3 ? 'worse' : 'no clear difference' }
+const ended = (attempts) => lastOf(attempts).filter((a) => ['done', 'blocked'].includes(a.state))
+const resultOf = (all) => ({ tasks: all.length, first: all.filter((a) => a.state === 'done' && a.tries?.length === 1).length, blocked: all.filter((a) => a.state === 'blocked').length })
+/** One finished task as numbers for compare.mjs. */
+export const tested = (a) => ({ accepted: a.state === 'done' ? 1 : 0, first: a.state === 'done' && a.tries?.length === 1 ? 1 : 0, ...(a.tries?.length ? { tries: a.tries.length } : {}), ...(a.minutes >= 0 ? { minutes: a.minutes } : {}), ...(a.lines >= 0 && a.state === 'done' ? { lines: a.lines } : {}) })
+const compare = (a, b, c) => weigh(a.map(tested), b.map(tested), { priorities: c.experiments.priorities, maxChance: c.experiments.maxChance, minPairs: c.experiments.minPairs })
 /**
  * With it and without it, in tasks that it was meant for. Assigned in turns, so that both are tasks of the same
  * time; without enough of those, the earlier ones. Small numbers: a sign, never a proof.
@@ -350,14 +351,24 @@ export function behaviour(x, attempts, c = config()) {
   const v = x.versions.length
   const mine = (x.trials ?? []).filter((t) => t.version === v)
   const of = (arm) => attempts.filter((a) => mine.some((t) => t.arm === arm && t.task === a.id && a.at >= t.at))
-  const tried = resultOf(of('with'))
-  let base = { ...resultOf(of('without')), from: 'the same time' }
-  if (base.tasks < c.evolution.minTrials) { const began = mine[0]?.at ?? x.history.at(-1).at; const helped = new Set((x.trials ?? []).filter((t) => t.arm === 'with').map((t) => t.task)); base = { ...resultOf(attempts.filter((a) => a.at < began && !helped.has(a.id) && applies(x.applies, a))), from: 'before it was tried' } }
-  const enough = tried.tasks >= c.evolution.minTrials && base.tasks >= c.evolution.minTrials
+  // An advice after a failure reaches only tasks that had one.
+  const met = (list) => ended(list).filter((a) => !x.target?.startsWith('strategy:') || a.tries?.some((t) => t.failed))
+  const [helpedBy, same] = [met(of('with')), met(of('without'))]
+  const helped = new Set((x.trials ?? []).filter((t) => t.arm === 'with').map((t) => t.task))
+  const began = mine[0]?.at ?? x.history.at(-1).at
+  const now = same.length >= c.evolution.minTrials
+  const others = now ? same : met(attempts.filter((a) => a.at < began && !helped.has(a.id) && applies(x.applies, a)))
+  const [tried, base] = [resultOf(helpedBy), { ...resultOf(others), from: now ? 'the same time' : 'before it was tried' }]
+  const full = tried.tasks >= c.evolution.minTrials && base.tasks >= c.evolution.minTrials
   const r = (x.results ?? []).filter((y) => y.version === v).at(-1)
-  return { tried, base, enough, verdict: r ? r.verdict : enough ? compare(tried, base) : 'not known', ...(r ? { measured: r } : {}), used: of('with').filter((a) => a.skills?.includes(x.name)).length }
+  const w = full ? compare(helpedBy, others, c) : null
+  // Without an answer it goes on, but not for ever.
+  const enough = full && (w.verdict !== 'inconclusive' || tried.tasks >= 3 * c.evolution.minTrials)
+  // What went wrong in real tasks counts more than what went well in a comparison.
+  const verdict = w && (w.verdict === 'worse' || !r) ? w.verdict : r ? r.verdict : 'not known'
+  return { tried, base, enough, verdict, ...(w ? { why: w.why, metrics: w.metrics } : {}), ...(r ? { measured: r } : {}), used: of('with').filter((a) => a.skills?.includes(x.name)).length }
 }
-export const told = (b) => `${b.verdict}${b.measured ? ` in ${b.measured.cases} cases compared by ${b.measured.by}: ${b.measured.candidate} passed with it, ${b.measured.baseline} without` : ''}${b.tried.tasks || b.base.tasks ? `; with it ${b.tried.first} of ${b.tried.tasks} tasks accepted at the first try, without it ${b.base.first} of ${b.base.tasks} (${b.base.from})` : '; nobody has worked with it yet'}`
+export const told = (b) => `${b.verdict}${b.measured ? ` in ${b.measured.cases} cases compared by ${b.measured.by}: ${b.measured.candidate} passed with it, ${b.measured.baseline} without${b.measured.why ? ` (${b.measured.why})` : ''}` : ''}${b.tried.tasks || b.base.tasks ? `; with it ${b.tried.first} of ${b.tried.tasks} tasks accepted at the first try, without it ${b.base.first} of ${b.base.tasks} (${b.base.from})` : '; nobody has worked with it yet'}`
 
 /** Which candidate this task tries, if any: one at most, and every other fitting task goes without. Kept for the task. */
 export function assign(task, cwd = ROOT, now = new Date().toISOString(), reaches = () => true) {
@@ -390,7 +401,7 @@ export function settle(cwd = ROOT, c = config()) {
   const attempts = readLog('attempts', cwd)
   const news = Object.values(s.items).filter((x) => x.state === 'experimental').flatMap((x) => {
     const b = behaviour(x, attempts, c)
-    if (!b.enough && !b.measured) return []
+    if (!b.enough && (!b.measured || b.measured.verdict === 'inconclusive')) return []
     move(x, 'evaluated', told(b))
     return [x]
   })
@@ -403,8 +414,9 @@ export function fading(cwd = ROOT, c = config()) {
   return Object.values(store(cwd).items).filter((x) => x.state === 'active').flatMap((x) => {
     const at = x.history.at(-1).at
     const fit = attempts.filter((a) => applies(x.applies, a))
-    const [now, then] = [resultOf(fit.filter((a) => a.at >= at)), resultOf(fit.filter((a) => a.at < at))]
-    return now.tasks >= c.evolution.minTrials && then.tasks >= c.evolution.minTrials && compare(now, then) === 'worse' ? [{ x, why: `since it is active ${now.first} of ${now.tasks} fitting tasks were accepted at the first try, before ${then.first} of ${then.tasks}` }] : []
+    const [since, before] = [ended(fit.filter((a) => a.at >= at)), ended(fit.filter((a) => a.at < at))]
+    const [now, then] = [resultOf(since), resultOf(before)]
+    return now.tasks >= c.evolution.minTrials && then.tasks >= c.evolution.minTrials && compare(since, before, c).verdict === 'worse' ? [{ x, why: `since it is active ${now.first} of ${now.tasks} fitting tasks were accepted at the first try, before ${then.first} of ${then.tasks}` }] : []
   })
 }
 function trim(s, c) {
@@ -424,6 +436,7 @@ export function report(cwd = ROOT, c = config()) {
   const attempts = readLog('attempts', cwd)
   return [
     ...fading(cwd, c).map(({ x, why }) => `${x.name} does worse: ${why}. Take it back: node .ai-kit/evolve.mjs rollback ${x.id} --why "..."`),
+    ...Object.values(store(cwd).items).filter((x) => x.state === 'candidate' && !x.results?.length).slice(0, 1).map((x) => `${x.name} waits for a comparison: node .ai-kit/experiment.mjs form --for ${x.id}`),
     ...done.map((x) => `${x.name} was tried enough: ${told(behaviour(x, attempts, c))}. For the owner: node .ai-kit/evolve.mjs activate ${x.id}, or reject`),
     ...look(cwd, c).filter((o) => !o.text).slice(0, c.evolution.perRun).map((o) => `${o.kind}${o.target ? ` ${o.target}` : ''}: ${short(o.what, 150)} (${o.tasks} sources)${canDraft(o) ? `. Write a candidate: node .ai-kit/evolve.mjs form ${o.id}` : o.owner ? `. For the owner: ${o.owner}` : ''}`),
   ].slice(0, c.evolution.perRun + 2)
@@ -487,7 +500,7 @@ export function main(argv, cwd = ROOT, c = config()) {
       const base = WORDING.includes(kind) ? original(found.target) : found.target && kind !== 'new skill' ? `${pathOf({ ...found, kind })}, ${current(pathOf({ ...found, kind }), cwd)?.length} characters` : null
       const how = STRATEGY[found.what.split(' ')[0]]
       return [offer(found), `Evidence: ${found.evidence.join(', ')}. Read it before you write: what did these have in common that a reader can notice in time?`, found.or.length ? `Is "${found.kind}" right? It could also be: ${found.or.join(', ')} ("kind" in the draft). What a command can check needs no text.` : '',
-        near(found.what, cwd).length ? `Skills nearby: ${near(found.what, cwd).slice(0, 3).map((n) => `${n.name} (${n.common.slice(0, 4).join(', ')})`).join('; ')}. An improvement of one of them is better than one more.` : '', turned.length ? `Turned down before:\n${turned.map((x) => `- ${x.name}: ${x.history.at(-1).why}`).join('\n')}` : '', base ? `Now: ${base}` : '', how ? `The kit's advice for such failures: ${how}` : '', `It applies to (counted from the evidence): ${JSON.stringify(found.applies)}`,
+        near(found.what, cwd).length ? `Skills nearby: ${near(found.what, cwd).slice(0, 3).map((n) => `${n.name} (${n.common.slice(0, 4).join(', ')})`).join('; ')}. An improvement of one of them is better than one more.` : '', readLog('experiments', cwd).filter((e) => e.name === found.target && e.verdict !== 'improved').slice(-3).map((e) => `Tried in an experiment, ${e.verdict}: ${e.hypotheses.at(-1)}`).join('\n'), turned.length ? `Turned down before:\n${turned.map((x) => `- ${x.name}: ${x.history.at(-1).why}`).join('\n')}` : '', base ? `Now: ${base}` : '', how ? `The kit's advice for such failures: ${how}` : '', `It applies to (counted from the evidence): ${JSON.stringify(found.applies)}`,
         'A rule that is broken under pressure needs a plain "do not" with the reason; work of the wrong shape needs a description of the right one; something forgotten needs a place where it has to be filled in. Short beats complete.', `Write this as JSON and hand it in with: node .ai-kit/evolve.mjs draft ${id} <file>\n${FORMS[formOf(kind)]}`].filter(Boolean).join('\n\n')
     }
     const d = json(file)
@@ -531,8 +544,8 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (r.blockers.length) return { text: said(r), code: 1 }
     const b = behaviour(x, attempts(), c)
     if (!NEXT[x.state].includes('active')) move(x, 'active')
-    if (b.verdict === 'worse') throw new Error(`not activated: ${told(b)}`)
-    if (b.verdict !== 'better' && !LESS.includes(x.kind)) because()
+    if (!['improved', 'equivalent'].includes(b.verdict)) throw new Error(`not activated: ${told(b)}`)
+    if (b.verdict !== 'improved' && !LESS.includes(x.kind)) because()
     ownersYes('evolve', 'activate', id, cwd)
     if (!WORDING.includes(x.kind)) {
       const path = pathOf(x)
@@ -567,9 +580,21 @@ export function main(argv, cwd = ROOT, c = config()) {
     const cases = Array.isArray(d.cases) ? d.cases.filter((k) => typeof k?.baseline === 'boolean' && typeof k.candidate === 'boolean') : []
     if (d.version !== 1 || !text(d.by) || d.candidateVersion !== x.versions.length || new Set(cases.map((k) => k.id)).size < c.evolution.minTrials || new Set(cases.map((k) => k.id)).size !== cases.length) throw new Error(`a result is {"version": 1, "candidateVersion": ${x.versions.length}, "by": "...", "cases": [{"id", "baseline": true|false, "candidate": true|false}, ...]}, with at least ${c.evolution.minTrials} different cases`)
     const [a, b] = [cases.filter((k) => k.candidate).length, cases.filter((k) => k.baseline).length]
-    x.results = [...(x.results ?? []), { version: x.versions.length, by: short(d.by, 80), cases: cases.length, candidate: a, baseline: b, verdict: compare({ first: a, tasks: cases.length }, { first: b, tasks: cases.length }), at: today() }].slice(-10)
+    x.results = [...(x.results ?? []), { version: x.versions.length, by: short(d.by, 80), cases: cases.length, candidate: a, baseline: b, ...(({ verdict, why }) => ({ verdict, why }))(weigh(cases.map((k) => ({ correct: +k.candidate, accepted: +k.candidate })), cases.map((k) => ({ correct: +k.baseline, accepted: +k.baseline })), { paired: true, maxChance: c.experiments.maxChance, minPairs: c.experiments.minPairs })), at: today() }].slice(-10)
     keep(); settle(cwd, c)
     return row(store(cwd).items[id], attempts(), c)
+  }
+  // Called by experiment.mjs with the record it has just written; what is not in that log was not measured.
+  if (command === 'tested') {
+    const x = item()
+    const e = readLog('experiments', cwd).find((y) => y.id === file && y.evolve === id)
+    if (!e || e.candidateVersion !== x.versions.length) throw new Error('no experiment with this version is recorded')
+    if ((x.results ?? []).some((y) => y.experiment === e.id)) throw new Error('its result is here already')
+    const of = (k) => e.metrics.find((m) => m.name === 'accepted')?.[k] ?? 0
+    x.results = [...(x.results ?? []), { version: x.versions.length, by: `experiment ${e.id}`, experiment: e.id, cases: e.pairs, candidate: Math.round(of('with') * e.pairs), baseline: Math.round(of('without') * e.pairs), verdict: e.verdict, why: e.why, at: today() }].slice(-10)
+    if (e.verdict !== 'inconclusive' && NEXT[x.state].includes('evaluated')) move(x, 'evaluated', told(behaviour(x, attempts(), c)))
+    keep()
+    return `${x.name} is ${x.state}${x.state === 'evaluated' ? '. Activating it is for the owner' : ': the comparison gave no answer that would change it'}`
   }
   throw new Error('commands: (none), review, note, form, draft, refine, check, show, trial, activate, rollback, reject, export, result')
 }
