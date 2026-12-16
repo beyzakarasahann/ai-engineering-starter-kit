@@ -66,6 +66,9 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
 | `evolution.minTrials` | tasks finished with a version on trial, and as many without it, before it counts as evaluated | 3 |
 | `evolution.maxChars`, `evolution.max` | size of a generated skill; candidates kept | 3000, 60 |
+| `experiments.priorities` | weight from 0 to 10 of single measures, such as `{"minutes": 4}`; 0 leaves one out. `correct`, `accepted` and `asked` can never be paid with | see `compare.mjs` |
+| `experiments.maxChance`, `experiments.minPairs` | how often a difference may be chance before it counts; tasks on both sides before "equivalent" is said | 0.1, 5 |
+| `experiments.maxRuns`, `experiments.maxRounds`, `experiments.maxMinutes` | jobs, rounds and minutes of one experiment | 24, 3, 120 |
 
 ## Learning and planning
 Each script explains its commands in its first lines.
@@ -77,6 +80,8 @@ Each script explains its commands in its first lines.
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
+| `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
+| `compare.mjs` | weighs several measures into improved, equivalent, worse or inconclusive. No command of its own |
 | `skills.mjs` | which installed skills serve one task, and where two of them say the opposite or the same. No command of its own |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
 | `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `decide`, `critique`, `settle`, `show`, `list` |
@@ -203,15 +208,33 @@ One task is never enough, a skill whose tasks went well is left alone, and what 
 |---|---|---|
 | candidate | written; loaded nowhere; the script checked its form or says what blocks it | an agent, also in a run |
 | experimental | runs give it to every other task it fits; nothing is installed | you are asked |
-| evaluated | enough tasks were finished with it and without it, or a comparison was handed in | counted |
+| evaluated | enough tasks were finished with it and without it, or an experiment had an answer | counted |
 | active | written to `.claude/skills` or `.claude/agents` and not committed, or the wording is in force in this clone | you are asked; never in a run |
 | deprecated, rejected | taken back, what was there before is restored; or turned down with the reason | you are asked; anybody |
 
 - **The check of the form** refuses: a permission, a loosened check, a command that the guard would refuse or ask about, one that runs on opening, other frontmatter than name and description, a lost sentence about checks, the owner or a limit, a contradiction to `CLAUDE.md` or another skill, a copy of one, missing scripts, too few sources, conditions that do not fit its own tasks and cases. It refuses rather too much. It cannot see every wording: read the text before you agree to a trial. What you agreed to holds for the question the guard asked just before: a command written so that the guard cannot read it ends in the script. The same holds for `autopilot start`, `discover accept` and `memory forget-all`. It keeps out mistakes and shortcuts, not somebody who sets out to break it.
-- **The numbers** compare tasks accepted at the first try. The halves are taken in turns, but three against three is a sign and no proof. *Worse* is not activated; *no clear difference* only with a reason, unless the change makes something shorter.
+- **The numbers** compare whether tasks were accepted, at the first try, in how many attempts, minutes and lines. The halves are taken in turns, but three against three is a sign and no proof. Only *improved* is activated with your yes alone; *equivalent* needs a reason, unless the change makes something shorter; *worse* and *inconclusive* are not activated.
 - **Closed**: `finish-batch`, `autopilot`, `evolve-skills` and the auditors are only named, for you to change. Limits, criteria and checks of a task are no part of a wording.
 - **An activated file** is yours: an update of the kit treats it as changed by you, and uninstalling leaves it. Roll it back first if you do not want to keep it.
-- **For a program that improves by itself**: `export <id>` prints baseline, candidate, conditions, cases and numbers as `version: 1`; `result <id> <file>` takes `{version, candidateVersion, by, cases: [{id, baseline, candidate}]}`. Only a trial takes results, and they activate nothing.
+- **For a program that improves by itself**: `export <id>` prints baseline, candidate, conditions, cases and numbers as `version: 1`; `result <id> <file>` takes `{version, candidateVersion, by, cases: [{id, baseline, candidate}]}`. Only a trial takes results, and they activate nothing. `experiment.mjs` hands in its own.
+
+### How an improvement is proved
+baseline → hypothesis → change → measure → judge → keep, refine or reject
+
+| What is improved | With | Measured by |
+|---|---|---|
+| speed, size, build and test time, a score: anything a command can measure here | `loop.mjs` | the command, the checks and the watched numbers |
+| a text or solution that only a reader can judge | `loop.mjs --review` | findings of somebody who did not write it, with their place |
+| a skill, a prompt, a strategy, what is read first, a way to write tasks, who does the work, a workflow | `experiment.mjs` | the same tasks with and without it, checked by commands |
+| a skill or wording in daily work | a trial of `evolve.mjs` | every other fitting task of a run |
+
+- **Fixed at the start**: goal, tasks, checks, scope, priorities, rounds, minutes. A check file that changed, a file outside of the scope or a second result for one job is refused. What was tried without success is not tried again without a difference.
+- **Verdicts**: *improved* needs a difference that chance brings in at most `maxChance` of cases: four tasks of four, not three of three. *equivalent* needs `minPairs` tasks, and says when they may have been too easy. Otherwise *inconclusive*. Right comes first: fast and wrong, or better with more help of a person, is *worse*. Costs count only after the result. With many measures one of them can still differ by chance; the numbers are shown for that reason.
+- **Held tasks** are never shown as feedback. Better everywhere but there is *inconclusive*.
+- **Blind**: a worker gets a task and, on one side, the words to try; a reader of a result is not told its side. The scripts cannot see whether whoever hands out the work keeps to that.
+- **Not nested**: one experiment at a time, none inside a run, and no round without a new reason. The report of a run names the next candidate worth comparing.
+- **Records** stay in this clone, cleaned of what looks like a key: goal, hypotheses, versions, conditions, numbers, failures, decision. An answer becomes a lesson, also when it did not help. Nothing is activated.
+- **For whoever spreads work over agents**: `jobs --json` lists jobs that can run side by side, `{version, independent, ownFolder, minutesLeft, jobs: [{job, case, command, finish}]}`; `methods --json` says how each way of working went per kind of task. Those tasks were not comparable, so it names what is worth an experiment and proves nothing.
 
 **Which skills a task gets.** One leads. Another is named only if it adds a part the first one lacks, contradicts it nowhere and fits into `reasoning.maxSkillChars`; it is opened only if the first leaves that open.
 

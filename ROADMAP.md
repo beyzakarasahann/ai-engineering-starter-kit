@@ -44,6 +44,12 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Existing Skill Optimization (phase 5) | `evolve.mjs review` | a skill that got shorter and worked as well |
 | Skill Composition (phase 5) | `skillsFor` in `skills.mjs` | whether the right skill leads, seen in live tasks |
 | Prompt Evolution Foundation (phase 5) | `wording`, targets `method:` and `strategy:` | a wording that beat the kit's own |
+| Autoresearch Engine, Evaluator-Optimizer (phase 6) | `loop.mjs`, `optimize` | one real improvement in a product; a round where an outside judgement led to a better result |
+| Baseline and Candidate Comparison, Behavioural Skill Evaluation (phase 6) | `experiment.mjs` | a comparison with an answer; the first one was inconclusive |
+| Prompt and Strategy Optimization (phase 6) | `subject` and `lens` in `experiment.mjs` | any comparison of two prompts or strategies; only skills were compared so far |
+| Multi-Objective Evaluation (phase 6) | `compare.mjs` | an owner who agrees with its verdicts; weights and limits are a guess |
+| Experimental Learning Records (phase 6) | log `experiments`, `experience.mjs` | an idea that was not repeated because of them, outside of tests |
+| Best way per kind of task (phase 6) | `experiment.mjs methods` | enough finished tasks of a real product |
 | Self-Improving Workflows | `learn.mjs` | enough recorded runs; a failure that stopped after its remedy |
 | Autonomous Planning | `plan-work`, `plan.mjs` | several plans, to see whether revisions become fewer |
 | Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs look` and `propose` | a live session that runs the new skill; an owner's answers to a real list: how many of the top entries are accepted? |
@@ -106,7 +112,7 @@ Seen only in tests: every proposal from recorded tasks, the trial with two halve
 
 Limits that do not block:
 - Contradictions and copies are compared by words. Two sentences that disagree in other words are not seen.
-- Acceptance at the first try is the only measure. It does not see time, cost or how good the result is.
+- A trial sees acceptance, tries, minutes and lines. It does not see how good the result is.
 - A skill on trial reaches only tasks of a run. Whether the agent followed it is what the agent says with `--skills`.
 - Unnecessary searching and long output are seen only where a task failed or was skipped because of them; nothing measures tokens.
 - Prompts that needed a question back are not recognised: no record holds that.
@@ -114,7 +120,29 @@ Limits that do not block:
 
 Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (see it fail without the skill first; the form of a rule follows the kind of failure; no skill for what a script can enforce), [autoresearch](https://github.com/zircote-plugins/autoresearch) (fixed baseline, cases that should and should not open it, keep or discard), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (improve before adding, show what was turned down), [ECC](https://github.com/affaan-m/ECC) (groups of small lessons become one skill).
 
-Open for phase 6, which is not begun: `evolve.mjs export` and `result`. Nothing writes versions and compares them by itself.
+### Phase 6, what was tried
+**Controlled comparison** of `test-text-patterns`, with and without its text: five small tasks written for it after defects of this repository and ones like them (which output speaks of a failure, hiding secrets, test files, secret files, `git push`), two of them held back. Ten agents, one per job, each in its own folder and told of no comparison; four hidden checks per task, fixed before. One round.
+
+| | with it | without |
+|---|---|---|
+| tasks with all checks passed | 4 of 5 | 3 of 5 |
+| checks passed | 19 of 20 | 18 of 20 |
+| tokens per task, as the app reports them | 54,613 | 53,218 |
+| lines written per task, with tests | 104 | 63 |
+
+Verdict: **inconclusive**. One task more is what chance brings in every second time. All five workers with it left a test file, none without it did; no check counted that. The minutes (1.0 against 2.3) are no evidence: at least two workers without it were held up by a hanging command. The candidate is still a candidate, on no trial and not active.
+
+What this does not show: work in a real repository, other models, whether the skill loads by itself (its text was put into the task), or fewer repairs later, which is what it promises. The tasks and checks were written by the session that also wrote the skill. Three of the five tasks were solved fully by both sides, so harder ones would say more.
+
+Seen only in tests: an improved, a worse and an equivalent verdict, a second round, held tasks that stop an improvement, outside judgements, results that become lessons. Nobody else has reviewed phase 6 yet.
+
+Limits that do not block:
+- Files that a check names are fixed only with their absolute path, and not what these files load.
+- That workers are separate and blind is up to whoever hands out the work. Tokens, minutes, corrections and questions are what that session enters.
+- Many measures are compared at once, without a correction for it.
+- `methods` compares tasks that were not comparable. It finds questions, not answers.
+
+Open for phase 7, which is not begun: `experiment.mjs jobs --json` (independent jobs, each with its command and its end) and `methods --json`. Nothing hands out jobs by itself.
 
 ## Next
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.

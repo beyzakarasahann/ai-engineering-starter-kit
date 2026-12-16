@@ -107,11 +107,12 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Find what is worth building, improving or removing, keep it in a ranked backlog, and write the task | `improve-codebase` | `discover.mjs`, with `perspectives.mjs`, `backlog.mjs`, `hygiene.mjs` and `quality.mjs` | an idea without a true quote from the project, one that exists already, and one that was rejected or done |
 | Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
 | Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
-| Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check; more rounds when nothing improves |
+| Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check, changed the measure or left its scope; a gain within the noise; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
 | Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
 | Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
 | Improve the way of working itself: skills, instructions, wordings of tasks | `evolve-skills` | `evolve.mjs` | a pattern from fewer than three tasks; a text that permits, loosens or runs something; to activate what was not tried, did worse, or has not your yes |
+| Find out whether another way of working is better | `evolve-skills` | `experiment.mjs`, `compare.mjs` | tasks or checks changed after the start; a verdict from too few tasks; better numbers paid with wrong results; an experiment inside a run |
 | Develop by itself for one batch: choose, build, judge, keep or take back, go on | `autopilot`, started only by you | `autopilot.mjs`, with `limits.mjs` | everything outside the limits in `autonomy`; work without proof; a push |
 
 Run history, plans, decisions, cases and what was learned are inside `.git`, on this machine only. Nothing of it reaches another project or a commit unless you say so.

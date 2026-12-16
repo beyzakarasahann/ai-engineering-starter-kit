@@ -10,13 +10,15 @@ New component `intelligence`, off unless you add `--with intelligence`. Its scri
 - `memory.mjs` and the skill `remember`: facts, experience, decisions and your preferences with reason, proof, certainty and use. They stay in this clone; `share` puts one into `LESSONS.md`. What fits is shown at a session start, in plans, in discovery and with every task.
 - `experience.mjs`: learns by itself from tasks, checks, reviews, decisions, answers and reversals, recognises failures that come back, and has the next attempt take another way.
 - `evolve.mjs` and the skill `evolve-skills`: turn what came back in several tasks into a candidate for a better skill, instruction or wording, check its form, try it on every other fitting task, and activate or take it back with your yes. `skills.mjs` names fewer skills per task: one that leads, others only for a part it lacks.
+- `experiment.mjs`: does the same tasks with and without a change, under checks fixed before, and says improved, equivalent, worse or inconclusive by several measures at once. `loop.mjs` keeps to a scope, knows noise, watches other numbers, and can wait for an outside judgement; `round` now needs `--because`.
+- What only you decide (`autopilot start`, `discover accept`, `memory forget-all`, `evolve trial`, `activate`, `rollback`) runs only right after the guard asked about exactly that, or in your own terminal.
 - `case.mjs`, `loop.mjs`, `plan.mjs`: records for hard questions, measured improvement and checked plans. They survive compaction.
 - `autopilot.mjs`: a development batch that goes from task to task - chooses, hands out, judges, keeps or takes back, looks for more - in the modes `discovery`, `assisted` and `autonomous`. It changes nothing until you set `autonomy.mode`. The guard refuses edits and commands outside the limits while it runs.
 - `reason.mjs` and the skill `weigh-options`: choose how much thinking a task deserves, compare ways that differ, prove what they rest on, have the choice criticised in a few rounds, and go on from a failure with another approach. `autopilot` uses it for every task.
 - Ideas say what they rest on: `supported`, `original` or `speculative`. Invented demand is refused.
 - The guard also sees commands behind `timeout`, `nice`, `npx` and the like, and those of the `Monitor` tool. The records in `.git/ai-kit-learning` are closed to direct edits.
 - `verify.mjs` keeps a short history of its runs inside `.git`.
-- New settings, all optional: `hygiene`, `memory`, `discovery`, `reasoning`, `autonomy`, `evolution`.
+- New settings, all optional: `hygiene`, `memory`, `discovery`, `reasoning`, `autonomy`, `evolution`, `experiments`.
 
 ## 0.2.0
 - Hooks judge the checkout the work is in, also after a session entered a worktree. `node .ai-kit/parallel.mjs` shows shared files and merge conflicts between checkouts.
