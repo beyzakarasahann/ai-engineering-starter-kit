@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
-import { RUN_COMMANDS, barred, barredCommand, describe, ghWords, join as joinRun, limitsOf, overdue, pend, runOf, step, subcommandAt } from '../limits.mjs'
+import { RUN_COMMANDS, barred, barredCommand, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, step, subcommandAt } from '../limits.mjs'
 import { load, options } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
@@ -355,10 +355,11 @@ function main(input) {
   // Whoever works with the run is the one its limits and its continuation apply to.
   if (bash && verdict?.decision !== 'deny') {
     const asked = commandsIn(given.command || '').flatMap((w) => w.filter((a, n) => RUN_COMMANDS.includes(a) && /(^|\/)autopilot\.mjs$/i.test(w[n - 1] ?? '')))
-    // A start while a run is open is refused by the script and makes nobody a member of that run.
-    const open = load('autopilot', null, here)
-    if (open && asked.some((a) => a !== 'start')) joinRun(input.session_id, input.transcript_path, here)
-    else if (!open && asked.includes('start')) pend(input.session_id, input.transcript_path, here)
+    const works = asked.some((a) => a !== 'start')
+    // A start makes nobody a member: the owner may refuse it, and it hands out no task. So both in one command
+    // would give out a task before anybody could be told apart.
+    if (works && asked.includes('start')) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Start the run in a command of its own, then "next".' } })); return }
+    if (works && load('autopilot', null, here)) joinRun(input.session_id, input.transcript_path, here)
   }
   if (run && verdict?.decision !== 'deny') step(here)
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason } }))

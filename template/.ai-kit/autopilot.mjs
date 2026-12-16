@@ -18,7 +18,7 @@ import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit,
 import { backlog, basisOf } from './backlog.mjs'
 import { decide, factsOf, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { run as integrity } from './integrity.mjs'
-import { LEVEL, barred, claimPending, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
+import { LEVEL, barred, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
 import { wordsOf } from './memory.mjs'
@@ -337,9 +337,8 @@ export function main(argv) {
     // Accepted during the run does not count: the yes has to come before it.
     const next = { version: 1, branch, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), goal: o.goal ?? null, limits, accepted: Object.keys(decisions).filter((k) => decisions[k].state === 'accepted'), tasks: [], open: null, idle: 0, foreign: [], halted: false }
     save('autopilot', next)
-    claimPending()
-    const first = advance(next)
-    return { ...first, text: `started. ${describe(limits)}\n\n${first.text}` }
+    // No task yet: the guard sees who asks for a start, but not who gets the yes. Whoever says "next" is in the run.
+    return `started. ${describe(limits)}\nFirst task: node .ai-kit/autopilot.mjs next`
   }
   if (!run) {
     const last = load('autopilot-last')

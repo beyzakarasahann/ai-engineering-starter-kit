@@ -139,18 +139,19 @@ const setUp = (r, autonomy) => {
   return {
     state, open: () => state().open,
     pilot: (...args) => r.node('.ai-kit/autopilot.mjs', args),
+    begin: (...args) => { const out = r.node('.ai-kit/autopilot.mjs', ['start', ...args]).out; assert.match(out, /^started/); return r.node('.ai-kit/autopilot.mjs', ['next']) },
     propose: (list) => { const out = r.node('.ai-kit/discover.mjs', ['propose', '-', '--looked', 'product'], JSON.stringify(list)); assert.equal(out.code, 0, out.out); return out.out },
     /** Commits a text to the file of the open task. */
     work: (text = 'hello') => { const t = state().tasks.at(-1); r.write(t.files[0], `export const g${t.files[0][5]} = '${text}'\n`); r.run('add', t.files[0]); r.run('commit', '-qm', `fix: polite\n\nTask: ${t.id}`) },
   }
 }
 test('installed: one start, several tasks; a failure is taken back alone and the run goes on', () => using(CODE, (r) => {
-  const { pilot, propose, work, open } = setUp(r, { mode: 'autonomous', maxTasks: 2 })
+  const { begin, pilot, propose, work, open } = setUp(r, { mode: 'autonomous', maxTasks: 2 })
   propose([idea(0), idea(1), idea(2)])
   r.write('mine.txt', 'x')
   assert.match(pilot('start').out, /put away the present changes/)
   r.run('clean', '-qf')
-  const first = pilot('start', '--goal', 'alpha')
+  const first = begin('--goal', 'alpha')
   assert.match(first.out, /Polite alpha[\s\S]*autopilot\.mjs done/)
   assert.doesNotMatch(first.out, /NOT AGREED|discover\.mjs dismiss/)
   const id = open()
@@ -186,9 +187,9 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   assert.deepEqual([attempts[0].tries.map((t) => t.type), attempts[0].cause, attempts[1].level], [['criterion', 'checks'], 'the word was missing', 'direct'], 'for the phase that learns from it')
 }))
 test('installed: closed places, uncommitted work, weakened tests and false claims are not accepted', () => using({ ...CODE, 'test/a.test.js': "test('a', () => { assert.ok(1) })\n" }, (r) => {
-  const { pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', protect: ['secret/**'], maxAttempts: 1 })
+  const { begin, pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', protect: ['secret/**'], maxAttempts: 1 })
   propose([idea(0, { criteria: [{ text: 'polite', check: 'true' }, { text: 'reads well', manual: 'read it' }] }), idea(1), idea(2)])
-  pilot('start', '--goal', 'alpha')
+  begin('--goal', 'alpha')
   work()
   assert.match(pilot('done', open(), '--did', 'x').out, /criterion 1 .*proves nothing alone[\s\S]*criterion 2/)
   r.write('secret/a.js', 'x\n'); r.commit(`x\n\nTask: ${open()}`)
@@ -209,14 +210,16 @@ test('installed: what was done beside the task is found, and the limits follow t
   const edit = (id, cwd) => hook(id, 'Edit', { file_path: `${r.dir}/secret/a.js` }, cwd)
   propose([idea(0), idea(1), idea(2)])
   const asks = (id) => assert.match(hook(id, 'Bash', { command: 'node .ai-kit/autopilot.mjs start' }), /ask/)
-  for (const id of ['declined', 'worker', 'second']) asks(id)
-  const waiting = JSON.parse(r.read('.git/ai-kit-learning/autopilot-pending.json'))
-  waiting.ids[0].at -= 20 * 60_000
-  r.write('.git/ai-kit-learning/autopilot-pending.json', waiting)
+  for (const id of ['declined', 'worker']) asks(id)
   hook('early', 'Bash', { command: 'node .ai-kit/autopilot.mjs next' })
-  pilot('start', '--goal', 'alpha')
-  assert.equal(edit('s1') + edit('declined') + edit('early'), '', 'who did not start it is not held by it')
-  assert.match(edit('worker') + edit('second'), /deny.*deny/s, 'in doubt both')
+  assert.match(hook('worker', 'Bash', { command: 'node .ai-kit/autopilot.mjs start && node .ai-kit/autopilot.mjs next' }), /deny.*command of its own/)
+  const started = pilot('start', '--goal', 'alpha')
+  assert.match(started.out, /^started[\s\S]*First task: node \.ai-kit\/autopilot\.mjs next/)
+  assert.equal(state().tasks.length, 0, 'however late the yes came, nobody has a task without being in the run')
+  hook('worker', 'Bash', { command: 'node .ai-kit/autopilot.mjs next' })
+  pilot('next')
+  assert.equal(edit('s1') + edit('declined') + edit('early'), '', 'who does not work on it is not held by it')
+  assert.match(edit('worker'), /deny/)
   asks('late')
   assert.equal(edit('late'), '', 'a start beside an open run joins nothing')
   hook('s1', 'Bash', { command: 'timeout 900 node .ai-kit/autopilot.mjs next' })
@@ -246,12 +249,12 @@ test('installed: what was done beside the task is found, and the limits follow t
   assert.equal(edit('s1'), '', 'nobody is limited by a run that is over')
 }))
 test('installed: discovery looks, changes nothing and ends; the hooks hold the run', () => using(CODE, (r) => {
-  const { pilot, propose } = setUp(r, {})
+  const { begin, pilot, propose } = setUp(r, {})
   const hook = (tool_name, tool_input) => r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name, tool_input }).stdout
   const stop = () => r.hook('session.mjs', { session_id: 's', cwd: r.dir }, 'stop').stdout
   r.hook('session.mjs', { session_id: 's', cwd: r.dir }, 'start')
   assert.match(pilot('start', '--mode', 'autonomous').out, /the owner allows the mode "discovery"/)
-  assert.match(pilot('start').out, /DISCOVER[\s\S]*# This project/)
+  assert.match(begin().out, /DISCOVER[\s\S]*# This project/)
   assert.equal(hook('Edit', { file_path: `${r.dir}/src/f0.js` }), '', 'another session is not limited')
   assert.equal(hook('Bash', { command: 'node .ai-kit/autopilot.mjs next' }), '')
   assert.match(hook('Edit', { file_path: `${r.dir}/src/f0.js` }), /deny.*discovery/)
@@ -267,11 +270,11 @@ test('installed: discovery looks, changes nothing and ends; the hooks hold the r
   assert.equal(stop(), '')
 }))
 test('installed: the mode assisted does what was accepted before the start, and the owner can halt it', () => using(CODE, (r) => {
-  const { pilot, propose, open } = setUp(r, { mode: 'assisted' })
+  const { begin, pilot, propose, open } = setUp(r, { mode: 'assisted' })
   const id = /added +(\w{8}).*new feature/.exec(propose([idea(0), idea(1, { type: 'new feature', instead: 'nothing', evidence: [idea(1).evidence[0], { absent: 'welcome' }] })]))[1]
-  assert.match(pilot('start').out, /STOP: no accepted entry is left/)
+  assert.match(begin().out, /STOP: no accepted entry is left/)
   r.node('.ai-kit/discover.mjs', ['accept', id])
-  assert.match(pilot('start').out, /Polite beta/)
+  assert.match(begin().out, /Polite beta/)
   assert.equal(open(), id)
   pilot('halt')
   assert.match(pilot('next').out, /STOP: the owner halted it[\s\S]*Left open/)
