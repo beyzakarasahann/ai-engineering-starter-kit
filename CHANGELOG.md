@@ -7,7 +7,8 @@ New component `intelligence`, off unless you add `--with intelligence`. Its scri
 - `discover.mjs`: ranks what is worth doing, from dead and doubled code, untested hotspots, repeated failures and stale lessons, and writes the task for an entry. It learns from what you accept and dismiss.
 - `discover.mjs look` and `propose`: ideas for the product itself - features, workflows, user experience, innovation - from sides chosen for the project, checked, ranked together with the rest, and never suggested twice. `prompt` and `next --json` write the whole task.
 - `hygiene.mjs`, `quality.mjs`, `learn.mjs`: the parts behind it, each usable alone.
-- `memory.mjs`: lessons with reason, place and expiry in `LESSONS.md`; those about the changed files are shown at session start.
+- `memory.mjs` and the skill `remember`: facts, experience, decisions and your preferences with reason, proof, certainty and use. They stay in this clone; `share` puts one into `LESSONS.md`. What fits is shown at a session start, in plans, in discovery and with every task.
+- `experience.mjs`: learns by itself from tasks, checks, reviews, decisions, answers and reversals, recognises failures that come back, and has the next attempt take another way.
 - `case.mjs`, `loop.mjs`, `plan.mjs`: records for hard questions, measured improvement and checked plans. They survive compaction.
 - `autopilot.mjs`: a development batch that goes from task to task - chooses, hands out, judges, keeps or takes back, looks for more - in the modes `discovery`, `assisted` and `autonomous`. It changes nothing until you set `autonomy.mode`. The guard refuses edits and commands outside the limits while it runs.
 - `reason.mjs` and the skill `weigh-options`: choose how much thinking a task deserves, compare ways that differ, prove what they rest on, have the choice criticised in a few rounds, and go on from a failure with another approach. `autopilot` uses it for every task.

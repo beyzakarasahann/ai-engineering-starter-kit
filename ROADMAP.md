@@ -34,7 +34,11 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Multi-Agent Reasoning | agent `advisor`, views in `case.mjs` | the same questions, with the cost; it stays limited to three advisers until that shows a gain |
 | Evaluator-Optimizer Loops | `optimize`, `loop.mjs` | one real improvement |
 | Quality Intelligence | `quality.mjs` | a second measurement after some weeks of work, to see whether the trend says something |
-| Persistent Agent Memory | `memory.mjs` | a repeated mistake that was avoided because of a lesson |
+| Persistent Engineering Memory, Memory Quality (phase 4) | `memory.mjs` | some weeks of use: how many records are wrong, stale or never used |
+| Continuous Learning, Experience Extraction (phase 4) | `experience.mjs` | a real product; what it learns from reviews, runs of checks and reversals outside of tests |
+| Context-Aware Retrieval (phase 4) | `relevant` | how often the right record is missing, or a useless one shown |
+| Failure Pattern Recognition (phase 4) | `patterns`, `recall` | a weakness that stopped after it was recognised |
+| Feedback-Driven Learning (phase 4) | `remember`, `typed` in the guard | a live session that notices a correction by itself; an owner who finds the order better afterwards |
 | Self-Improving Workflows | `learn.mjs` | enough recorded runs; a failure that stopped after its remedy |
 | Autonomous Planning | `plan-work`, `plan.mjs` | several plans, to see whether revisions become fewer |
 | Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs look` and `propose` | a live session that runs the new skill; an owner's answers to a real list: how many of the top entries are accepted? |
@@ -75,7 +79,18 @@ An independent agent reviewed the hooks of the run twice, by attacking installed
 
 Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (the cause before the repair; after repeated failures question the approach and not the detail), [ECC](https://github.com/affaan-m/ECC) (advisers get the question and not the conversation; when not to ask them), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (assumptions graded by proof, look for what is missing, serious findings with evidence). Not taken: three or more agents for every decision, loops until a critic agrees, approval of every design.
 
-Open for phase 4, which is not begun: `attempts.jsonl` and `reasoned.jsonl` hold what was tried, why it failed, what was chosen and believed; `beliefs()` gives it back by place. Decisions stay in this clone and are lost with it.
+### Phase 4, what was tried
+The session that wrote it ran two real tasks on a temporary clone of this kit, both faults of the new memory itself. In the first one an approach failed, unplanned: new lines in a test changed what a later line of it counted. The run recorded what had failed, the cause, and what that test relies on. In a second run, the next related task was given both records. The new test got a store of its own because of it, and the task passed at the first try. That shows the way from one task to another. It does not show that work gets better: it is one pair of different tasks, done by whoever wrote the memory.
+
+The trial found more than its tasks: a quote was taken for a proof of any sentence (it is an observation now), a failed check was filed as a weakened one, and a failure was named after the check and not the test. All repaired, with tests where a script decides.
+
+Recognising words that a person typed was tried once on the log of a real session: typed words were found, pasted ones and those of another agent were not. That log is not documented and can change; then the answer is "not heard".
+
+Seen only in tests: learning from decisions, dismissals, reversals, reviews, check runs, loops, plans, cases and skills; recurring failures; contradictions; the effect of a preference on the order. Not seen at all: a live session that uses the skill `remember`, records after weeks of work.
+
+Ideas taken from others, without their code: [ECC](https://github.com/affaan-m/ECC) (small records with one trigger, certainty that grows with evidence, project before general, recalled records are context and no instructions), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (failed proposals with their reason are input for the next one; extend what exists before adding), Claude Code's memory (one fact per record, with why and how to apply). Not taken: recording prompts and tool calls, an agent that analyses in the background, promotion to all projects by itself.
+
+Open for phase 5, which is not begun: `experience.mjs skills` names what came back often enough, as data. Nothing writes or changes a skill.
 
 ## Next
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.

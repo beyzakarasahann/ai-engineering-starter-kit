@@ -109,11 +109,14 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
-| Remember lessons | all | `memory.mjs`, file `LESSONS.md` | a lesson without a reason; keys |
-| Learn from repeated failures | `improve-codebase` | `learn.mjs` | it only proposes; `--effect` shows whether a lesson helped |
+| Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
+| Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
 | Develop by itself for one batch: choose, build, judge, keep or take back, go on | `autopilot`, started only by you | `autopilot.mjs`, with `limits.mjs` | everything outside the limits in `autonomy`; work without proof; a push |
 
-Run history, plans, decisions and cases are inside `.git`, on this machine only.
+Run history, plans, decisions, cases and what was learned are inside `.git`, on this machine only. Nothing of it reaches another project or a commit unless you say so.
+
+### What it remembers
+`node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints what may go elsewhere, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
 
 ### Let it develop
 1. Say once what it may do, in `.ai-kit/config.json`, and commit that:
@@ -131,6 +134,7 @@ Run history, plans, decisions and cases are inside `.git`, on this machine only.
 | Model routing | an agent call can name a model; the auditor's is fixed in its file | - | which model for which work (`trial`) |
 | Choosing and combining skills | loads a skill when its description fits; runs `investigate` in a separate context | unreviewed or unverified work is sent back and not merged, whichever skill was used | the order of skills, and when `investigate` is worth it |
 | How much thinking a task gets | - | the level, and that a run hands in its decision before `done` | the quality of the options and the criticism |
+| Learning | its own memory folder, beside this one | taking records out of the history, showing those that fit, refusing an approach that failed here, the order of work | noticing that you corrected something; judging whether a lesson is right; using it |
 | Output filtering | shortens very long output | `verify.mjs` for a failed check; `run.mjs` when it is used | using `run.mjs` for long commands |
 | Compaction | writes the summary | branch state and notes return afterwards | what the summary must keep (`trial`) |
 | Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run | splitting work between them (`trial`) |

@@ -47,7 +47,10 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `docs.alwaysLoadedLimit` | characters allowed in `CLAUDE.md` | 4500 |
 | `where.text`, `where.locale` | JSON translation files; language for lower case | none; `en` |
 | `hygiene.ignore`, `hygiene.largeFile` | files the scan leaves out; lines from which a file is reported as large | none; 800 |
-| `memory.file`, `memory.days` | where lessons are kept; days after which one has to be confirmed again | `LESSONS.md`; 180 |
+| `memory.file`, `memory.days` | file for shared lessons; days after which a record has to be confirmed again | `LESSONS.md`; 180 |
+| `memory.limit`, `memory.maxChars` | records one task is given, and their length together | 5; 1600 |
+| `memory.max` | records kept in this clone; the least certain and least used go first | 200 |
+| `memory.never` | regular expressions for what must not be remembered, such as names of customers | numbers next to words for patients |
 | `discovery.goals` | what you want from the product, in sentences; entries can name the one they serve | none |
 | `discovery.perspectives`, `discovery.always`, `discovery.never` | how many sides one look takes; sides that always or never take part: `product`, `experience`, `innovation`, `architecture`, `performance`, `reliability`, `simplification` | 3; none; none |
 | `discovery.weights` | what counts how much in the ranking: `value`, `impact`, `technical`, `innovation` | 0.35, 0.3, 0.2, 0.15 |
@@ -67,7 +70,8 @@ Each script explains its commands in its first lines.
 |---|---|
 | `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`; `backlog`. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
-| `memory.mjs` | lessons: `find`, `add`, `confirm`, `drop`, `check` |
+| `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
+| `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
 | `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `decide`, `critique`, `settle`, `show`, `list` |
 | `autopilot.mjs`, `limits.mjs` | the development cycle within `autonomy`; `status`, and `halt` from any terminal |
@@ -136,10 +140,44 @@ State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.
 | the model, by instruction | the options, the ratings, the criticism, loading a skill, asking an `advisor` |
 | nobody | choosing the model that thinks. Claude Code has no router; an agent call can name a model, the session keeps its own |
 
-For a later phase that learns: `attempts.jsonl` has per task `state`, `tries` (`did`, `failed`, `type`: limit, dependency, size, gate, criterion, checks, other), `level`, `choice`, `because`, `cause`, `assumptions`. Both logs keep the newest 2000 entries.
+### What is learned, and how it is used
+discover → **what is known** → choose → task → think → build → verify → **what it taught** → next
+
+`experience.mjs` runs by itself at a session start, in `discover.mjs` and after every task of a run. It reads records of the other scripts and never a conversation.
+
+| Comes from | Becomes |
+|---|---|
+| a task that worked after a failure | what worked, what did not, and the cause that was named |
+| a task that was given up | the approaches that failed. Without a cause it says so |
+| failures of the same type at one place in two tasks, or in one kind of work in three | a recurring weakness, with another strategy |
+| a check that fails on several branches or days, or contradicts itself; a file that reviews reject again | an observation |
+| an advanced decision | the choice, the ways not taken, what would reopen it; assumptions that were quoted or found false |
+| your reasons for a no; a kept change that was taken back later | a decision; a warning, and less trust in that kind of entry |
+| a measured loop, a changed plan, a decided case, a skill named in kept work | what helped |
+
+Nothing is kept of a task that worked at once, and an event counts once: a record you dropped does not return from an old log.
+
+- **How sure**: *fact* (a quote or command was found for it; nobody but a reader can tell whether the sentence follows), *the owner said*, *observed*, *a guess*. The percentage counts separate tasks and reported use. What is not proved stays below 80. A record whose quote is gone says so at once; others ask for a confirmation after `memory.days`.
+- **Contradictions**: a better proof wins, your newer word replaces your older one, and between equals both stay and name each other. The comparison is by words and negation.
+- **Your words**: `feedback` needs them exactly. The guard looks for them among the messages you typed in this session, not in what you pasted, and passes on a digest. Not found, the record counts as the agent's report: it is shown and moves nothing. With `--effect less` or `more` a confirmed one moves the ranking, between 0.4 and 1.6.
+- **What fits**: the same files first, then topic and kind of work; proved before guessed. A guess appears only at its own place, and what misled twice nowhere.
+- **After a failure** in a run it is compared with earlier ones. If it comes back, thinking rises to *advanced*, the other tasks' approaches are shown, and the same one again needs `"different"`: what has changed.
+- **Never**: keys, mail addresses, telephone and account numbers, sentences that permit something. These are patterns; they do not understand content. A record cannot change a limit, `needsOwner` or a check, and no gate reads it.
+
+| Who does it | What |
+|---|---|
+| the script | taking in, counting, comparing, choosing, showing, refusing a known failed approach, moving the order |
+| the model, by instruction | noticing a correction of yours, naming a cause, judging a record, following it, `--helped` and `--misled` |
+
+Claude Code's own memory is another one: the model writes it as it likes, and its index is loaded in every session. Keep personal habits there and what has to do with this code here.
+
+`export --general` prints only records marked `--general`, without paths. `import` takes them in as guesses: what is true elsewhere has to prove itself here. Nothing is carried over by itself.
+
+For a later phase that improves skills: `experience.mjs skills` prints `{version, candidates: [{id, lesson, when, why, extends, confidence, evidence, usage}]}`, what came back in three or more tasks. It writes no skill. `attempts.jsonl` has per task `state`, `tries` (`did`, `failed`, `type`: limit, dependency, size, gate, criterion, checks, other), `level`, `choice`, `because`, `cause`, `assumptions`, `lines`, `commits`, `lessons`, `skills`. Both logs keep the newest 2000 entries.
 
 ## Limits
 - `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.
+- Memory compares words, so it misses a contradiction in other words and can keep the same thing twice. It is lost with the clone, except for what was shared. Two sessions that write at the same moment: the later one wins. Whether a lesson helped is what the agent reports.
 - `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists, not that the conclusion is right, and the ratings are the agent's.
 - The places `look` names come from patterns for common languages and frameworks; an unusual project gets fewer of them.
 - The backlog is in this clone only. A new clone knows no earlier answers.
