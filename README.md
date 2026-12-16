@@ -79,7 +79,7 @@ How each part is enforced, every setting and the limits: [template/.ai-kit/READM
 | `ci`: GitHub workflow for the integrity and documentation gates | off |
 | `git-hooks`: pre-commit and pre-push for this clone | off |
 | `worktree-links`: new worktrees share the folders in `proofLinks`, such as `node_modules` | off |
-| `intelligence`: discovery, hard questions, improvement loops, plans, bounded autonomous work; new, see [ROADMAP.md](ROADMAP.md) | off |
+| `intelligence`: discovery, adaptive reasoning, hard questions, improvement loops, plans, bounded autonomous work; new, see [ROADMAP.md](ROADMAP.md) | off |
 | `trial`: model choice, `parallel-work` skill, instructions for the compaction summary; not proven yet, see [ROADMAP.md](ROADMAP.md) | off |
 
 The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.
@@ -106,13 +106,14 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 |---|---|---|---|
 | Find what is worth building, improving or removing, keep it in a ranked backlog, and write the task | `improve-codebase` | `discover.mjs`, with `perspectives.mjs`, `backlog.mjs`, `hygiene.mjs` and `quality.mjs` | an idea without a true quote from the project, one that exists already, and one that was rejected or done |
 | Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
+| Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
 | Remember lessons | all | `memory.mjs`, file `LESSONS.md` | a lesson without a reason; keys |
 | Learn from repeated failures | `improve-codebase` | `learn.mjs` | it only proposes; `--effect` shows whether a lesson helped |
 | Develop by itself for one batch: choose, build, judge, keep or take back, go on | `autopilot`, started only by you | `autopilot.mjs`, with `limits.mjs` | everything outside the limits in `autonomy`; work without proof; a push |
 
-Run history, plans and cases are inside `.git`, on this machine only.
+Run history, plans, decisions and cases are inside `.git`, on this machine only.
 
 ### Let it develop
 1. Say once what it may do, in `.ai-kit/config.json`, and commit that:
@@ -129,6 +130,7 @@ Run history, plans and cases are inside `.git`, on this machine only.
 |---|---|---|---|
 | Model routing | an agent call can name a model; the auditor's is fixed in its file | - | which model for which work (`trial`) |
 | Choosing and combining skills | loads a skill when its description fits; runs `investigate` in a separate context | unreviewed or unverified work is sent back and not merged, whichever skill was used | the order of skills, and when `investigate` is worth it |
+| How much thinking a task gets | - | the level, and that a run hands in its decision before `done` | the quality of the options and the criticism |
 | Output filtering | shortens very long output | `verify.mjs` for a failed check; `run.mjs` when it is used | using `run.mjs` for long commands |
 | Compaction | writes the summary | branch state and notes return afterwards | what the summary must keep (`trial`) |
 | Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run | splitting work between them (`trial`) |

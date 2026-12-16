@@ -44,6 +44,12 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Task and Prompt Generation | `discover.mjs brief`, `prompt`, `next --json` | a generated task done by a session that knew nothing else |
 | Recursive Development Engine (phase 2) | `autopilot`, `autopilot.mjs`, `limits.mjs` | a batch in a real product; a task in a live session that fails and is taken back; whether the next choices get better by what a run learned |
 | Autonomy modes and limits (phase 2) | `autonomy`, the guard hook | a live session that runs into a limit; a batch in the mode `assisted` with an owner |
+| Adaptive Reasoning, Complexity and Risk Assessment (phase 3) | `reason.mjs`, `assess` | whether the level fits: the limits between the levels are a guess, seen on nine entries of this kit |
+| Generate, Criticise, Refine; Alternative Evaluation (phase 3) | `weigh-options`, `reason.mjs decide` and `critique` | the same tasks with and without it: is the result better, and what does it cost? A decision with an independent `advisor` |
+| Assumption Verification (phase 3) | `decide`, `beliefs` | a false belief that was caught before something was built on it |
+| Creative Product Reasoning (phase 3) | `basis` in `backlog.mjs`, questions in `perspectives.mjs` | an original idea that an owner wanted |
+| Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
+| Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
 
@@ -60,8 +66,19 @@ Ideas taken from others, without their code: [autoresearch](https://github.com/u
 
 Known limits: one run per clone at a time; a file written by a script is judged only at the end of its task; time is checked between steps; cost is not measured; an agent rates its own ideas, and only the proof is checked.
 
+### Phase 3, what was tried
+By script and in tests: the choice of the level, every refusal of a draft or criticism, the reopened decision after a failure, the limits. By the session that wrote it, on a clone of this kit: a real mistake (the kit's own documents were reported to the owner as false statements of the project) went through the cycle and was assessed as *direct*; and one open question went through two rounds at the level *advanced*, where the criticism found that the question the owner confirms did not say how size is judged. It says so now. That is two cases and no proof that reasoning got better.
+
+Not seen: a live session that uses `reason.mjs` without having written it, an `advisor` as critic, a failure followed by another approach outside of the tests, what it costs in tokens.
+
+An independent agent reviewed the hooks of the run twice, by attacking installed copies. The first time it got around the limits in five serious ways, among them a commit without its task line, another branch, and a command behind `timeout`. The second time these were closed and two serious ones were left: a commit under the name of another task, and a forbidden command written down as a check. Both are closed, each with a test that refuses it. What stays open is what a guard that reads commands cannot see: a script that hides what it does. `done` looks at the commits for that.
+
+Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (the cause before the repair; after repeated failures question the approach and not the detail), [ECC](https://github.com/affaan-m/ECC) (advisers get the question and not the conversation; when not to ask them), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (assumptions graded by proof, look for what is missing, serious findings with evidence). Not taken: three or more agents for every decision, loops until a critic agrees, approval of every design.
+
+Open for phase 4, which is not begun: `attempts.jsonl` and `reasoned.jsonl` hold what was tried, why it failed, what was chosen and believed; `beliefs()` gives it back by place. Decisions stay in this clone and are lost with it.
+
 ## Next
-1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail. Compare its report with what the owner thinks of the changes.
+1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
 3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
 4. **Take the backlog along.** Export and import of answers, for a new clone or a cloud session.
