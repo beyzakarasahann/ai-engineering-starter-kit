@@ -44,7 +44,11 @@ export const DEFAULTS = {
   // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
   discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
   // reason.mjs: rounds of criticism for one decision, and how many advisor agents it may suggest (0 to 3).
-  reasoning: { maxRounds: 2, maxAdvisers: 2 },
+  // maxSkills, maxSkillChars: skills named for one task, and the room they may take together.
+  reasoning: { maxRounds: 2, maxAdvisers: 2, maxSkills: 3, maxSkillChars: 7000 },
+  // evolve.mjs: separate tasks before something is proposed, proposals per run, tasks under trial before a
+  // version counts as evaluated, characters of a skill, proposals kept.
+  evolution: { minTasks: 3, perRun: 2, minTrials: 3, maxChars: 3000, max: 60 },
   // What a run of autopilot.mjs may do. mode: discovery (changes nothing), assisted (entries the owner
   // accepted) or autonomous. kinds: types of discover.mjs, "*" for all; the ones that add functions are not
   // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.

@@ -125,9 +125,10 @@ export function barredCommand([command, ...args], l) {
   if (name === 'gh' && group && !['status', 'search'].includes(group) && !READS_GH.test(action ?? '')) return 'a run changes nothing on GitHub'
   if (args[0] === '-m' && /^pip/.test(args[1] ?? '') && /^python/.test(name)) return barredCommand(args.slice(1), l)
   if (changesPackages(name, words)) return 'a run neither changes dependencies nor publishes'
-  const script = args.findIndex((a) => /(^|\/)(autopilot|discover)\.mjs$/i.test(a))
+  const script = args.findIndex((a) => /(^|\/)(autopilot|discover|evolve)\.mjs$/i.test(a))
   if (script >= 0 && /autopilot/i.test(args[script]) && args[script + 1] === 'start') return 'a run does not extend itself'
   if (script >= 0 && /discover/i.test(args[script]) && args[script + 1] === 'accept') return 'the owner accepts entries, not the run'
+  if (script >= 0 && /evolve/i.test(args[script]) && ['trial', 'activate', 'rollback'].includes(args[script + 1])) return 'a run writes candidates; the owner decides what is tried and what becomes active'
   if (l.mode === 'discovery' && ['commit', 'add', 'merge', 'rebase', 'reset', 'restore', 'checkout', 'switch', 'stash', 'revert'].includes(sub)) return 'the mode is discovery, which changes nothing'
   return null
 }

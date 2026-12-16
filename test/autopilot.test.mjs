@@ -315,3 +315,27 @@ test('installed: what one task taught reaches a later one, in another run, and c
   assert.match(r.node('.ai-kit/memory.mjs', ['show', lesson]).out, /"given": 1,\s+"helped": 1/)
   assert.match(r.node('.ai-kit/experience.mjs', ['effect']).out, /no proof that lessons help/)
 }))
+test('installed: a wording on trial reaches one task of a run and not the next, and the report says what to improve', () => using(CODE, (r) => {
+  const { begin, pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', maxTasks: 2 })
+  const evolve = (...args) => r.node('.ai-kit/evolve.mjs', args).out
+  const commits = [1, 2, 3].map((n) => { r.run('commit', '-q', '--allow-empty', '-m', `fix ${n}`); return r.run('rev-parse', 'HEAD').trim() })
+  propose([idea(0), idea(1)])
+  const id = /noted (\w+)/.exec(evolve('note', 'Repairs stop at the place where it shows', '--kind', 'improve prompt', '--target', 'method:bug', '--from', commits.join(',')))[1]
+  r.write('.git/d.json', { text: 'Make it fail first, in a test. Name the cause in one sentence, then repair that and look for it elsewhere.', expects: 'fewer second repairs', applies: { kinds: ['bug', 'user experience', 'reliability'] } })
+  const draft = evolve('draft', id, '.git/d.json')
+  assert.match(draft, /CANDIDATE/)
+  assert.doesNotMatch(draft, /BLOCKED/)
+  assert.match(evolve('trial', id), /EXPERIMENTAL/)
+  const seen = []
+  seen.push(/Name the cause in one sentence/.test(begin().out))
+  assert.equal(state().tasks.at(-1).trial, id)
+  assert.match(r.hook('guard.mjs', { session_id: 's1', tool_name: 'Bash', tool_input: { command: `node .ai-kit/evolve.mjs activate ${id}` }, cwd: r.dir }).out, /the owner decides|permissionDecision/)
+  const first = open()
+  work('hello')
+  const next = pilot('done', first, '--did', 'exact word').out
+  seen.push(/Name the cause in one sentence/.test(next))
+  assert.equal(state().tasks.at(-1).trial, null)
+  assert.deepEqual(seen, [true, false])
+  assert.equal(r.node('.ai-kit/evolve.mjs', ['activate', id, '--why', 'the run wants it so']).code, 2, 'nothing evaluated yet')
+  assert.match(evolve('show', id), /EXPERIMENTAL[\s\S]*with it 1 of 1 tasks/)
+}))

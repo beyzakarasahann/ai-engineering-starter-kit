@@ -10,8 +10,7 @@
 //   node .ai-kit/reason.mjs critique <file|->   what speaks against it: {"by", "looked": [...], "findings": [{"aspect", "finding", "serious", "source"}]}
 //   node .ai-kit/reason.mjs settle --why "..."  goes on although an objection stands; not where it cannot be undone
 //   node .ai-kit/reason.mjs show [<task>] | list
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { DEPENDENCIES, MANIFESTS, ROOT, config, isMain, isTest, matches } from './lib.mjs'
 import { badSource } from './case.mjs'
 import { lessons, line, relevant, unproved, wordsOf } from './memory.mjs'
@@ -57,37 +56,6 @@ export function assess(f, c = config()) {
   if (f.failures >= 2) hard.push(`${f.failures} approaches failed here already`)
   const level = hard.length || points >= 5 ? 'advanced' : points >= 2 ? 'structured' : 'direct'
   return { level, why: [...hard, ...why], hard: hard.some((h) => !/approaches failed/.test(h)) }
-}
-
-/** The skills a task can use, at most three, and only those that are installed. Nothing is loaded by this. */
-export function skillsFor(f, level, root = ROOT) {
-  const installed = skills(root)
-  const out = []
-  const add = (name, why) => { if (installed.some((s) => s.name === name) && !out.some((s) => s.name === name)) out.push({ name, why }) }
-  if (f.kind === 'performance') add('optimize', 'only a measured gain is kept')
-  if (f.failures >= 2 || (['repeated failure', 'repaired again and again', 'unstable check'].includes(f.kind) && level !== 'direct')) add('hard-question', 'the cause is not known yet, and more than one is plausible')
-  if (f.effort >= 4 || f.requirements > 4) add('plan-work', 'several steps, each with its own check')
-  if (level === 'advanced') add('weigh-options', 'the choice matters more than the typing')
-  if (f.users >= 4) add('investigate', 'what depends on it, without reading all of it here')
-  for (const l of f.learned ?? []) if (l.skill) add(l.skill, l.why)
-  // A skill of the project itself, when its description speaks of the same things.
-  const about = wordsOf(`${f.title ?? ''} ${f.problem ?? ''} ${(f.files ?? []).join(' ')}`)
-  for (const s of installed.filter((x) => !KIT_SKILLS.has(x.name) && !x.manual)) {
-    const common = [...wordsOf(`${s.name} ${s.description}`)].filter((w) => about.has(w))
-    if (common.length >= 3) add(s.name, `its description speaks of ${common.slice(0, 3).join(', ')}`)
-  }
-  return out.slice(0, 3)
-}
-const KIT_SKILLS = new Set(['autopilot', 'finish-batch', 'hard-question', 'improve-codebase', 'investigate', 'optimize', 'parallel-work', 'plan-work', 'remember', 'weigh-options', 'engineering-auditor'])
-function skills(root) {
-  const dir = join(root, '.claude/skills')
-  if (!existsSync(dir)) return []
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name, 'SKILL.md')
-    if (!existsSync(path)) return []
-    const head = /^---\n([\s\S]*?)\n---/.exec(readFileSync(path, 'utf8'))?.[1] ?? ''
-    return [{ name, description: /^description:\s*(.+)$/m.exec(head)?.[1] ?? '', manual: /^disable-model-invocation:\s*true/m.test(head) }]
-  })
 }
 
 /** Two texts that say the same in slightly other words. Compares words, not meaning. */

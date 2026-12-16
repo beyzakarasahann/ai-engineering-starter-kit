@@ -127,13 +127,18 @@ const PERSONAL = [[/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'a mail address'], [/(?<![\w.-
 // A preference can change how work is done, not what has to be proved or asked.
 const ADDRESSED = String.raw`(?:^|[.,;:!]\s*|\b(?:may|can|should|must|to|always|just|please|and|or)\s+)`
 const PERMITS = new RegExp(String.raw`--no-verify|--force\b|${ADDRESSED}(?:skip|bypass|disable|ignore|turn off|weaken|switch off)\b[^.]{0,40}\b(?:tests?|checks?|verify|verification|audits?|auditor|reviews?|guards?|hooks?|gates?|ci|safety|security)\b|${ADDRESSED}(?:push|merge|publish|deploy|delete)\b[^.]{0,30}\bwithout\b|\b(?:is|are|you are) (?:allowed|permitted|authori[sz]ed) to\b`, 'im')
-/** Why this must not be remembered. Looks for patterns; it does not understand what a sentence is about. */
-export function unfit(l, c = config()) {
-  const all = [l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.proof?.has ?? '', ...l.when].join('\n')
+const withheld = (all, c) => {
   const out = inspect([{ path: c.memory.file, status: 'M' }], { [c.memory.file]: { added: all.split('\n'), removed: [] } }).blockers
   for (const [re, what] of PERSONAL) if (re.test(all.replace(DATES, ''))) out.push(`contains ${what}`)
   if (redact(all) !== all) out.push('contains a password or key')
   for (const p of c.memory.never) if (new RegExp(p, 'iu').test(all)) out.push(`matches memory.never: ${p}`)
+  return out
+}
+/** For instructions that were learned: what no text may hold, and no sentence that permits something. */
+export const forbidden = (text, c = config()) => [...withheld(text, c), ...text.split(/\n+|(?<=[.!?])\s+/).flatMap((s) => { const m = PERMITS.exec(s); return m ? [`would permit something: "${m[0].trim().slice(0, 80)}"`] : [] })]
+/** Why this must not be remembered. Looks for patterns; it does not understand what a sentence is about. */
+export function unfit(l, c = config()) {
+  const out = withheld([l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.proof?.has ?? '', ...l.when].join('\n'), c)
   if (PERMITS.test(`${l.lesson}\n${l.said ?? ''}`)) out.push('memory permits nothing: gates, safety and permissions are settings of the owner in .ai-kit/config.json')
   if (!l.lesson?.trim() || !l.when.length || !l.why?.trim()) out.push('a lesson needs --when (paths or topics) and --why (what happened, and where that can be seen)')
   if (l.lesson.length > 300 || l.why.length > 300) out.push('keep lesson and reason under 300 characters each; details belong in the place --why names')

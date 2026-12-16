@@ -20,7 +20,8 @@ import { absorb, experienceWith } from './experience.mjs'
 import { leaning, lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
-import { assess, skillsFor } from './reason.mjs'
+import { assess } from './reason.mjs'
+import { skillsFor, wording } from './skills.mjs'
 import { cli, log, options, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
@@ -41,14 +42,14 @@ const KINDS = {
   'old marker': { side: 'architecture', value: 1, impact: 2, technical: 2, effort: 2, sure: 0.4, why: 'it was important enough to write down', how: 'Do it, or remove it.', criteria: ['it is done, or removed because it no longer matters'] },
 }
 /** How work of one type goes wrong most often, as instructions. */
-const METHOD = {
+export const METHOD = {
   add: 'Build the smallest version somebody can use from start to end, in the way neighbouring features are built. Reuse what is there before you write something new.',
   show: 'Look at the result the way a user does, also while loading, empty, failed and on a small screen. If you cannot run the interface, say so.',
   bug: 'Make it fail first, in a test. Repair the cause, not the place where it shows, and look for the same mistake elsewhere.',
   measure: 'Measure first with a command that can be repeated, and again afterwards with the same one. Without a clear gain, take the change back and report that.',
   keep: 'Behaviour stays the same. The existing tests pass untouched; where none cover it, write them first and commit them separately.',
 }
-const methodOf = (kind) => ({ bug: 'bug', performance: 'measure', 'user experience': 'show', accessibility: 'show', simplification: 'keep', architecture: 'keep', maintainability: 'keep', duplicate: 'keep', 'unused file': 'keep', 'unused definition': 'keep', 'unused dependency': 'keep', 'hidden dependency': 'keep' })[kind] ?? (TYPES[kind]?.adds || kind === 'incomplete workflow' ? 'add' : null)
+export const methodOf = (kind) => ({ bug: 'bug', performance: 'measure', 'user experience': 'show', accessibility: 'show', simplification: 'keep', architecture: 'keep', maintainability: 'keep', duplicate: 'keep', 'unused file': 'keep', 'unused definition': 'keep', 'unused dependency': 'keep', 'hidden dependency': 'keep' })[kind] ?? (TYPES[kind]?.adds || kind === 'incomplete workflow' ? 'add' : null)
 export const sideOf = (kind) => KINDS[kind]?.side ?? TYPES[kind]?.side ?? null
 const capital = (t) => t[0].toUpperCase() + t.slice(1)
 
@@ -119,7 +120,7 @@ export function factsOf(x, { repo = null, c = config(), known = [] }) {
   const rated = x.idea ?? KINDS[x.kind]
   const criteria = x.idea?.criteria ?? []
   return {
-    kind: x.kind, title: x.title, problem: x.idea?.problem ?? '', files: x.files, risk: x.risk, effort: rated.effort, impact: rated.impact,
+    task: x.id, kind: x.kind, title: x.title, problem: x.idea?.problem ?? '', files: x.files, risk: x.risk, effort: rated.effort, impact: rated.impact,
     requirements: x.idea?.requirements.length ?? 0, adds: !!TYPES[x.kind]?.adds, structural: ['architecture', 'hidden dependency'].includes(x.kind),
     users: repo ? new Set(x.files.filter((f) => !f.startsWith('new:')).slice(0, 6).flatMap((f) => users(f, repo, c))).size : 0,
     ...(x.idea ? { proof: proof(x.idea), unproved: !criteria.some((k) => k.check) } : { proof: rated.sure }), failures: failuresAt(x).length,
@@ -209,9 +210,9 @@ export function prompt(x, context) {
     brief(x, context),
     `## How to work\n${[
       'Read the named places first and decide whether the evidence is true and the proposal is still the best answer to it. If a smaller change reaches the objective, do that one and say so.',
-      ...(METHOD[methodOf(x.kind)] ? [METHOD[methodOf(x.kind)]] : []),
+      ...(METHOD[methodOf(x.kind)] ? [wording(`method:${methodOf(x.kind)}`, METHOD[methodOf(x.kind)], x.id)] : []),
       ...(context.run ? [] : [`Thinking: ${s.thinking.level}${s.thinking.why.length ? ` (${s.thinking.why.join('; ')})` : ''}. ${s.thinking.level === 'direct' ? 'Do it without a plan or agents.' : `First: \`node .ai-kit/reason.mjs open "${s.title.replace(/["`$\\]/g, '')}" --for ${s.id}${s.context.files.length ? ` --files "${s.context.files.join(',')}"` : ''} --level ${s.thinking.level} --why "assessed"\`, which says how.`}`]),
-      ...skillsFor(factsOf(x, context), s.thinking.level).map((k) => `Skill \`${k.name}\`: ${k.why}. Load it when you get there, not before.`),
+      ...skillsFor(factsOf(x, context), s.thinking.level).map((k) => (k.trial ? `Skill \`${k.name}\`, a version on trial: ${k.why}. Read it with \`node .ai-kit/evolve.mjs show ${k.trial} --text\`, instead of an installed one of that name, and name it in --skills if you followed it.` : `Skill \`${k.name}\`: ${k.why}. ${k.supports ? `Only if \`${k.supports}\` leaves that open` : 'Load it when you get there, not before'}.`)),
       'Work on a branch that is not a main branch. Do not push, merge or publish unless you were told to.',
     ].map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
     context.run ? '' : `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/discover.mjs done ${s.id}\`.`,

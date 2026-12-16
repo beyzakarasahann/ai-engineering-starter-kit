@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { admit, basisOf, refusals } from '../template/.ai-kit/backlog.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
-import { alike, assess, beliefs, failed, main, merit, open, skillsFor, weaknesses } from '../template/.ai-kit/reason.mjs'
+import { alike, assess, beliefs, failed, main, merit, open, weaknesses } from '../template/.ai-kit/reason.mjs'
+import { skillsFor } from '../template/.ai-kit/skills.mjs'
 import { using } from './helpers.mjs'
 
 const C = DEFAULTS

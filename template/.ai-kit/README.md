@@ -62,6 +62,10 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.maxTasks`, `maxMinutes`, `maxLines`, `maxAttempts`, `maxFailures`, `maxLooks` | kept tasks, time, changed lines without tests, tries per task, failed tasks in a row, looks without a result | 5, 90, 400, 2, 3, 2 |
 | `autonomy.maxSteps` | commands and edits of one run | 500 |
 | `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
+| `reasoning.maxSkills`, `reasoning.maxSkillChars` | skills named for one task, and the room they may take together | 3, 7000 |
+| `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
+| `evolution.minTrials` | tasks finished with a version on trial, and as many without it, before it counts as evaluated | 3 |
+| `evolution.maxChars`, `evolution.max` | size of a generated skill; candidates kept | 3000, 60 |
 
 ## Learning and planning
 Each script explains its commands in its first lines.
@@ -72,6 +76,8 @@ Each script explains its commands in its first lines.
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
+| `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
+| `skills.mjs` | which installed skills serve one task, and where two of them say the opposite or the same. No command of its own |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
 | `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `decide`, `critique`, `settle`, `show`, `list` |
 | `autopilot.mjs`, `limits.mjs` | the development cycle within `autonomy`; `status`, and `halt` from any terminal |
@@ -174,6 +180,40 @@ Claude Code's own memory is another one: the model writes it as it likes, and it
 `export --general` prints only records marked `--general`, without paths. `import` takes them in as guesses: what is true elsewhere has to prove itself here. Nothing is carried over by itself.
 
 For a later phase that improves skills: `experience.mjs skills` prints `{version, candidates: [{id, lesson, when, why, extends, confidence, evidence, usage}]}`, what came back in three or more tasks. It writes no skill. `attempts.jsonl` has per task `state`, `tries` (`did`, `failed`, `type`: limit, dependency, size, gate, criterion, checks, other), `level`, `choice`, `because`, `cause`, `assumptions`, `lines`, `commits`, `lessons`, `skills`. Both logs keep the newest 2000 entries.
+
+### How the way of working improves
+**what it taught** → what came back → a candidate → checked form → trial → counted → your yes → active → watched
+
+`node .ai-kit/evolve.mjs` shows both what is worth improving and where each candidate stands. The end of a run names at most `evolution.perRun`.
+
+| Comes back | Proposed |
+|---|---|
+| a lesson from three tasks, at more than one place | a new skill, or an improvement of the one that speaks of it already |
+| the same failure at one place, in a check or in reviews | a test or check, and no text |
+| the same failure in one kind of work; tasks that were skipped or given up | another wording of that kind of task |
+| failures that go on although the advice for them was shown | another advice |
+| two skills that went well together in five tasks | one that hands over to the other |
+| a skill whose tasks mostly failed; a wish you had to repeat three times | an improvement of it |
+| you agreed to every entry of a kind; a record that only misled | for you to settle |
+| a text that is long, contradicts itself, repeats another or does not say when it is meant | a correction, without a claim that it did harm |
+
+One task is never enough, a skill whose tasks went well is left alone, and what was turned down comes back only with twice the evidence. A cause that only a reader of the history can see is entered with `note`, from at least three commits, tasks or lessons that exist.
+
+| State | Means | Who |
+|---|---|---|
+| candidate | written; loaded nowhere; the script checked its form or says what blocks it | an agent, also in a run |
+| experimental | runs give it to every other task it fits; nothing is installed | you are asked |
+| evaluated | enough tasks were finished with it and without it, or a comparison was handed in | counted |
+| active | written to `.claude/skills` or `.claude/agents` and not committed, or the wording is in force in this clone | you are asked; never in a run |
+| deprecated, rejected | taken back, what was there before is restored; or turned down with the reason | you are asked; anybody |
+
+- **The check of the form** refuses: a permission, a loosened check, a command that the guard would refuse or ask about, one that runs on opening, other frontmatter than name and description, a lost sentence about checks, the owner or a limit, a contradiction to `CLAUDE.md` or another skill, a copy of one, missing scripts, too few sources, conditions that do not fit its own tasks and cases. It refuses rather too much. It cannot see every wording: read the text before you agree to a trial.
+- **The numbers** compare tasks accepted at the first try. The halves are taken in turns, but three against three is a sign and no proof. *Worse* is not activated; *no clear difference* only with a reason, unless the change makes something shorter.
+- **Closed**: `finish-batch`, `autopilot`, `evolve-skills` and the auditors are only named, for you to change. Limits, criteria and checks of a task are no part of a wording.
+- **An activated file** is yours: an update of the kit treats it as changed by you, and uninstalling leaves it. Roll it back first if you do not want to keep it.
+- **For a program that improves by itself**: `export <id>` prints baseline, candidate, conditions, cases and numbers as `version: 1`; `result <id> <file>` takes `{version, candidateVersion, by, cases: [{id, baseline, candidate}]}`. Only a trial takes results, and they activate nothing.
+
+**Which skills a task gets.** One leads. Another is named only if it adds a part the first one lacks, contradicts it nowhere and fits into `reasoning.maxSkillChars`; it is opened only if the first leaves that open.
 
 ## Limits
 - `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.

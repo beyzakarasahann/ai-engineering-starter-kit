@@ -11,6 +11,7 @@ import { ROOT, config, git, isMain } from './lib.mjs'
 import { proposals, repeated } from './learn.mjs'
 import { confidence, lessons, put, replace } from './memory.mjs'
 import { alike, chosenOf, doubts } from './reason.mjs'
+import { wording } from './skills.mjs'
 import { cli, load, options, readLog, save } from './state.mjs'
 
 const MOST = 25
@@ -19,7 +20,7 @@ const placesOf = (files) => [...new Set((files ?? []).map((f) => f.replace(/^new
 const told = (text) => (text ?? '').trim().split(/\s+/).length >= 4
 
 /** What kind of failure comes back usually means for the way of working, not for the one change. */
-const STRATEGY = {
+export const STRATEGY = {
   limit: 'look first which files the goal needs; if one of them is closed, block at once',
   dependency: 'look at what is installed before you design anything',
   size: 'plan the smallest part that is useful alone, before the first change',
@@ -55,12 +56,12 @@ export function recall({ id, files = [], kind, failed, type }, attempts = readLo
   if (!before.length) return null
   const solved = attempts.filter((a) => a.state === 'done' && before.some((t) => t.id === a.id))
   const pattern = patterns([...attempts, { id: id ?? 'now', title: '', kind, files, at: new Date().toISOString(), tries: [{ did: '', failed, type }] }]).find((p) => p.type === type && p.word === 'recurring' && (p.kind === kind || places.includes(p.place)))
-  return { tasks: [...new Set(before.map((t) => t.id))], tried: before.slice(-5).map(({ did, failed: f }) => ({ did, failed: f })), worked: solved.slice(-2).map((a) => a.choice ?? a.tries.at(-1)?.did).filter(Boolean), pattern: pattern ? { word: 'recurring', strategy: pattern.strategy } : { word: 'isolated' } }
+  return { tasks: [...new Set(before.map((t) => t.id))], tried: before.slice(-5).map(({ did, failed: f }) => ({ did, failed: f })), worked: solved.slice(-2).map((a) => a.choice ?? a.tries.at(-1)?.did).filter(Boolean), pattern: pattern ? { word: 'recurring', strategy: wording(`strategy:${type}`, pattern.strategy, id) } : { word: 'isolated' } }
 }
 export const recallText = (r) => !r ? '' : [
   `SEEN BEFORE in ${r.tasks.length} other task(s) (${r.pattern.word}${r.pattern.word === 'recurring' ? ': the way of working is the problem, not this one change' : ''}).`,
   ...r.tried.map((t) => `- did not work: ${short(t.did)} -> ${short(t.failed)}`), ...r.worked.map((w) => `- worked in the end: ${short(w, 200)}`),
-  r.pattern.strategy ? `Another strategy: ${r.pattern.strategy}.` : '',
+  r.pattern.strategy ? `Another strategy: ${r.pattern.strategy.replace(/\.$/, '')}.` : '',
 ].filter(Boolean).join('\n')
 /** What earlier work of this kind says about how much thinking it needs. Counted over separate tasks. */
 export function experienceWith(x, attempts = readLog('attempts')) {

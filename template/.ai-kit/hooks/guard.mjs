@@ -255,12 +255,17 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
   return found.find((f) => f?.decision === 'deny') ?? found.find((f) => f) ?? null
 }
 
-/** The two places where the owner gives a yes: that a run may work alone, and that an entry is to be built. */
+/** Where the owner gives a yes: that a run may work alone, that an entry is to be built, that instructions change. */
 function judgeStart(args, settings) {
-  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory)\.mjs$/i.test(a))
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve)\.mjs$/i.test(a))
   if (i < 0) return null
   const [command, ...rest] = args.slice(i + 1)
   if (/memory\.mjs$/i.test(args[i])) return command === 'forget-all' ? ask('Removes everything that was learned in this clone, for good.') : null
+  if (/evolve\.mjs$/i.test(args[i])) {
+    if (command === 'trial') return ask('Puts learned instructions on trial: runs give them to every other task they fit. Nothing is installed. To read them first: node .ai-kit/evolve.mjs show <id>')
+    if (command === 'activate') return ask('Makes learned instructions permanent: a skill or agent file is written, or the wording of a kind of task changes. To see the text and what is known about it: node .ai-kit/evolve.mjs show <id>')
+    return command === 'rollback' ? ask('Takes learned instructions back and restores what was there before.') : null
+  }
   if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
   if (command !== 'start') return null
   // Only this form can never change anything, whatever the settings of the checkout say that it runs in.

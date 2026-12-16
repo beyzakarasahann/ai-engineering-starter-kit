@@ -21,6 +21,7 @@ import { run as integrity } from './integrity.mjs'
 import { LEVEL, barred, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
+import { assign, report as evolution } from './evolve.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
 import { lessons, used, wordsOf } from './memory.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
@@ -215,6 +216,8 @@ export function tokensOf(run, transcripts = sessions().map((s) => s.transcript))
 }
 const row = (t) => `${t.state.padEnd(8)} ${t.id} ${t.title}${t.why ? ` - ${t.why}` : ''}`
 /** Closes the run. @returns the report, which is also kept. */
+/** A help for the owner: what goes wrong in it must not cost the report. */
+const evolving = () => { try { return evolution() } catch (error) { return [`not looked at: ${error.message}`] } }
 function finish(run, stop, code = 1) {
   const s = survey({ until: run.from })
   const l = run.limits
@@ -238,6 +241,7 @@ function finish(run, stop, code = 1) {
     part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),
     part('Kept although an objection stands', finished(run, 'done').flatMap((t) => { const d = decisionOf(t.id)?.settled?.despite; return d ? [`${t.id}: ${d}`] : [] })),
     part('Learned', [...new Set(run.tasks.flatMap((t) => t.learned ?? []))]),
+    part('The way of working', evolving()),
     part('Changed beyond the places the task named', finished(run, 'done').flatMap((t) => (t.unexpected ?? []).map((f) => `${t.id}: ${f}`))),
     open ? `Left open, with its changes: ${open.id} ${open.title}` : '',
     l.mode === 'discovery' ? part('Best entries', rest.slice(0, 5).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)) : '',
@@ -305,6 +309,7 @@ function advance(run) {
     run.idle = 0
     t.lessons = specification(x, s).context.lessonIds
     used(t.lessons)
+    t.trial = assign(t)
     consider(t, x, s)
     keep(run)
     return { text: handOut(run, t, x, s) }
