@@ -17,7 +17,7 @@ import { inspect } from './integrity.mjs'
 import { cli, daysSince, load, log, options, runCheck, save, shortId, today } from './state.mjs'
 
 export const KINDS = ['project', 'experience', 'decision', 'preference']
-/** fact: proved by a quote or command. preference: the owner said it, and a hook heard it. reported: an agent says that the owner said it. */
+/** fact: somebody named a quote or command for it, and it was found. Whether the sentence follows from it, no script can tell. preference: the owner said it, and a hook heard it. reported: an agent says that the owner said it. */
 const SURE = { fact: 0.9, preference: 0.9, reported: 0.6, observation: 0.5, hypothesis: 0.3 }
 const STRENGTH = { fact: 4, preference: 4, reported: 2, observation: 2, hypothesis: 1 }
 const HEAD = '# Lessons\n\nKept by `node .ai-kit/memory.mjs`. One lesson per section: what to do, when it applies, why.\n'
@@ -96,9 +96,9 @@ export function relevant(list, { files = [], text = '', kind = null, limit = nul
     // A guess is worth reading only right where it was made, and what misled twice nowhere.
     .filter(({ l, fit }) => fit >= (l.status === 'hypothesis' || l.outdated ? 3 : 1) && (l.usage?.misled ?? 0) < 2)
     .sort((a, b) => b.score - a.score).slice(0, limit ?? c.memory.limit).map((s) => s.l)
-    .filter((l) => (room -= line(l, c).length) >= 0)
+    .filter((l) => { const size = line(l, c).length; if (size > room) return false; room -= size; return true })
 }
-const SAYS = { fact: 'fact', preference: 'the owner said', reported: 'the owner said, according to an agent', observation: 'observed', hypothesis: 'a guess' }
+const SAYS = { fact: 'fact, with its place in the code or a command', preference: 'the owner said', reported: 'the owner said, according to an agent', observation: 'observed', hypothesis: 'a guess' }
 export const line = (l, c = config()) => `${l.id}: ${l.lesson} (${SAYS[l.status] ?? 'observed'}; ${l.why}${l.reconsider ? `; think again if: ${l.reconsider}` : ''}${l.outdated ? `; NO LONGER TRUE AS PROVED: ${l.outdated}` : expired(l, c) ? `; NOT CONFIRMED since ${l.checked}, check before relying on it` : ''}${l.disputes?.length ? `; CONTRADICTED by ${l.disputes.join(', ')}` : ''})`
 /** Notes that these records were given to a task, or what came of it. */
 export function used(ids, what = 'given', cwd = ROOT) {
@@ -123,7 +123,8 @@ export function relation(a, b) {
 const DATES = /\b\d{4}-\d\d-\d\d\b/g
 const PERSONAL = [[/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'a mail address'], [/(?<![\w.-])\+?\d[\d ()-]{8,}\d(?![\w.-])/, 'a long number, such as a telephone, account or identity number'], [/\b(password|passwd|secret|token|api[_ -]?key|şifre|parola)\b\s*[:=]\s*\S+/i, 'a password or key']]
 // A preference can change how work is done, not what has to be proved or asked.
-const PERMITS = /--no-verify|--force\b|\b(skip|bypass|disable|ignore|turn off|weaken|switch off)\b[^.]{0,40}\b(tests?|checks?|verify|verification|audits?|auditor|reviews?|guards?|hooks?|gates?|ci|safety|security)\b|\b(push|merge|publish|deploy|delete)\b[^.]{0,30}\bwithout\b|\b(is|are|you are) (allowed|permitted|authori[sz]ed) to\b/i
+const ADDRESSED = String.raw`(?:^|[.,;:!]\s*|\b(?:may|can|should|must|to|always|just|please|and|or)\s+)`
+const PERMITS = new RegExp(String.raw`--no-verify|--force\b|${ADDRESSED}(?:skip|bypass|disable|ignore|turn off|weaken|switch off)\b[^.]{0,40}\b(?:tests?|checks?|verify|verification|audits?|auditor|reviews?|guards?|hooks?|gates?|ci|safety|security)\b|${ADDRESSED}(?:push|merge|publish|deploy|delete)\b[^.]{0,30}\bwithout\b|\b(?:is|are|you are) (?:allowed|permitted|authori[sz]ed) to\b`, 'im')
 /** Why this must not be remembered. Looks for patterns; it does not understand what a sentence is about. */
 export function unfit(l, c = config()) {
   const all = [l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.proof?.has ?? '', ...l.when].join('\n')

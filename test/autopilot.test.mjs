@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { brake, failureOf, ineligible, pick, tokensOf } from '../template/.ai-kit/autopilot.mjs'
+import { brake, failureOf, nameOf, ineligible, pick, tokensOf } from '../template/.ai-kit/autopilot.mjs'
 import { judgeCommand, judgeRun } from '../template/.ai-kit/hooks/guard.mjs'
 import { carryOn } from '../template/.ai-kit/hooks/session.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
@@ -78,7 +78,12 @@ test('limits: a task that never ends is stopped in the middle, and what was writ
   assert.equal(tokensOf(run, [null, 'gone.jsonl']), 'Tokens: not measured.')
 }))
 test('a failure is named by what was counted, with what it usually means', () => {
-  for (const [text, type] of [['changes what it must not: a', 'limit'], ['changes dependencies: package.json', 'dependency'], ['300 changed lines; 20 were left', 'size'], ['weakens a check: a', 'gate'], ['criterion 1 "x": y fails', 'criterion'], ['verify does not pass:\n', 'checks'], ['?', 'other']]) assert.equal(failureOf(text).type, type, text)
+  for (const [text, type] of [['verify does not pass:\nnot ok 3 - totals\n# skipped 0', 'checks'], ['changes what it must not: a', 'limit'], ['changes dependencies: package.json', 'dependency'], ['300 changed lines; 20 were left', 'size'], ['weakens a check: a', 'gate'], ['criterion 1 "x": y fails', 'criterion'], ['verify does not pass:\n', 'checks'], ['?', 'other']]) assert.equal(failureOf(text).type, type, text)
+})
+test('a failure is named by the test that failed, or by the check when nothing says more', () => {
+  const said = (line) => nameOf(`verify does not pass:\nrisk: low\nPASS  documentation  0.1s\nFAIL  own  3.8s\n${line}`)
+  assert.match(said('87: not ok 15 - keeps no keys'), /not ok # - keeps no keys/)
+  assert.match(said('it printed this'), /FAIL {2}own/)
 })
 test('brake: every limit stops the run', () => {
   const done = (n, lines = 1) => Array(n).fill({ state: 'done', lines })

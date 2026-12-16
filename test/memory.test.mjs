@@ -17,7 +17,7 @@ test('memory: a fact needs its proof and ends with it; a guess stays a guess', (
   const m = on(r)
   assert.throws(() => m('add', 'Times are stored in UTC', '--when', 'src/**', '--why', 'read', '--at', 'src/a.js', '--has', 'zone = "CET"'), /does not contain/)
   assert.throws(() => m('add', 'A key is set here', '--when', 'src/**', '--why', 'read', '--at', '.env', '--has', 'KEY'), /private/)
-  assert.match(m('add', 'Times are stored in UTC', '--when', 'src/**', '--why', 'read', '--at', 'src/a.js', '--has', 'zone = "UTC"'), /\(fact;/)
+  assert.match(m('add', 'Times are stored in UTC', '--when', 'src/**', '--why', 'read', '--at', 'src/a.js', '--has', 'zone = "UTC"'), /\(fact, /)
   m('add', 'Perhaps the cache is slow', '--when', 'src/b.js', '--why', 'it felt so', '--guess')
   const [fact, guess] = all(r)
   assert.ok(confidence(fact, C) > 0.8 && confidence(guess, C) < 0.5)
@@ -62,6 +62,15 @@ test('memory: keeps no keys, people or permissions, and stays small', () => usin
   m('forget-all', '--yes')
   assert.equal(all(r).length, 0)
 }))
+test('memory: a description is no permission', () => using({ 'a.txt': '1' }, (r) => {
+  const m = on(r)
+  for (const text of ['Tests that ignore CI variables fail here', 'Guard asks before a push without upstream', 'Never skip the slow tests']) assert.match(m('add', text, '--when', 'a.txt', '--why', 'x'), /added/, 'a description permits nothing')
+}))
+test('memory: a record that is too long for the room does not hide the ones behind it', () => {
+  const record = (id, lesson, status) => ({ id, lesson, when: ['a.js'], why: 'x', status, checked: new Date().toISOString(), seen: 1 })
+  const shown = relevant([record('a', 'long '.repeat(40), 'fact'), record('b', 'short', 'observation')], { files: ['a.js'], c: { ...C, memory: { ...C.memory, maxChars: 100 } } })
+  assert.deepEqual(shown.map((l) => l.id), ['b'])
+})
 test('memory: sharing, export and import never carry a preference or a foreign fact', () => using({ 'a.txt': 'one\n' }, (r) => {
   const m = on(r)
   m('add', 'The first line is one', '--when', 'a.txt', '--why', 'read', '--at', 'a.txt', '--has', 'one')
@@ -152,7 +161,7 @@ test('learning: from decisions, answers of the owner, and what they took back', 
   absorb({ cwd: r.dir, c: C, now: new Date(Date.now() + 2000).toISOString() })
   const text = all(r).map((l) => `${l.kind}/${l.status}: ${l.lesson} | ${l.why} | ${l.reconsider}`).join('\n')
   assert.match(text, /decision\/observation: Where do totals come from\?: compute them on read \| .*not: b \(two truths\) \| not true: nobody needs history/)
-  assert.match(text, /project\/fact: a is always one/)
+  assert.match(text, /project\/observation: a is always one/)
   assert.match(text, /Not true here: totals are cached/)
   assert.match(text, /Decided against: Dark mode \| nobody here works at night/)
   assert.match(text, /Add b: passed every check and was taken back/)

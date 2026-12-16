@@ -97,8 +97,11 @@ export function fromDecision(item, source = `decision ${item.key}`) {
   const out = []
   const others = d.options.filter((o) => o.name !== d.choice)
   if (item.level === 'advanced' && others.length) out.push({ ...about, kind: 'decision', lesson: `${short(item.question, 90)}: ${short(chosenOf(item)?.how, 180)}`, why: `${short(d.because, 130)}; not: ${short(others.map((o) => `${o.name}${o.against ? ` (${o.against})` : ''}`).join(', '), 130)}`, reconsider: short(doubts(item).map((a) => `not true: ${a.text}`).join('; ') || d.fails, 150) })
+  // A quote shows that a line exists, and not that the sentence follows from it: learned by itself, this stays an
+  // observation, and it ends with the line. From work that went smoothly it would be a triviality.
+  const hard = item.level === 'advanced' || item.failures?.length > 0
   for (const a of d.assumptions ?? []) {
-    if (a.state === 'verified' && a.matters && a.at) out.push({ ...about, kind: 'project', lesson: short(a.text, 280), why: `proved for ${source}`, proof: { at: a.at, has: a.has } })
+    if (hard && a.state === 'verified' && a.matters && a.at && told(a.text)) out.push({ ...about, when: [...new Set([...when, ...placesOf([a.at.replace(/:\d+(-\d+)?$/, '')])])], kind: 'project', status: 'observation', lesson: short(a.text, 280), why: `quoted from ${a.at} for ${source}`, proof: { at: a.at, has: a.has } })
     if (a.state === 'contradicted' && told(a.text)) out.push({ ...about, kind: 'project', lesson: `Not true here: ${short(a.text, 270)}`, why: `${source}${a.source ? `: ${short(a.source, 150)}` : ''}` })
   }
   return out

@@ -22,7 +22,7 @@ import { LEVEL, barred, describe, dismiss, limitsOf, sessions, stepsOf } from '.
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
-import { used, wordsOf } from './memory.mjs'
+import { lessons, used, wordsOf } from './memory.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, log, options, readLog, runCheck, save, slug } from './state.mjs'
@@ -257,15 +257,21 @@ const FAILURES = [
   ['limit', /^changes what it must not/, 'The approach needs a place this run may not touch. Reach the goal without it, or block: that is for the owner.'],
   ['dependency', /^changes dependencies/, 'Use what is installed or the platform itself, or block.'],
   ['size', /changed lines; -?\d+ were left/, 'Do less: the smallest part that is useful alone.'],
-  ['gate', /^weakens a check|marked|skipped/, 'The check stays as it was. If it is wrong, show that and block.'],
+  ['gate', /^weakens a check/, 'The check stays as it was. If it is wrong, show that and block.'],
   ['criterion', /^criterion/, 'The change does not reach the goal yet, or the cause is another one. See what really happens before you change more.'],
   ['checks', /^verify/, 'Something that worked is broken. Find out who relies on it before you repair the place where it shows.'],
 ]
 export const failureOf = (text) => { const [type, , advice] = FAILURES.find(([, re]) => re.test(text)) ?? ['other', null, 'Read what was printed before you change anything.']; return { type, advice } }
+/** Of verify's output, the line that names the failing test says more than "FAIL" and the name of the check. */
+export function nameOf(failure) {
+  const inner = failure.replace(/^FAIL {2}.*\n/gm, '')
+  return signature('judged', /\bnot ok\b|✖|\w+Error\b/.test(inner) ? inner : failure).replace(/^judged: /, '')
+}
 const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, tried: failuresAt(x).filter((y) => y.id !== t.id).flatMap((y) => y.tries.filter((z) => z.failed)).slice(-6), ...a }) }
 function handOut(run, t, x, s) {
   const l = run.limits
-  const believed = beliefs(t.files, t.id).slice(-5)
+  const known = lessons().filter((y) => t.lessons?.includes(y.id))
+  const believed = beliefs(t.files, t.id).filter((a) => !known.some((y) => y.lesson.endsWith(a.text))).slice(-5)
   const tried = readLog('attempts').filter((a) => a.state !== 'done' && (a.id === t.id || a.files?.some((f) => t.files.includes(f)))).slice(-4)
   return [
     `# Run on ${run.branch}: task ${run.tasks.length}, ${l.maxTasks - finished(run, 'done').length} of ${l.maxTasks} left, ${Math.max(0, l.maxMinutes - minutesOf(run))} minutes, ${l.maxLines - linesOf(run)} lines`,
@@ -394,7 +400,7 @@ export function main(argv) {
     close(run, t, 'done')
     return after(`KEPT: ${t.title}. ${r.criteria.map((k, i) => `${i + 1}: ${k.result}`).join(', ')}; verify passed${r.unexpected.length ? `; also changed ${r.unexpected.join(', ')}` : ''}`)
   }
-  const failed = signature('judged', r.failures[0]).replace(/^judged: /, '')
+  const failed = nameOf(r.failures[0])
   const { type, advice } = failureOf(r.failures[0])
   t.attempts.push({ at: new Date().toISOString(), did: o.did, failed, type, head: git(['rev-parse', 'HEAD']).trim() })
   const before = recall({ id: t.id, files: t.files, kind: t.kind, failed, type })
