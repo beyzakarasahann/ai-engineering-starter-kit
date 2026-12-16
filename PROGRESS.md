@@ -1,12 +1,18 @@
 # Progress
 
-State of the present batch; plans are in `ROADMAP.md`, released changes in `CHANGELOG.md`.
+State of the present work; plans are in `ROADMAP.md`, released changes in `CHANGELOG.md`.
 
-## Current batch: `feat/distribution`
-Goal: version 0.2 - the efficiency parts of the source system, and updates that other projects can take safely.
-- Done: worktree-aware hooks, conflict check, outlines, `trial` (branch `feat/worktrees-and-outlines`, the base of this one); `run.mjs`; `update` with release notes, `--diff`, rollback and downgrade protection; install through npx from git.
-- Tried by hand: update from the real 0.1 to 0.2, npx from a local git address, removal, dry run on a large project with its own setup.
-- Reviewed independently in three rounds; the blocking findings are fixed and have tests.
-- Left: a live session with the installed kit (hooks, auditor, `investigate`, `finish-batch`, real compaction); npx from the hosted repository.
-- Failed attempt: the command line Claude Code has its own sign-in, so `claude -p` could not run the live test.
-- Decided: new components are announced, never switched on by an update. A changed file blocks an update only when the kit changed it too.
+## Current batch: `develop`
+Goal: version 0.3 - the kit finds, plans, checks and learns by itself, within limits the owner sets.
+- Done: 0.2 is complete and independently reviewed (branch `feat/distribution`, waiting for its pull request). All eleven capabilities of 0.3 have a first version with tests, one commit each or per pair that needs each other.
+- Done: Phase 1, proactive engineering intelligence: perspectives, checked ideas, one ranked backlog, no repetitions, complete tasks and prompts. `npm test` passes; what is unproven is in `ROADMAP.md`.
+- Done: Phase 2, recursive development: one start, then task after task within limits, kept or taken back by proof. One live batch of two tasks on a clone of this kit.
+- Done: Phase 3, adaptive reasoning inside the cycle of phase 2: level by facts, decision with proven assumptions, criticism in few rounds, another approach after a failure, bets named as bets. The hooks of phase 2 were reviewed independently, and the gaps closed.
+- Done: Phase 4, learning and memory inside the same cycle: records with proof and certainty, taken from the history by themselves, shown where they fit; failures that come back; the owner's words. Two real tasks on a clone, the second with the lesson of the first.
+- Done: Phase 5, the way of working improves itself: opportunities from records, candidates with evidence, trial on every other task, activation and rollback by the owner, fewer skills per task. One genuine candidate, `test-text-patterns`, is written from six repairs of this repository and is still a candidate.
+- Done: Phase 6, experiments: measured loops with a fixed scope and noise, the same tasks with and without a change, verdicts by several measures, results as lessons and in the lifecycle. First comparison, `test-text-patterns` with ten agents: inconclusive.
+- Waits for the owner: a trial of `test-text-patterns` in real tasks.
+- On hold: Phase 7, several agents at once, until the owner starts it. Its input is `experiment.mjs jobs --json` and `methods --json`.
+- Tried: discovery read-only on a large real project (631 commits, under two seconds); findings checked by hand there led to better rules for decorators, prose and test files.
+- Left for the release: a live batch with a task that fails, the independent review of everything but the hooks, the pull request to `main`.
+- Decided: continuous work on `develop`, review per release. New skills are in an optional component until they have proved themselves.

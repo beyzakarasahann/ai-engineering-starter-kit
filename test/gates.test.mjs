@@ -59,7 +59,7 @@ test('guard: the auditor cannot change anything', () => {
 test('guard: the lookup agent reads tracked code and nothing else', () => {
   const agent = 'Explore'
   for (const line of [
-    'uniq a b', 'sort a -o b', 'echo x > a', 'echo "$(cat a > b)"', 'tee a', 'rm a', 'find . -delete', 'git log | xargs rm', 'node -e "1"', 'node .ai-kit/verify.mjs', 'node x/.ai-kit/where.mjs', 'npm test', 'bash -c "git log"', 'env git log', 'node .ai-kit/run.mjs git log', 'node .ai-kit/run.mjs xargs git log', 'GIT_EXTERNAL_DIFF=x git diff',
+    'uniq a b', 'sort a -o b', 'echo x > a', 'echo "$(cat a > b)"', 'tee a', 'rm a', 'find . -delete', 'git log | xargs rm', 'echo .env | /usr/bin/xargs head', 'node -e "1"', 'node .ai-kit/verify.mjs', 'node x/.ai-kit/where.mjs', 'npm test', 'bash -c "git log"', 'env git log', 'node .ai-kit/run.mjs git log', 'node .ai-kit/run.mjs xargs git log', 'GIT_EXTERNAL_DIFF=x git diff',
     'git checkout main', 'git -c core.pager=x log', 'git diff --output=a', 'git diff --outp=a', 'git log --ext-diff', 'git grep -Ovi x', 'cat .env', 'cat .e?v', 'grep -rn x src', 'git diff /dev/null .env', 'git diff ../x .env', 'git diff --no-index a .env', 'git grep --untracked x', 'git ls-files -o', 'git log\nrm a', 'git grep -f .env src',
   ]) assert.equal(decision(line, { agent }), 'deny', line)
   for (const line of [

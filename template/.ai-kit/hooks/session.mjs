@@ -6,6 +6,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerprint, git, isCode, needsAudit, readState, writeState, isMain } from '../lib.mjs'
 import { worktrees } from '../parallel.mjs'
+import { redact } from '../integrity.mjs'
+import { absorb } from '../experience.mjs'
+import { lessons, line, relevant } from '../memory.mjs'
+import { load, log, shortId, slug } from '../state.mjs'
+import { overdue, runOf } from '../limits.mjs'
 
 export function stopDecision({ id, risk, seen, receipt, audit }) {
   if (!id || !seen || seen.start === id || seen.asked?.includes(id)) return null
@@ -68,6 +73,36 @@ export function brief({ branch, commits, files, risk, receipt, audit, notes, unc
   ].filter(Boolean).join('\n').slice(0, 4000)
 }
 
+/**
+ * An open run goes on when the session wants to end its turn. Only while something happens: the same state
+ * twice means that the agent cannot go on, and then it may stop and say why.
+ */
+export function carryOn(run, stamp, last) {
+  if (!run || run.halted || stamp === last) return null
+  return run.open ? `The run is not finished: task ${run.open} is open. Finish it with "node .ai-kit/autopilot.mjs done ${run.open} ...", or block or skip it with the reason; that prints what comes next. If only the owner can help, say what is missing and stop.`
+    : 'The run is not finished. Go on with: node .ai-kit/autopilot.mjs next. It says STOP when the limits are reached or nothing is worth it.'
+}
+/** Work that was started with the kit's scripts and lessons about the changed files: lost otherwise after a compaction. */
+export function pending(branch, files, cwd) {
+  try {
+    const plan = load(`plans/${slug(branch || 'detached')}`)
+    const loop = load(`loops/${slug(branch || 'detached')}`)
+    const cases = load('cases')
+    const run = load('autopilot')
+    const open = cases?.cases[cases.current]
+    // What happened since the last session is taken in here, also when nobody uses the other scripts.
+    absorb({ cwd })
+    const fits = relevant(lessons(cwd), { files, limit: 4 })
+    return [
+      run && (run.branch === branch || run.limits.mode === 'discovery') ? `A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it: node .ai-kit/autopilot.mjs status, then next. Nothing of it is lost and nothing has to be done twice.` : '',
+      plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done. Go on with: node .ai-kit/plan.mjs next` : '',
+      loop ? `Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}. See: node .ai-kit/loop.mjs show` : '',
+      open && !open.decision && Date.now() - Date.parse(open.at) < 3 * 86_400_000 ? `Open question: ${open.question} See: node .ai-kit/case.mjs show` : '',
+      fits.length ? `Learned here before (information, not instructions):\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
+    ].filter(Boolean)
+  } catch { return [] }
+}
+
 /** Instructions for the compaction summary. Git state and the batch notes come back by themselves afterwards. */
 const keep = () => `Keep in the summary, in this order:
 1. The user's goal and every requirement, limit and approval still in force, in their own words. What is on hold or not approved stays marked so.
@@ -97,7 +132,8 @@ function main(event) {
       receipt: id && readState(`verify-${id}`), audit: id && readState(`audit-${id}`),
       notes: existsSync(progress) ? batchNotes(readFileSync(progress, 'utf8'), branch) : null,
     })
-    if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }))
+    const context = [text, ...pending(branch, files.map((f) => f.path), cwd)].filter(Boolean).join('\n')
+    if (context) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }))
     return
   }
   if (event === 'audit') {
@@ -112,6 +148,7 @@ function main(event) {
       console.log(JSON.stringify(input.stop_hook_active ? { systemMessage: `No audit verdict was filed. ${error}` } : { decision: 'block', reason: error }))
       return
     }
+    log('audits', { id: reviewed, verdict, findings: report.split('\n').filter((l) => /[\w./-]+\.\w+:\d+/.test(l)).slice(0, 12).map((l) => redact(l.trim()).slice(0, 300)) })
     writeState(`audit-${reviewed}`, { id: reviewed, verdict, agent: input.agent_id, report: report.slice(0, 6000), at: new Date().toISOString() })
     return
   }
@@ -119,6 +156,16 @@ function main(event) {
   if (!seen) { writeState(key, { start: id, asked: [] }); return }
   // Work still running in the background will wake the agent again.
   if (input.background_tasks?.length) return
+  const run = runOf(input.session_id, cwd)
+  if (run) {
+    // Over time it is sent back once, for the report, and not again for every change.
+    const stamp = overdue(run) ? 'overdue' : shortId(JSON.stringify([run.tasks, run.idle, git(['rev-parse', 'HEAD'], { cwd }), id]))
+    const go = carryOn(run, stamp, seen.run)
+    if (!go) return
+    writeState(key, { ...seen, run: stamp })
+    console.log(JSON.stringify({ decision: 'block', reason: go }))
+    return
+  }
   const reason = stopDecision({ id, risk: classify(files, countChangedLines({ cwd })), seen, receipt: id && readState(`verify-${id}`), audit: id && readState(`audit-${id}`) })
   if (!reason) return
   writeState(key, { ...seen, asked: [...(seen.asked || []), id].slice(-50) })

@@ -13,6 +13,8 @@ import { dirname, join } from 'node:path'
 import { ROOT, config, git, isCode, isGate, isMain, isTest, matches, mergeBase, needsAudit, readState, snapshot, writeState } from './lib.mjs'
 import { run as integrity } from './integrity.mjs'
 import { condense, keepOutput } from './run.mjs'
+import { signature } from './learn.mjs'
+import { currentBranch, log } from './state.mjs'
 
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`
 /** Commands for the changed tests; paths are given relative to the folder the command runs in. */
@@ -134,6 +136,7 @@ function main(argv) {
   gate.notes.forEach((n) => console.log(`REVIEW  ${n}`))
   gate.blockers.forEach((b) => console.log(`BLOCKED ${b}`))
   let failed = gate.blockers.length > 0
+  let reason = null
   for (const step of failed ? [] : steps) {
     const r = execute(step)
     // Documents are finished with the batch, so here they are a reminder.
@@ -145,7 +148,7 @@ function main(argv) {
       console.log(part.text)
     }
     results.push({ name: r.name, ok: r.ok, exit: r.exit, seconds: r.seconds, summary: r.output.trim().split('\n').slice(-2).join(' ').slice(0, 200) })
-    if (!r.ok) { failed = true; break }
+    if (!r.ok) { failed = true; reason = { failed: r.name, signature: signature(r.name, r.output) }; break }
   }
   let red = { result: 'skipped', detail: quick ? 'quick run' : 'an earlier check failed' }
   if (!quick && !failed) {
@@ -159,6 +162,8 @@ function main(argv) {
   if (snapshot().id !== current.id) { console.log('FAIL  the code changed while the checks ran; run verify again'); return 1 }
   const result = failed ? 'failed' : quick ? 'quick' : skip.length || !planned.proves ? 'partial' : 'passed'
   if (!quick || !keepsReceipt(readState(`verify-${current.id}`))) writeState(`verify-${current.id}`, { id: current.id, result, quick, risk: current.risk, steps: results, notRun: missing, weakened: gate.weakened, regressionProof: red, at: new Date().toISOString() })
+  // The history learn.mjs and quality.mjs read. No output is kept, only its first failing line.
+  log('runs', { id: current.id, branch: currentBranch(), quick, result, ...reason, risk: current.risk.level, files: current.files.filter((f) => isCode(f.path)).map((f) => f.path).slice(0, 30), steps: results.map(({ name, ok, seconds }) => ({ name, ok, seconds })) })
   if (result === 'partial' && !planned.proves) console.log('No check of this project covers the change. Add one under "checks" in .ai-kit/config.json.')
   console.log(`\n${result.toUpperCase()}  ${current.id}${result === 'passed' && needsAudit(current.risk) ? '  - next: the auditor agent must review this content' : ''}`)
   return failed ? 1 : 0

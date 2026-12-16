@@ -79,6 +79,7 @@ How each part is enforced, every setting and the limits: [template/.ai-kit/READM
 | `ci`: GitHub workflow for the integrity and documentation gates | off |
 | `git-hooks`: pre-commit and pre-push for this clone | off |
 | `worktree-links`: new worktrees share the folders in `proofLinks`, such as `node_modules` | off |
+| `intelligence`: discovery, adaptive reasoning, hard questions, improvement loops, plans, bounded autonomous work; new, see [ROADMAP.md](ROADMAP.md) | off |
 | `trial`: model choice, `parallel-work` skill, instructions for the compaction summary; not proven yet, see [ROADMAP.md](ROADMAP.md) | off |
 
 The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.
@@ -98,11 +99,44 @@ node bin/ai-kit.mjs uninstall /path/to/project
 ```
 This removes the kit's files, hooks, marked block and receipts. Files you changed, such as your `config.json`, stay and are listed. Close running Claude Code sessions in that project first.
 
+## Intelligence
+With `--with intelligence` the agent also gets these. The scripts do the counting, remembering and refusing; the judgement stays with the model, and the skills say how.
+
+| Capability | Skill | Script | What the script refuses |
+|---|---|---|---|
+| Find what is worth building, improving or removing, keep it in a ranked backlog, and write the task | `improve-codebase` | `discover.mjs`, with `perspectives.mjs`, `backlog.mjs`, `hygiene.mjs` and `quality.mjs` | an idea without a true quote from the project, one that exists already, and one that was rejected or done |
+| Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
+| Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
+| Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check, changed the measure or left its scope; a gain within the noise; more rounds when nothing improves |
+| Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
+| Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
+| Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
+| Improve the way of working itself: skills, instructions, wordings of tasks | `evolve-skills` | `evolve.mjs` | a pattern from fewer than three tasks; a text that permits, loosens or runs something; to activate what was not tried, did worse, or has not your yes |
+| Find out whether another way of working is better | `evolve-skills` | `experiment.mjs`, `compare.mjs` | tasks or checks changed after the start; a verdict from too few tasks; better numbers paid with wrong results; an experiment inside a run |
+| Develop by itself for one batch: choose, build, judge, keep or take back, go on | `autopilot`, started only by you | `autopilot.mjs`, with `limits.mjs` | everything outside the limits in `autonomy`; work without proof; a push |
+
+Run history, plans, decisions, cases and what was learned are inside `.git`, on this machine only. Nothing of it reaches another project or a commit unless you say so.
+
+### What it remembers
+`node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints what may go elsewhere, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
+
+### Let it develop
+1. Say once what it may do, in `.ai-kit/config.json`, and commit that:
+```json
+"autonomy": { "mode": "autonomous", "scope": ["src/**", "tests/**"], "protect": ["src/billing/**"], "kinds": ["*"] }
+```
+2. In Claude Code: `/autopilot make the first five minutes easier, 3 tasks, 60 minutes`. Confirm the start.
+3. Read the report at the end: what was kept, what was taken back, what nobody has checked, what it recommends next. Nothing is pushed.
+
+`node .ai-kit/autopilot.mjs halt` in any terminal stops it. Modes, limits and what goes on by itself: [template/.ai-kit/README.md](template/.ai-kit/README.md).
+
 ## What enforces what
 | Capability | Claude Code itself | Enforced by a script or hook | Only an instruction |
 |---|---|---|---|
 | Model routing | an agent call can name a model; the auditor's is fixed in its file | - | which model for which work (`trial`) |
 | Choosing and combining skills | loads a skill when its description fits; runs `investigate` in a separate context | unreviewed or unverified work is sent back and not merged, whichever skill was used | the order of skills, and when `investigate` is worth it |
+| How much thinking a task gets | - | the level, and that a run hands in its decision before `done` | the quality of the options and the criticism |
+| Learning | its own memory folder, beside this one | taking records out of the history, showing those that fit, refusing an approach that failed here, the order of work | noticing that you corrected something; judging whether a lesson is right; using it |
 | Output filtering | shortens very long output | `verify.mjs` for a failed check; `run.mjs` when it is used | using `run.mjs` for long commands |
 | Compaction | writes the summary | branch state and notes return afterwards | what the summary must keep (`trial`) |
 | Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run | splitting work between them (`trial`) |

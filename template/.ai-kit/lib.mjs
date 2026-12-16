@@ -37,6 +37,31 @@ export const DEFAULTS = {
   // impact: {when: [globs], update: [documents], what}
   docs: { records: ['CHANGELOG.md', '.github/**', 'docs/archive/**'], alwaysLoadedLimit: 4500, settings: null, impact: [], changelog: null },
   where: { text: [], locale: 'en' },
+  hygiene: { ignore: [], largeFile: 800 },
+  // file: lessons shared by commit; everything else stays in this clone. limit, maxChars: what one task is given.
+  // max: records kept. never: regular expressions for what is not remembered, such as names of people or cases.
+  memory: { file: 'LESSONS.md', days: 180, limit: 5, maxChars: 1600, max: 200, never: ['\\b(patient|diagnosis|medical record|hasta)\\b.{0,40}\\d'] },
+  // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
+  discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
+  // reason.mjs: rounds of criticism for one decision, and how many advisor agents it may suggest (0 to 3).
+  // maxSkills, maxSkillChars: skills named for one task, and the room they may take together.
+  reasoning: { maxRounds: 2, maxAdvisers: 2, maxSkills: 3, maxSkillChars: 7000 },
+  // experiment.mjs and compare.mjs: weights of single measures (0 to 10), how often a difference may be chance, tasks
+  // on both sides before "no difference" is said, and what one experiment may cost.
+  experiments: { priorities: {}, maxChance: 0.1, minPairs: 5, maxRuns: 24, maxRounds: 3, maxMinutes: 120 },
+  // evolve.mjs: separate tasks before something is proposed, proposals per run, tasks under trial before a
+  // version counts as evaluated, characters of a skill, proposals kept.
+  evolution: { minTasks: 3, perRun: 2, minTrials: 3, maxChars: 3000, max: 60 },
+  // What a run of autopilot.mjs may do. mode: discovery (changes nothing), assisted (entries the owner
+  // accepted) or autonomous. kinds: types of discover.mjs, "*" for all; the ones that add functions are not
+  // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.
+  autonomy: {
+    mode: 'discovery', scope: ['**'], protect: [],
+    kinds: ['bug', 'incomplete workflow', 'user experience', 'accessibility', 'performance', 'reliability', 'maintainability', 'simplification', 'repeated failure', 'unstable check', 'untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'false statement', 'stale lesson'],
+    maxRisk: 'low', maxEffort: 3, maxTasks: 5, maxAttempts: 2, maxFailures: 3, maxMinutes: 90, maxLines: 400, maxLooks: 2, minScore: 8,
+    // Commands and edits of the sessions that work on the run, counted by the guard.
+    maxSteps: 500,
+  },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export function merge(defaults, own, path = '') {
@@ -98,7 +123,9 @@ export const isCode = (path, c = config()) => isGate(path, c) || matches(path, c
 export const isTest = (path, c = config()) => /(^|\/)(tests?|__tests__|e2e|spec)\//.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path)
   || /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(path) || /_test\.(go|rb|dart)$/.test(path) || /_spec\.rb$/.test(path) || /Tests?\.(java|kt|cs|swift)$/.test(path) || matches(path, c.tests)
 export const isPrivate = (path, c = config()) => /(^|\/)\.env(?!rc$|\.(example|sample|template)$)[^/]*$/i.test(path) || /\.(sqlite3?|pem|key|p12|pfx)$/i.test(path) || matches(path, c.privatePaths)
-const DEPENDENCIES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|poetry\.lock|uv\.lock|go\.sum|Cargo\.lock|Gemfile\.lock)$/
+export const DEPENDENCIES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|poetry\.lock|uv\.lock|go\.sum|Cargo\.lock|Gemfile\.lock)$/
+/** Files in which somebody writes which packages are used. They can hold other settings too. */
+export const MANIFESTS = /(^|\/)(pyproject\.toml|Pipfile|Cargo\.toml|go\.mod|Gemfile|composer\.json|build\.gradle(\.kts)?|pom\.xml)$/
 
 /**
  * Changed files since the merge base, as {path, status, blob}. Blob ids come from git, so a

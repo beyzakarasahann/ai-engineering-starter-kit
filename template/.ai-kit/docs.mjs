@@ -12,7 +12,7 @@ import { ROOT, changedFiles, config, git, globPattern, isCode, isGate, isMain, i
 import { parseDiff } from './integrity.mjs'
 
 /** Current documents. Records describe one moment (history, plans, results) and are not checked. */
-export const isLivingDoc = (path, c = config()) => /\.md$/.test(path) && path !== c.progressFile && !matches(path, c.docs.records)
+export const isLivingDoc = (path, c = config()) => /\.md$/.test(path) && path !== c.progressFile && path !== c.memory.file && !matches(path, c.docs.records)
 
 /** The repository as it is now, or as it was: {paths, text(path)}. */
 export function tree(cwd = ROOT, files = null, base = null) {

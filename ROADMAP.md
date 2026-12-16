@@ -24,43 +24,133 @@ In `template/`, but not proven. The component `trial` is off unless asked for.
 
 Tried and rejected: a limit on command output (`bashOutputMaxChars`). It saved context, but in a live test the failure and the last line of a failed command were gone. Instead, `run.mjs` keeps all of it in a file and prints the failing part.
 
-## Planned
-The order is a proposal: measure first, then optimise, then give more freedom.
+## Built in 0.3, not yet proven
+In the component `intelligence`, off unless asked for. Each has tests. What is missing before it counts as available:
 
-### 1. Measure
-| Capability | First useful version | Done when |
+| Capability | Part | Missing |
 |---|---|---|
-| Evaluation Benchmarks | a few fixed tasks in throwaway repositories, with time, tokens and result | two versions of the kit can be compared by numbers |
-| Skill Evals | per skill: does it load when it should, and is the result better than without it | a worse description fails the eval |
+| Continuous Codebase Hygiene | `hygiene.mjs` | findings that led to verified changes; a periodic run that nobody has to start |
+| Advanced Reasoning | `hard-question`, `case.mjs` | hard questions with known answers, with and without it |
+| Multi-Agent Reasoning | agent `advisor`, views in `case.mjs` | the same questions, with the cost; it stays limited to three advisers until that shows a gain |
+| Evaluator-Optimizer Loops | `optimize`, `loop.mjs` | one real improvement |
+| Quality Intelligence | `quality.mjs` | a second measurement after some weeks of work, to see whether the trend says something |
+| Persistent Engineering Memory, Memory Quality (phase 4) | `memory.mjs` | some weeks of use: how many records are wrong, stale or never used |
+| Continuous Learning, Experience Extraction (phase 4) | `experience.mjs` | a real product; what it learns from reviews, runs of checks and reversals outside of tests |
+| Context-Aware Retrieval (phase 4) | `relevant` | how often the right record is missing, or a useless one shown |
+| Failure Pattern Recognition (phase 4) | `patterns`, `recall` | a weakness that stopped after it was recognised |
+| Feedback-Driven Learning (phase 4) | `remember`, `typed` in the guard | a live session that notices a correction by itself; an owner who finds the order better afterwards |
+| Skill Opportunity Discovery (phase 5) | `opportunities` in `evolve.mjs` | records of a real product: how many proposals are worth a draft |
+| Candidate Generation, Lifecycle, Evaluation (phase 5) | `evolve.mjs`, `evolve-skills` | a candidate that was tried in real tasks and went better than without |
+| Existing Skill Optimization (phase 5) | `evolve.mjs review` | a skill that got shorter and worked as well |
+| Skill Composition (phase 5) | `skillsFor` in `skills.mjs` | whether the right skill leads, seen in live tasks |
+| Prompt Evolution Foundation (phase 5) | `wording`, targets `method:` and `strategy:` | a wording that beat the kit's own |
+| Autoresearch Engine, Evaluator-Optimizer (phase 6) | `loop.mjs`, `optimize` | one real improvement in a product; a round where an outside judgement led to a better result |
+| Baseline and Candidate Comparison, Behavioural Skill Evaluation (phase 6) | `experiment.mjs` | a comparison with an answer; the first one was inconclusive |
+| Prompt and Strategy Optimization (phase 6) | `subject` and `lens` in `experiment.mjs` | any comparison of two prompts or strategies; only skills were compared so far |
+| Multi-Objective Evaluation (phase 6) | `compare.mjs` | an owner who agrees with its verdicts; weights and limits are a guess |
+| Experimental Learning Records (phase 6) | log `experiments`, `experience.mjs` | an idea that was not repeated because of them, outside of tests |
+| Best way per kind of task (phase 6) | `experiment.mjs methods` | enough finished tasks of a real product |
+| Self-Improving Workflows | `learn.mjs` | enough recorded runs; a failure that stopped after its remedy |
+| Autonomous Planning | `plan-work`, `plan.mjs` | several plans, to see whether revisions become fewer |
+| Proactive Opportunity Discovery | `improve-codebase`, `discover.mjs look` and `propose` | a live session that runs the new skill; an owner's answers to a real list: how many of the top entries are accepted? |
+| Adaptive Discovery Strategies | `perspectives.mjs` | several projects of different kinds: were the chosen sides the right ones? |
+| Opportunity Prioritization | `worth` in `backlog.mjs` | the same answers: does the owner agree with the order? The weights are a guess |
+| Persistent Backlog, Duplicate Prevention | `backlog.mjs`, `.git/ai-kit-learning` | how often it refuses something that was new, or lets a repetition through |
+| Task and Prompt Generation | `discover.mjs brief`, `prompt`, `next --json` | a generated task done by a session that knew nothing else |
+| Recursive Development Engine (phase 2) | `autopilot`, `autopilot.mjs`, `limits.mjs` | a batch in a real product; a task in a live session that fails and is taken back; whether the next choices get better by what a run learned |
+| Autonomy modes and limits (phase 2) | `autonomy`, the guard hook | a live session that runs into a limit; a batch in the mode `assisted` with an owner |
+| Adaptive Reasoning, Complexity and Risk Assessment (phase 3) | `reason.mjs`, `assess` | whether the level fits: the limits between the levels are a guess, seen on nine entries of this kit |
+| Generate, Criticise, Refine; Alternative Evaluation (phase 3) | `weigh-options`, `reason.mjs decide` and `critique` | the same tasks with and without it: is the result better, and what does it cost? A decision with an independent `advisor` |
+| Assumption Verification (phase 3) | `decide`, `beliefs` | a false belief that was caught before something was built on it |
+| Creative Product Reasoning (phase 3) | `basis` in `backlog.mjs`, questions in `perspectives.mjs` | an original idea that an owner wanted |
+| Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
+| Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
 
-### 2. Spend less
-| Capability | First useful version | Done when |
-|---|---|---|
-| Tool Output Filtering | `run.mjs` exists; still to do: measure whole tasks with and without it | fewer tokens at equal benchmark results |
-| Context Compaction Optimization | the trial above, measured: decisions and open questions survive compaction | a resumed task repeats no finished step |
-| Intelligent Model Routing | the trial above, measured: model and effort by kind of task, from measured results | cheaper at equal benchmark results |
-| Skill Composition | skills that hand over to each other without loading twice | one multi-step workflow runs from parts |
+Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
 
-### 3. Work in parallel and improve results
-| Capability | First useful version | Done when |
-|---|---|---|
-| Git Worktree Isolation | the checks exist; still to do: independent tasks in their own checkout, then integrated | two tasks finish without touching each other's files |
-| Evaluator-Optimizer Loops | build, judge against criteria, improve, with a fixed limit | better than one pass on the benchmark, at a known cost |
-| Multi-Agent Reasoning | several independent views for hard decisions only | measurably better there, and never started for small work |
+Phase 1, proactive engineering intelligence, is the five rows from Proactive Opportunity Discovery to Task and Prompt Generation. Tried so far, by the session that wrote it: one look at this kit and one at a large foreign repository; four hand-written ideas for the kit, of which two were refused for the right reason.
 
-### 4. Learn
-| Capability | First useful version | Done when |
-|---|---|---|
-| Persistent Agent Memory | verified lessons with source and date; old ones expire | a repeated mistake is avoided because of one |
-| Continuous Codebase Hygiene | periodic report of dead code, stale documents, unused rules | findings lead to small verified changes |
-| Self-Improving Workflows | a repeated failure becomes a check, proposed with evidence | a check added this way stops a real failure |
+Ideas taken from others, without their code: [claude-loop](https://github.com/sour4bh/claude-loop) (leave a side that yields nothing new), [claude-loop-engineering](https://github.com/iamarvindh/claude-loop-engineering) (what was handled or ruled out is not brought up again), [ECC](https://github.com/affaan-m/ECC) (the problem and its proof before the solution), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (criteria that an executor can check). Not taken: their loops, agent teams and state folders, which would be a second orchestration.
 
-### 5. Act more independently
-| Capability | First useful version | Done when |
+### Phase 2, tried once
+A live session worked through a batch of two tasks on a throwaway clone of this kit: it looked, handed in its own findings, built, proved and committed both, and went from the first to the second without a question, in a little over two minutes, after having read the code in the first attempt. Both were real mistakes in this kit. Before that the first attempt had stopped at once, because a new session was taken for one that had found nothing; that is repaired. So are two faults the session reported: the engine took its own work for the owner's approval, and for a sign of an unstable project.
+
+Seen only in tests with real scripts and repositories, not in a live session: revision, taking back, halt, the limits for time and lines, refused edits, continuation by the `Stop` hook, resuming in the middle of a task. The modes `discovery` and `assisted` too. Not seen at all: a compaction during a run, a change of the interface, a batch longer than two tasks.
+
+Ideas taken from others, without their code: [autoresearch](https://github.com/uditgoenka/autoresearch) (a failed attempt is recorded and reversed by a commit), [ralph](https://github.com/snarktank/ralph) (the state is on disk, one task at a time), [claude-loop](https://github.com/sour4bh/claude-loop) (looks without a result end the run), [claude-loop-engineering](https://github.com/iamarvindh/claude-loop-engineering) (limits first, stuck work goes to a person), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (what failed before the task is not blamed on it). Not taken: endless loops from outside with permissions switched off.
+
+Known limits: one run per clone at a time; a file written by a script is judged only at the end of its task; time is checked between steps; cost is not measured; an agent rates its own ideas, and only the proof is checked.
+
+### Phase 3, what was tried
+By script and in tests: the choice of the level, every refusal of a draft or criticism, the reopened decision after a failure, the limits. By the session that wrote it, on a clone of this kit: a real mistake (the kit's own documents were reported to the owner as false statements of the project) went through the cycle and was assessed as *direct*; and one open question went through two rounds at the level *advanced*, where the criticism found that the question the owner confirms did not say how size is judged. It says so now. That is two cases and no proof that reasoning got better.
+
+Not seen: a live session that uses `reason.mjs` without having written it, an `advisor` as critic, a failure followed by another approach outside of the tests, what it costs in tokens.
+
+An independent agent reviewed the hooks of the run twice, by attacking installed copies. The first time it got around the limits in five serious ways, among them a commit without its task line, another branch, and a command behind `timeout`. The second time these were closed and two serious ones were left: a commit under the name of another task, and a forbidden command written down as a check. Both are closed, each with a test that refuses it. A third, narrow look confirmed that and found two smaller mistakes about which session a run holds when several start one; that repair was looked at too, and a late yes of the owner could still start a run whose session had no limits until its second step. Now a start hands out no task, and whoever asks for one is in the run; a fourth look confirmed that. What stays open is what a guard that reads commands cannot see: a script that hides what it does. `done` looks at the commits for that.
+
+Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (the cause before the repair; after repeated failures question the approach and not the detail), [ECC](https://github.com/affaan-m/ECC) (advisers get the question and not the conversation; when not to ask them), [oh-my-claudecode](https://github.com/Yeachan-Heo/oh-my-claudecode) (assumptions graded by proof, look for what is missing, serious findings with evidence). Not taken: three or more agents for every decision, loops until a critic agrees, approval of every design.
+
+### Phase 4, what was tried
+The session that wrote it ran two real tasks on a temporary clone of this kit, both faults of the new memory itself. In the first one an approach failed, unplanned: new lines in a test changed what a later line of it counted. The run recorded what had failed, the cause, and what that test relies on. In a second run, the next related task was given both records. The new test got a store of its own because of it, and the task passed at the first try. That shows the way from one task to another. It does not show that work gets better: it is one pair of different tasks, done by whoever wrote the memory.
+
+The trial found more than its tasks: a quote was taken for a proof of any sentence (it is an observation now), a failed check was filed as a weakened one, and a failure was named after the check and not the test. All repaired, with tests where a script decides.
+
+Recognising words that a person typed was tried once on the log of a real session: typed words were found, pasted ones and those of another agent were not. That log is not documented and can change; then the answer is "not heard".
+
+The same independent agent attacked the memory. No mode, gate or protected place was opened. It did get a password out of a failing check into the records, and an agent's reading of half a sentence counted as the owner's wish and lifted an entry over `minScore`. Both are closed, with two smaller ones, each with a test. A second look confirmed them and let the memory be used in unattended runs; three smaller gaps it named (a quoted password with spaces, an authorization header, "done" counted as the owner's yes) are closed with tests. Patterns will never catch every secret: read a lesson before it is shared.
+
+Seen only in tests: learning from decisions, dismissals, reversals, reviews, check runs, loops, plans, cases and skills; recurring failures; contradictions; the effect of a preference on the order. Not seen at all: a live session that uses the skill `remember`, records after weeks of work.
+
+Ideas taken from others, without their code: [ECC](https://github.com/affaan-m/ECC) (small records with one trigger, certainty that grows with evidence, project before general, recalled records are context and no instructions), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (failed proposals with their reason are input for the next one; extend what exists before adding), Claude Code's memory (one fact per record, with why and how to apply). Not taken: recording prompts and tool calls, an agent that analyses in the background, promotion to all projects by itself.
+
+### Phase 5, what was tried
+One genuine lesson of this repository became a candidate. Six commits (`58f9588`, `66bfb5b`, `ab57a29`, `fc7d681`, `1046a54`, `d663575`) repaired, among other things, text that a script had judged by the one example at hand: another spelling got through, or harmless words were refused. The session that wrote phase 5 read them, entered the pattern and wrote `test-text-patterns`. Its form was checked; it is on no trial, evaluated by nothing and not active.
+
+The same session then followed its steps once, on the safety check it had just written for `evolve.mjs`: 12 of 23 forms that loosen a control got through, and 1 of 13 harmless sentences was refused. The check now splits the text first, and most of these sentences are its test. That is one use by its own author and says nothing about other tasks. The candidate lives in the records of one clone, not in this repository.
+
+Seen only in tests: every proposal from recorded tasks, the trial with two halves, activation, rollback, a worse version that stays out. Seen in an installed copy with real hooks and a run: a wording on trial reaches one task and not the next. An independent agent then attacked it and found four serious gaps: a shell loop or variable got past the owner's question, another spelling of a name opened a protected skill, taking a skill back deleted files beside it, and extra rights got in at the head of a file. All are closed with tests, with six smaller ones. Nobody else has looked at these repairs yet.
+
+Limits that do not block:
+- Contradictions and copies are compared by words. Two sentences that disagree in other words are not seen.
+- A trial sees acceptance, tries, minutes and lines. It does not see how good the result is.
+- A skill on trial reaches only tasks of a run. Whether the agent followed it is what the agent says with `--skills`.
+- Unnecessary searching and long output are seen only where a task failed or was skipped because of them; nothing measures tokens.
+- Prompts that needed a question back are not recognised: no record holds that.
+- Activated wordings are in one clone. An activated skill travels with its commit, its evidence does not.
+
+Ideas taken from others, without their code: [superpowers](https://github.com/obra/superpowers) (see it fail without the skill first; the form of a rule follows the kind of failure; no skill for what a script can enforce), [autoresearch](https://github.com/zircote-plugins/autoresearch) (fixed baseline, cases that should and should not open it, keep or discard), [EvoSkill](https://github.com/sentient-agi/EvoSkill) (improve before adding, show what was turned down), [ECC](https://github.com/affaan-m/ECC) (groups of small lessons become one skill).
+
+### Phase 6, what was tried
+**Controlled comparison** of `test-text-patterns`, with and without its text: five small tasks written for it after defects of this repository and ones like them (which output speaks of a failure, hiding secrets, test files, secret files, `git push`), two of them held back. Ten agents, one per job, each in its own folder and told of no comparison; four hidden checks per task, fixed before. One round.
+
+| | with it | without |
 |---|---|---|
-| Autonomous Planning | goal to criteria, steps and risk | plans need fewer corrections over time |
-| Proactive Opportunity Discovery | ranked list of improvements with evidence, changes nothing | the owner accepts most of the top entries |
-| Controlled Autonomous Execution | low-risk items from that list, with budget, stop conditions and the existing gates | a run ends in a reviewed pull request or a clear stop |
+| tasks with all checks passed | 4 of 5 | 3 of 5 |
+| checks passed | 19 of 20 | 18 of 20 |
+| tokens per task, as the app reports them | 54,613 | 53,218 |
+| lines written per task, with tests | 104 | 63 |
+
+Verdict: **inconclusive**. One task more is what chance brings in every second time. All five workers with it left a test file, none without it did; no check counted that. The minutes (1.0 against 2.3) are no evidence: at least two workers without it were held up by a hanging command. The candidate is still a candidate, on no trial and not active.
+
+What this does not show: work in a real repository, other models, whether the skill loads by itself (its text was put into the task), or fewer repairs later, which is what it promises. The tasks and checks were written by the session that also wrote the skill. Three of the five tasks were solved fully by both sides, so harder ones would say more.
+
+Seen only in tests: an improved, a worse and an equivalent verdict, a second round, held tasks that stop an improvement, outside judgements, results that become lessons. Nobody else has reviewed phase 6 yet.
+
+Limits that do not block:
+- Files that a check names are fixed only with their absolute path, and not what these files load.
+- That workers are separate and blind is up to whoever hands out the work. Tokens, minutes, corrections and questions are what that session enters.
+- Many measures are compared at once, without a correction for it.
+- `methods` compares tasks that were not comparable. It finds questions, not answers.
+
+Open for phase 7, which is not begun: `experiment.mjs jobs --json` (independent jobs, each with its command and its end) and `methods --json`. Nothing hands out jobs by itself.
+
+## Next
+1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.
+2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
+3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
+4. **Take the backlog along.** Export and import of answers, for a new clone or a cloud session.
+
+Older entries that wait for the measurements: model choice by kind of task, output filter on whole tasks, skills that hand over without loading twice.
 
 ## Rules for everything added
 - It names the failure it prevents, its cost per use and how to remove it.

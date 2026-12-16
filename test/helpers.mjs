@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The variables a CI run or this test run sets must not reach the projects under test.
+// Tests are run by people, by CI and by agents; what only the owner may do is tested where it is meant.
+delete process.env.CLAUDECODE
 const env = { ...process.env }
 for (const name of ['GITHUB_HEAD_REF', 'GITHUB_BASE_REF', 'NODE_TEST_CONTEXT']) delete env[name]
 
