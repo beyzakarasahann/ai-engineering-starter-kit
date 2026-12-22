@@ -105,6 +105,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Execution Efficiency (phase 12) | reuse and parallel checks in `verify.mjs`, `efficiency.mjs` | two weeks of a product with the time saved and no failure that a taken over result had hidden |
 | Long-Horizon Planning (phase 13) | `roadmap.mjs`, joined with `flow.mjs`, `autopilot.mjs` and the start of a session | one objective of a product carried over a week and at least one revision that evidence forced |
 | Between projects (phase 14) | `exchange.mjs`, records in `memory.mjs` | a lesson of one real project that helped in another, counted there |
+| Self-evolution (phase 15) | `evolve.mjs`, `experiment.mjs`, `evolve-skills` | one change of the way of working that went through trial and activation in a real project, and was watched for at least five tasks after it |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -270,6 +271,9 @@ Only tests with small repositories: a task taken through each state, a milestone
 
 ### Phase 14, what was tried
 Two throwaway projects in a test: three lessons marked, two taken, one confirmed, the rest taken back. The test found that the name of an organisation in front of a package was not recognised; it is now. No real lesson has moved between real projects, so whether one is of use elsewhere is not known.
+
+### Phase 15, what was tried
+The life of a change was there since phase 6; read again, five gaps were closed: the measure could change during a trial, harm in one kind of work was hidden by the sum, two changes could run into each other, nothing ended a series of failed attempts, and nobody looked at the whole. Tested with invented records. No change has gone from an observation to an activation in a real project, so nothing is known about whether the way of working improves by this.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

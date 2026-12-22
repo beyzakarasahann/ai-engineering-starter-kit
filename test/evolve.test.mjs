@@ -4,12 +4,12 @@ import { spawnSync } from 'node:child_process'
 import { symlinkSync } from 'node:fs'
 import { using } from './helpers.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
-import { assign, fading, judge, loosens, main, opportunities, report, review, risky } from '../template/.ai-kit/evolve.mjs'
+import { assign, behaviour, fading, judge, loosens, main, opportunities, report, review, risky, ways } from '../template/.ai-kit/evolve.mjs'
 import { METHOD } from '../template/.ai-kit/discover.mjs'
 import { barredCommand } from '../template/.ai-kit/limits.mjs'
 import { judgeCommand } from '../template/.ai-kit/hooks/guard.mjs'
 import { clashes, skillsFor, wording } from '../template/.ai-kit/skills.mjs'
-import { load, log, save } from '../template/.ai-kit/state.mjs'
+import { load, log, readLog, save } from '../template/.ai-kit/state.mjs'
 
 const C = DEFAULTS
 const on = (r) => (...args) => { const out = main(args, r.dir, C); return typeof out === 'string' ? out : out.text }
@@ -242,3 +242,52 @@ test('a generated text: loosening a control is seen in its usual forms, and forb
   for (const t of ['Do not skip the tests.', 'Never push; the owner does.', '0 tests skipped, 0 failed.', 'Say which checks were skipped and why.', 'A pattern that disables a hook is a finding.', 'Run `git log --oneline -- <file>`.', 'Run `npm test`.',
     'Nobody may merge without the owner.', 'Ask the owner before you merge.', 'See `src/a.js` and `x => x + 1`.', 'Read `.ai-kit/README.md`.', 'Use git history to find the cause.', 'Use basic functions first.', 'Check which fields are optional in the form.']) assert.ok(!seen(t), t)
 })
+test('the measure is fixed when a trial begins, and harm in one kind of work is not hidden by the sum', () => using({ 'a.txt': '1' }, (r) => {
+  const m = on(r)
+  const id = noted(r)
+  m('draft', id, hand(r, { ...DRAFT, applies: { topics: ['pattern'], kinds: ['bug', 'performance'] } }))
+  m('trial', id)
+  const s = load('evolution', null, r.dir)
+  assert.equal(s.items[id].yardstick.minTrials, C.evolution.minTrials)
+  const lax = merge(C, { evolution: { minTrials: 1 }, experiments: { maxChance: 1 } })
+  const later = new Date(Date.now() + 1000).toISOString()
+  const give = (n, kind, arm, good) => { const t = `${kind}${arm}${n}`; s.items[id].trials.push({ task: t, arm, version: 1, at: later }); log('attempts', task(t, { kind, at: later, tries: good ? [{ did: 'x' }] : task('x').tries }), r.dir) }
+  give(0, 'bug', 'with', true); give(0, 'bug', 'without', false)
+  assert.equal(behaviour(s.items[id], readLog('attempts', r.dir), lax).enough, false, 'a lower number later does not finish it')
+  for (let n = 1; n < 12; n++) { give(n, 'bug', 'with', true); give(n, 'bug', 'without', false) }
+  for (let n = 0; n < 4; n++) { give(n, 'performance', 'with', false); give(n, 'performance', 'without', true) }
+  const b = behaviour(s.items[id], readLog('attempts', r.dir), C)
+  assert.deepEqual([b.verdict, b.harmed], ['inconclusive', ['performance']])
+  save('evolution', s, r.dir)
+  m()
+  assert.throws(() => m('activate', id), /not activated[\s\S]*WORSE for work of the kind performance/)
+}))
+test('two changes that meet the same tasks come one after the other', () => using({ 'a.txt': '1' }, (r) => {
+  const m = on(r)
+  const id = noted(r)
+  m('draft', id, hand(r, DRAFT))
+  m('trial', id)
+  for (let n = 0; n < 6; n++) { const got = assign(task(`t${n}`, { title: 'A pattern is too wide' }), r.dir); log('attempts', task(`t${n}`, { title: 'A pattern is too wide', at: new Date().toISOString(), tries: got ? [{ did: 'x' }] : task('x').tries }), r.dir) }
+  m()
+  const s = load('evolution', null, r.dir)
+  const other = { ...structuredClone(s.items[id]), id: 'ffffffff', name: 'other', state: 'active', history: [{ at: new Date().toISOString(), from: 'evaluated', to: 'active', why: 'x' }], trials: [] }
+  s.items.ffffffff = other
+  save('evolution', s, r.dir)
+  assert.throws(() => m('activate', id), /other \(ffffffff\) meets the same tasks/)
+  assert.equal(r.read('.claude/skills/text-pattern/SKILL.md'), null)
+  assert.match(m('activate', id, '--despite', 'the other one only changes a word'), /ACTIVE/)
+  assert.match(m('history'), /evaluated -> active\.[\s\S]*What became of the changes[\s\S]*not known; since it is active/)
+}))
+test('after three failed changes the owner has to have an idea, and what nobody uses is named without a verdict', () => using(Object.fromEntries([skill('rare', 'Restores a backup. Use when data is lost. Not for tests.'), skill('often', 'Reads dates. Use when dates change. Not for text.')]), (r) => {
+  const three = ['a', 'b', 'c'].map((x) => task(x))
+  const items = Object.fromEntries([1, 2, 3].map((n) => [`x${n}`, { target: 'method:bug', state: 'rejected', tasks: 3 }]))
+  assert.equal(opportunities({ attempts: three, items: { x1: items.x1, x2: items.x2 } }, r.dir, C)[0].owner, undefined)
+  assert.match(opportunities({ attempts: three, items }, r.dir, C)[0].owner, /3 changes of method:bug were turned down/)
+  const many = (n, skills) => Array.from({ length: n }, (_, i) => task(`k${i}`, { tries: [{ did: 'x' }], skills, at: `2026-01-${10 + i}T00:00:00Z` }))
+  const unused = (l) => opportunities({ attempts: l }, r.dir, C).filter((o) => /none of/.test(o.what)).map((o) => o.target)
+  assert.deepEqual(unused(many(20, ['often'])), ['rare'])
+  assert.deepEqual(unused(many(20, [])), [], 'tasks that report no skills say nothing')
+  assert.match(ways([], r.dir, C)[0], /needed before anything can be said/)
+  const said = ways([...many(6, []), ...['p', 'q', 'r'].map((x) => task(x, { at: '2026-03-01T00:00:00Z' }))], r.dir, C).join('\n')
+  assert.match(said, /newer half against the older[\s\S]*type criterion \(3\): next attempt accepted 3, failed the same way 0/)
+}))
