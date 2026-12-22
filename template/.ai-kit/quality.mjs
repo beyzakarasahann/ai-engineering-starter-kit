@@ -27,11 +27,29 @@ export function history(cwd, days = DAYS, until = 'HEAD') {
 }
 export const complexity = (text) => (text.match(BRANCH) ?? []).length
 
+/** A commit of more files than this is a sweep: that two of them were in it says nothing about the two. */
+const CLOSE = 5
+/** Does this file load the other one in the open? Then nobody is surprised that they change together. */
+const names = (text, other) => { const stem = other.split('/').pop().replace(/\.\w+$/, ''); return text.split('\n').some((l) => /^\s*(import|export|from|use|using|require|include|#include|@import|const|let|var)\b/.test(l) && new RegExp(`(^|[/."'\\s])${stem.replace(/[^\w]/g, '\\$&')}(\\.\\w+)?["';\\s)]*(\\)|;|$|\\s)`).test(l)) }
+const DEFINES = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|def|fn|func|interface|type)\s+([\w$]+)/
+/** Where repairs of one file met: the definition that most of them changed, or null when they are scattered. diff: "git show -U0" with \x01 before each commit. */
+export function meeting(diff) {
+  const by = new Map()
+  for (const [i, part] of diff.split('\x01').entries()) {
+    const seen = new Set()
+    // git names the line above the change; a change that begins with a definition is about that one.
+    for (const m of part.matchAll(/^@@[^@]*@@ ?(.*)\n[-+](.*)/gm)) { const name = DEFINES.exec(m[2])?.[1] ?? DEFINES.exec(m[1])?.[1]; if (name) seen.add(name) }
+    for (const name of seen) by.set(name, (by.get(name) ?? new Set()).add(i))
+  }
+  const [best] = [...by].map(([name, s]) => ({ name, times: s.size })).sort((a, b) => b.times - a.times)
+  return best?.times >= 3 ? best : null
+}
 export function quality(repo, commits, { c = config() } = {}) {
   const product = new Set(repo.paths.filter((p) => SOURCE.test(p) && isCode(p, c) && !isTest(p, c) && !matches(p, ['.ai-kit/**', '.claude/**'])))
   const tests = repo.paths.filter((p) => isTest(p, c) && SOURCE.test(p))
   const files = new Map()
   const pairs = new Map()
+  const near = new Map()
   for (const { files: all, repair } of commits) {
     const mine = all.filter((f) => product.has(f))
     const tested = all.some((f) => isTest(f, c))
@@ -39,7 +57,7 @@ export function quality(repo, commits, { c = config() } = {}) {
       const x = files.get(f) ?? files.set(f, { path: f, changes: 0, repairs: 0, untested: 0 }).get(f)
       x.changes++; if (repair) x.repairs++; if (!tested) x.untested++
     }
-    if (mine.length > 1 && mine.length <= 15) for (const [i, a] of mine.entries()) for (const b of mine.slice(i + 1)) { const key = [a, b].sort().join('\0'); pairs.set(key, (pairs.get(key) ?? 0) + 1) }
+    if (mine.length > 1 && mine.length <= 15) for (const [i, a] of mine.entries()) for (const b of mine.slice(i + 1)) { const key = [a, b].sort().join('\0'); pairs.set(key, (pairs.get(key) ?? 0) + 1); if (mine.length <= CLOSE) near.set(key, (near.get(key) ?? 0) + 1) }
   }
   const testText = tests.map((p) => [p, repo.text(p)])
   for (const x of files.values()) {
@@ -50,9 +68,10 @@ export function quality(repo, commits, { c = config() } = {}) {
     x.heat = Math.round(x.changes * Math.sqrt(x.complexity + 1) * (1 + (2 * x.repairs) / x.changes))
   }
   const hot = [...files.values()].filter((x) => x.changes > 1).sort((a, b) => b.heat - a.heat)
-  const coupled = [...pairs].map(([key, n]) => { const [a, b] = key.split('\0'); return { a, b, together: n, share: n / Math.min(files.get(a).changes, files.get(b).changes) } })
+  const coupled = [...pairs].map(([key, n]) => { const [a, b] = key.split('\0'); return { a, b, together: n, share: n / Math.min(files.get(a).changes, files.get(b).changes), close: near.get(key) ?? 0 } })
     // Neighbours are expected to change together; distant files are a hidden dependency.
     .filter((p) => p.together >= 4 && p.share >= 0.6 && p.a.split('/').slice(0, -1).join('/') !== p.b.split('/').slice(0, -1).join('/')).sort((x, y) => y.together * y.share - x.together * x.share)
+  for (const p of coupled) p.hidden = p.close >= 4 && !names(repo.text(p.a), p.b) && !names(repo.text(p.b), p.a)
   return { hot, coupled, commits: commits.length, repairs: commits.filter((x) => x.repair).length }
 }
 

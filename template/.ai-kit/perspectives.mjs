@@ -102,7 +102,7 @@ export function leads(repo, p, { q, findings = [] }) {
   for (const x of unreached(p)) add('product', 'exists, and no other file leads there', x)
   for (const x of halfDone(p)) add('product', 'can be created only', x)
   for (const [path, text] of p.product) for (const m of text.matchAll(/\bCREATE TABLE (?:IF NOT EXISTS )?["`]?(\w+)|^model (\w+) \{|^class (\w+)\((?:Base|db\.Model|models\.Model)\)/gim)) add('innovation', 'is stored', `${m[1] ?? m[2] ?? m[3]} (${path})`)
-  for (const x of q.coupled.slice(0, 4)) add('architecture', 'change together although far apart', `${x.a} + ${x.b} (${x.together} times)`)
+  for (const x of q.coupled.filter((p) => p.hidden).slice(0, 4)) add('architecture', 'change together although far apart', `${x.a} + ${x.b} (${x.together} times)`)
   for (const x of q.hot.slice(0, 4)) add('architecture', 'changes most', `${x.path} (${x.changes} changes, ${x.repairs} repairs)`)
   for (const x of q.hot.slice(0, 15).filter((y) => !y.tests.length).slice(0, 4)) add('reliability', 'changes often and no test names it', x.path)
   for (const f of findings) {
@@ -135,7 +135,8 @@ export function select({ p, q, findings = [], looked = {}, trust = () => 1, chan
   because('innovation', t.data, 0.8, 'it stores data that could be used for more')
   because('innovation', (t.ui || t.cli || t.server) && repairs < 0.35, 0.6, 'it is stable enough to grow')
   because('architecture', p.product.length > 80, 1, `${p.product.length} product files`)
-  because('architecture', q.coupled.length > 0, Math.min(1.5, 0.5 + q.coupled.length * 0.25), `${q.coupled.length} pairs of distant files change together`)
+  const n = q.coupled.filter((x) => x.hidden).length
+  because('architecture', n > 0, Math.min(1.5, 0.5 + n * 0.25), `${n} pairs of distant files change together, and neither loads the other`)
   because('performance', t.data && (t.server || face), 1.5, 'people wait for its data')
   because('performance', face && p.product.length > 80, 0.5, 'a large interface has to be loaded')
   because('reliability', t.data || t.outside, 1.2, t.data ? 'it keeps data' : 'it depends on other services')

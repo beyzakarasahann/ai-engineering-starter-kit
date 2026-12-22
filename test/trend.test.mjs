@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
-import { about, complexity, quality, snapshotOf, trend } from '../template/.ai-kit/quality.mjs'
+import { about, complexity, meeting, quality, snapshotOf, trend } from '../template/.ai-kit/quality.mjs'
 
 const measure = (files, commits) => quality({ paths: Object.keys(files), text: (p) => files[p] ?? '' }, commits, { c: DEFAULTS })
 const commit = (subject, ...files) => ({ commit: 'abc1234', subject, repair: /^fix/.test(subject), files })
@@ -84,4 +84,22 @@ test('about: names at most six tests', () => {
   const q = measure({ 'src/busy.js': 'x', ...Object.fromEntries(tests.map((t) => [t, ''])) }, times(2, 'feat: x', 'src/busy.js'))
   assert.equal(q.hot[0].tests.length, 7)
   assert.equal(about('src/busy.js', q).split('\n')[1], `tests that name it: ${tests.slice(0, 6).join(', ')}`)
+})
+test('pairs: only what changes together without saying so is hidden', () => {
+  const pair = (text, commits) => measure({ 'src/a.js': text, 'api/b.js': 'x', ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`lib/c${n}.js`, 'x'])) }, commits).coupled.find((p) => p.a === 'api/b.js' && p.b === 'src/a.js')
+  const together = times(4, 'feat: x', 'src/a.js', 'api/b.js')
+  assert.equal(pair('x', together).hidden, true)
+  for (const text of ["import { x } from '../api/b.js'", "const b = require('../api/b')", 'from api.b import x']) assert.equal(pair(text, together).hidden, false, text)
+  assert.equal(pair('// see api/b.js', together).hidden, true, 'a remark loads nothing')
+  assert.equal(pair("import { x } from '../api/ab.js'", together).hidden, true, 'another file')
+  const sweep = pair('x', times(4, 'fix: review', 'src/a.js', 'api/b.js', ...[1, 2, 3, 4, 5].map((n) => `lib/c${n}.js`)))
+  assert.deepEqual([sweep.together, sweep.hidden], [4, false], 'a sweep is no sign, and team.mjs still sees the pair')
+})
+test('where repairs meet: the function most of them changed, or nothing', () => {
+  const hunk = (at, line) => `\x01\n@@ -3 +3 @@ ${at}\n-old\n+new\n`.replace('-old', `-${line}`)
+  assert.deepEqual(meeting([1, 2, 3].map(() => hunk('export function judge(line) {', '  return 1')).join('')), { name: 'judge', times: 3 })
+  assert.deepEqual(meeting([1, 2, 3].map(() => hunk('function above() {', 'export const judge = 1')).join('')), { name: 'judge', times: 3 }, 'a changed definition is not the one above it')
+  assert.equal(meeting(['a', 'b', 'c'].map((n) => hunk(`function ${n}() {`, '  x')).join('')), null, 'scattered')
+  assert.equal(meeting(`${hunk('function a() {', '  x')}${hunk('function a() {', '  x').slice(1)}${hunk('function a() {', '  x').slice(1)}`), null, 'three places of one repair are one repair')
+  assert.equal(meeting(''), null)
 })

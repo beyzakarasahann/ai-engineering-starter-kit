@@ -24,7 +24,7 @@ import { absorb, experienceWith } from './experience.mjs'
 import { BEFORE, REASONS, understanding, understandingText } from './judgement.mjs'
 import { leaning, lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
-import { about, quality } from './quality.mjs'
+import { about, meeting, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
 import { skillLines, wording } from './skills.mjs'
 import { cli, load, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
@@ -76,7 +76,7 @@ export function candidates({ findings, q, repeated, stale, falseStatements }) {
   }
   for (const p of repeated) add(p.kind, p.files, p.what, `${p.evidence}; ${p.proposal}`)
   for (const x of q.hot.slice(0, 15).filter((y) => !y.tests.length)) add('untested hotspot', [x.path], `${x.path}: ${x.changes} changes, ${x.repairs} repairs, ${x.complexity} branches, and no test names it`)
-  for (const p of q.coupled.slice(0, 5)) add('hidden dependency', [p.a, p.b], `${p.a} and ${p.b} changed together ${p.together} times (${Math.round(p.share * 100)}%)`)
+  for (const p of q.coupled.filter((x) => x.hidden).slice(0, 5)) add('hidden dependency', [p.a, p.b], `${p.a} and ${p.b} changed together ${p.together} times (${Math.round(p.share * 100)}%), and neither loads the other`)
   for (const s of stale) add('stale lesson', [], s)
   for (const s of falseStatements) add('false statement', [], s)
   return [...out.values()].map((x) => ({ ...x, title: `${capital(x.kind)}: ${x.files.join(', ') || x.items[0].slice(0, 100)}` }))
@@ -252,7 +252,14 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
   const outdated = open.flatMap((x) => { const why = untrue(x.idea, repo, c); return why.length ? [{ ...x, outdated: why }] : [] })
   const current = open.filter((x) => !outdated.some((y) => y.id === x.id))
   // The kit's own documents name files that a project can do without. docs.mjs, the gate, still reads them.
-  const found = candidates({ findings, q, repeated: proposals(data), stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
+  // That a file was repaired often is no task. A function that several repairs came back to is one.
+  const repeated = proposals(data).flatMap((p) => {
+    if (p.kind !== 'repaired again and again' || !p.files.length) return [p]
+    const shas = data.commits.filter((x) => x.repair && x.files.includes(p.files[0])).map((x) => x.commit)
+    const at = meeting(git(['show', '-U0', '--format=%x01', ...shas, '--', p.files[0]], { allowFail: true }))
+    return at && at.times * 2 >= shas.length ? [{ ...p, what: `${p.files[0]}: ${at.times} of ${shas.length} repairs changed ${at.name}` }] : []
+  })
+  const found = candidates({ findings, q, repeated, stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
   return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c, wanted: kept.wanted }), q, known, repo, c, findings, outdated, ...kept }
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */

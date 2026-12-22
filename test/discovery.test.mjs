@@ -212,3 +212,14 @@ test('installed: a false statement of the project is found, one of the kit itsel
   assert.match(out, /README\.md:1: src\/gone\.js/)
   assert.doesNotMatch(out, /false statement: \.ai-kit\//)
 }))
+test('installed: repairs that came back to one function are a finding and name it, scattered ones are none', () => using({ 'src/a.js': 'export function total(l) {\n  const x = 1\n  return l\n}\nexport function other(l) {\n  const y = 1\n  return l\n}\n', 'src/main.js': "import { total, other } from './a.js'\ntotal(other([]))\n" }, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const repair = (from, to, n) => { r.write('src/a.js', r.read('src/a.js').replace(from, to)); r.commit(`fix: repair ${n}`) }
+  repair('x = 1', 'x = 2', 1)
+  repair('y = 1', 'y = 2', 2)
+  repair('x = 2', 'x = 3', 3)
+  assert.doesNotMatch(r.node('.ai-kit/discover.mjs', ['--all']).out, /again and again/)
+  repair('x = 3', 'x = 4', 4)
+  assert.match(r.node('.ai-kit/discover.mjs', ['--all']).out, /src\/a\.js: 3 of 4 repairs changed total/)
+}))
