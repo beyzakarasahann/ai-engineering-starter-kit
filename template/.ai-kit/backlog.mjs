@@ -157,7 +157,7 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     }
     const id = shortId(`idea\0${x.title}\0${x.despite?.because ?? ''}`)
     if (ideas[id]) { refused.push({ title: x.title, because: [`is on the list as ${id}`] }); continue }
-    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'despite'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])), id, at: now }
+    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now }
     ideas[id] = entry
     added.push(entry)
   }

@@ -19,6 +19,7 @@ import { agentsUsed, barred, overdue, startOf, teamBranch } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { relation } from './memory.mjs'
 import { median } from './compare.mjs'
+import { sharing } from './learn.mjs'
 import { history as commits, quality } from './quality.mjs'
 import { alike, assess } from './reason.mjs'
 import { agentFor, brief, modelFor, readsOnly, roleOf } from './roles.mjs'
@@ -194,7 +195,7 @@ export function size(p, f) {
     const gain = 1 - together / alone
     if (gain < minGain || together >= best.together * 0.9) continue
     const now = { ...base, agents: k, together, tokens: { alone: tokens, together: tokens + extra } }
-    if (extra > left) dear ??= `about ${Math.round(extra / 1000)},000 more tokens, and team.maxTokens leaves ${left}`
+    if (extra > left) dear ??= `about ${Math.round(extra / 1000)},000 more tokens, and team.maxTokens leaves ${Math.max(0, left)}`
     else if (gain * f.c.team.worth[urgency] < extra / tokens) dear ??= `about ${percent(gain)}% shorter for about ${percent(extra / tokens)}% more tokens is not worth it at urgency "${urgency}"`
     else best = now
   }
@@ -313,10 +314,10 @@ function tidy(s, cwd, keep = true) {
 }
 const record = (p, s, result, more, cwd) => log('pieces', { plan: p.goal, task: load('autopilot', null, cwd)?.open ?? null, step: s.id, role: s.work.role, reads: !!s.work.reads, ...(startOf(s.work.token, cwd) ? { model: startOf(s.work.token, cwd).model ?? 'session' } : { model: s.work.model ?? 'session', unseen: true }), effort: s.effort ?? 2, risk: s.work.risk ?? 'low', tries: (s.tries ?? []).length, types: (s.tries ?? []).map((t) => t.type), minutes: minutesOut(s), ...(s.work.tokens ? { tokens: s.work.tokens } : {}), result, ...more }, cwd)
 
+export const added = (list) => list.reduce((n, x) => ({ minutes: n.minutes + (x?.minutes ?? 0), joining: n.joining + (x?.joining ?? 0), tokens: n.tokens + (x?.tokens ?? 0) }), { minutes: 0, joining: 0, tokens: 0 })
 /** Adds up what a step has cost so far, attempts that failed included. */
 function spend(s, joining = 0) {
-  const was = s.spent ?? { minutes: 0, joining: 0, tokens: 0 }
-  s.spent = { minutes: was.minutes + minutesOut(s), joining: was.joining + joining, tokens: was.tokens + (s.work.tokens ?? 0) }
+  s.spent = added([s.spent, { minutes: minutesOut(s), joining, tokens: s.work.tokens }])
   return joining
 }
 /** Why nobody gets work now, or null. */
@@ -514,8 +515,10 @@ function collect(name, id, o, f, cwd) {
       record(q, t, 'accepted', { commit, joining: spend(t, joining()) }, cwd)
       // What was committed after the judgement is not in the result, and not lost.
       const later = said?.tip && git(['rev-parse', '--verify', '--quiet', `refs/heads/${t.work.branch}`], { cwd, allowFail: true }).trim() !== said.tip
-      const ref = reads ? null : tidy(t, cwd, !!later)
-      if (ref) r.uncertain.push(`the agent committed more after its result; that is not joined and kept as ${ref}`)
+      // Joined before an interruption: nobody can say any more whether something came later, so all of it is kept.
+      const resumed = !reads && !said
+      const ref = reads ? null : tidy(t, cwd, !!later || resumed)
+      if (ref) r.uncertain.push(resumed ? `the joining was interrupted; what the agent had made is also kept as ${ref}, should something be missing` : `the agent committed more after its result; that is not joined and kept as ${ref}`)
       Object.assign(t, { work: null, handed: true, finished: new Date().toISOString() })
       return { q, t }
     })
@@ -564,13 +567,14 @@ export function organise(p, cwd = ROOT, c = config()) {
   p.team.opinions = think.filter((x) => x.ask).map((x) => x.s.id)
   return [
     p.team.agents ? `TOGETHER, with ${p.team.agents} agent(s) at a time: ${p.team.why}. Longest way: ${p.team.path.join(' > ')}. Go on with: node .ai-kit/team.mjs next` : `ALONE: ${p.team.why}.`,
+    ...(p.team.agents ? sharing(f.pieces).map((x) => `Seen here before: ${x}`) : []),
     ...think.map(({ s, why, ask }) => `Decide step ${s.id} before it begins (${why[0]}): node .ai-kit/reason.mjs open "${s.do.replace(/["`$\\]/g, '').slice(0, 80)}" --files ${paths(s).join(',')} --effort ${s.effort ?? 2} --risk ${riskOf(s, f)}${ask ? `, then "reason.mjs ask": up to ${c.reasoning.maxAdvisers} independent proposal(s), for quality and not for speed, about ${Math.round(tokensPerAgent(f.pieces) / 1000)},000 tokens each` : '. One mind is enough for it'}`),
   ].join('\n')
 }
 /** How the plan was worked on, for the records of the task and for the comparisons of experiment.mjs. byHand: steps an agent failed at and the coordinator did. */
 export const summary = (p) => {
-  const sum = (k) => Math.round(p.steps.reduce((n, s) => n + (s.spent?.[k] ?? 0), 0) * 100) / 100
-  return { agents: p.team?.agents ?? 0, urgency: p.urgency ?? 'normal', handed: p.steps.filter((s) => s.handed).length, failed: p.steps.reduce((n, s) => n + (s.tries?.length ?? 0), 0), conflicts: p.steps.reduce((n, s) => n + (s.tries ?? []).filter((t) => ['conflict', 'combination'].includes(t.type)).length, 0), byHand: p.steps.filter((s) => s.finished && !s.handed && s.tries?.length).length, agentMinutes: sum('minutes'), joining: sum('joining'), tokens: sum('tokens') || null, ...(p.team?.tokens ? { expected: { time: p.team.together / Math.max(1, p.team.alone), tokens: p.team.tokens.together } } : {}) }
+  const spent = added([p.spent, ...p.steps.map((s) => s.spent)])
+  return { agents: p.team?.agents ?? 0, urgency: p.urgency ?? 'normal', handed: p.steps.filter((s) => s.handed).length, failed: p.steps.reduce((n, s) => n + (s.tries?.length ?? 0), 0), conflicts: p.steps.reduce((n, s) => n + (s.tries ?? []).filter((t) => ['conflict', 'combination'].includes(t.type)).length, 0), byHand: p.steps.filter((s) => s.finished && !s.handed && s.tries?.length).length, agentMinutes: spent.minutes, joining: Math.round(spent.joining * 100) / 100, tokens: spent.tokens || null, ...(p.team?.tokens ? { expected: { time: p.team.together / Math.max(1, p.team.alone), tokens: p.team.tokens.together } } : {}) }
 }
 
 /** What the records say, by role and model. They were not chosen for a comparison, so they rank nothing. */

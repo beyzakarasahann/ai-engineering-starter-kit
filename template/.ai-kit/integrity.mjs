@@ -48,8 +48,17 @@ export function parseDiff(text) {
 const count = (lines, re) => lines.filter((line) => re.test(line)).length
 const largest = (lines, re, group) => Math.max(-1, ...lines.map((line) => Number((line.match(re)?.[group] ?? '-1').replaceAll('_', ''))))
 
-/** The lowest value of every named limit, so that one that stays high hides none that sinks. */
-const floors = (lines, re) => { const out = new Map(); for (const line of lines) for (const [, name, n] of line.matchAll(re)) out.set(name, Math.min(out.get(name) ?? Infinity, Number(n))); return out }
+/** Every value of every named limit, in their order. One name can stand in several scopes. */
+const floors = (lines, re) => { const out = new Map(); for (const line of lines) for (const [, name, n] of line.matchAll(re)) out.set(name, [...(out.get(name) ?? []), Number(n)]); return out }
+/** The first limit that sank or went, as [before, now], or null. A scope that stays high, or rises, hides none that sinks. */
+function sunk(was, now = []) {
+  const down = (list) => [...list].sort((a, b) => b - a)
+  // As many as before: each against the one in its place. Otherwise highest against highest, and none below the old lowest.
+  const [a, b] = was.length === now.length ? [was, now] : [down(was), down(now)]
+  const i = a.findIndex((v, n) => !(b[n] >= v))
+  if (i >= 0) return [a[i], b[i] ?? 'removed']
+  return Math.min(...now) < Math.min(...was) ? [Math.min(...was), Math.min(...now)] : null
+}
 
 /** Values that a program prints next to their names, and passwords inside an address. */
 export const PRINTED = /(?<![\p{L}\p{N}_])([\p{L}\p{N}_]*(?:password|passwd|pwd|secret|token|api[_ -]?key|ş(?:i|İ)fre|parola)[\p{L}\p{N}_]*)(\\?["']?\s*[:=]\s*)(?:\\"[^\n]*?(?:\\"|$)|"(?:\\.|[^"\\\n])*"?|'[^'\n]*'?|\S+)/gimu
@@ -60,7 +69,7 @@ const FLAG = /(--?(?:password|passwd|token|secret|api-?key)[ =])(?!\*)(?:"[^"\n]
 // Up to the last @ before the path: a password can contain one.
 const LOGIN = /:\/\/[^\s/]+@/g
 /** The whole key, not only the line that names it; of one that was cut off, the lines that look like it. */
-const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\s|\\n)+[A-Za-z0-9+/=]{16,})*/g
+const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\s|\\n)+(?:(?:Proc-Type|DEK-Info):[^\n\\]*|[A-Za-z0-9+/=]{16,}))*/g
 /** For every text of a program that is written down: what looks like a key does not get into a record. */
 export const redact = (text) => SECRETS.reduce((t, [re]) => t.replace(new RegExp(re.source, [...new Set(`${re.flags}g`)].join('')), '***'), text.replace(KEY_BLOCK, '***').replace(LOGIN, '://***@').replace(HEADER, '$1***').replace(BEARER, '$1***').replace(FLAG, '$1***').replace(PRINTED, '$1$2***'))
 export function inspect(files, diff) {
@@ -88,7 +97,7 @@ export function inspect(files, diff) {
     }
     for (const [re, what] of FLOORS) {
       const [was, now] = [floors(removed, re), floors(added, re)]
-      for (const [name, before] of was) if (!(now.get(name) >= before)) weakened.push(`${path}: ${what} ${before} -> ${now.get(name) ?? 'removed'}`)
+      for (const [name, before] of was) { const less = sunk(before, now.get(name)); if (less) weakened.push(`${path}: ${what} ${less[0]} -> ${less[1]}`) }
     }
     if (/baseline[^/]*\.(txt|json)$/.test(path) && added.length > removed.length) weakened.push(`${path}: baseline grows by ${added.length - removed.length}`)
   }

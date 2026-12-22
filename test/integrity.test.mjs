@@ -294,6 +294,11 @@ test('redact: the body of a private key, a Turkish password and an @ in a passwo
 test('inspect: a limit that stays high hides none that sinks, and testTimeout is a timeout', () => {
   const weak = (path, removed, added) => inspect([], { [path]: { removed, added } }).weakened
   assert.deepEqual(weak('vitest.config.ts', ['{ branches: 80, lines: 90 }'], ['{ branches: 10, lines: 90 }']), ['vitest.config.ts: coverage threshold 80 -> 10'])
+  // The same name in two scopes: the legacy one rises or is only indented, the general one sinks.
+  for (const legacy of ['lines: 50', '  lines: 55']) assert.deepEqual(weak('jest.config.js', ['lines: 90', 'lines: 50'], ['lines: 60', legacy]), ['jest.config.js: coverage threshold 90 -> 60'])
+  assert.deepEqual(weak('jest.config.js', ['lines: 90'], ['lines: 60', 'lines: 95']), ['jest.config.js: coverage threshold 90 -> 60'])
+  assert.deepEqual(weak('jest.config.js', ['lines: 90', 'lines: 50'], ['lines: 90']), ['jest.config.js: coverage threshold 50 -> removed'])
+  assert.deepEqual(weak('jest.config.js', ['lines: 90', 'lines: 50'], ['lines: 90', 'lines: 50', 'lines: 70']), [])
   assert.deepEqual(weak('vitest.config.ts', ['branches: 80,', 'lines: 90,'], ['branches: 80,']), ['vitest.config.ts: coverage threshold 90 -> removed'])
   assert.deepEqual(weak('vitest.config.ts', ['{ branches: 80, lines: 90 }'], ['{ lines: 90, branches: 81 }']), [])
   assert.equal(weak('jest.config.js', ['testTimeout: 5'], ['testTimeout: 50']).length, 1)

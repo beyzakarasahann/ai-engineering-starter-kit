@@ -9,7 +9,7 @@ import { barredHelper, limitsOf } from '../template/.ai-kit/limits.mjs'
 import { problems } from '../template/.ai-kit/plan.mjs'
 import { ask, main as reason } from '../template/.ai-kit/reason.mjs'
 import { brief, modelFor, roleOf } from '../template/.ai-kit/roles.mjs'
-import { conflict, contradictions, criticalPath, fail, overlap, resultOf, opinions, schedule, size, slips, stays, tokensPerAgent } from '../template/.ai-kit/team.mjs'
+import { conflict, contradictions, criticalPath, fail, overlap, resultOf, opinions, schedule, size, slips, stays, summary, tokensPerAgent } from '../template/.ai-kit/team.mjs'
 import { KIT, repo, using } from './helpers.mjs'
 
 const FILES = { 'src/a.js': "import { c } from './c.js'\n", 'src/b.js': 'b\n', 'src/c.js': 'c\n', 'src/d.js': 'd\n', 'package.json': '{}', 'src/auth/x.js': 'x' }
@@ -250,6 +250,18 @@ test('team: what fails is told apart, kept aside, and not repeated in the same w
   assert.equal(three.code, 0, three.out)
   assert.match(t.collect('three', { did: '', blocked: 'which format?' }).out, /\(blocked\): which format/)
   assert.match(t.team('record').out, /failed: scope 1, check 1, blocked 1/)
+}))
+test('team: what a failed agent cost stays with the plan, in other words and without the step', () => using(BASE, (r) => {
+  const t = project(r)
+  const two = t.hand('two')
+  t.work(two.folder, { 'src/other.txt': 'not mine\n' })
+  assert.match(t.collect('two', { did: 'x' }, '--tokens', '70000').out, /NOT ACCEPTED \(scope\)/)
+  const revise = (steps) => r.node('.ai-kit/plan.mjs', ['revise', t.put({ ...PLAN, steps }), '--why', 'smaller'])
+  revise(PLAN.steps.map((s) => (s.id === 'two' ? { ...s, do: 'write the second' } : s)))
+  assert.equal(t.plan().steps[1].spent.tokens, 70000)
+  revise(PLAN.steps.filter((s) => s.id !== 'two'))
+  assert.equal(t.plan().spent.tokens, 70000)
+  assert.equal(summary(t.plan()).tokens, 70000)
 }))
 test('team: what works alone and not together never reaches the coordinator', () => using(BASE, (r) => {
   const both = { ...PLAN, steps: [PLAN.steps[0], { ...PLAN.steps[1], check: 'grep -q ready src/two.txt && ! grep -q ready src/three.txt' }, PLAN.steps[2]] }

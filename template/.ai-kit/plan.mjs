@@ -19,7 +19,7 @@ import { alike } from './reason.mjs'
 import { ROLES, readsOnly } from './roles.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, locked, log, options, runCheck, save, slug } from './state.mjs'
-import { URGENCY, cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
+import { URGENCY, added, cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
 import { forgetAgents } from './limits.mjs'
 
 /** What makes a plan impossible to follow or to judge. */
@@ -81,7 +81,9 @@ export function main(argv, cwd = ROOT) {
       const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
       if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
       // Failed attempts stay with the step in other words too. A finished step stays finished only while it still asks for the same thing.
-      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'spent', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
+      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here', 'spent']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
+      // What a step cost stays with the plan, also when the step is gone.
+      next.spent = added([p?.spent, ...(p?.steps ?? []).filter((x) => !next.steps.some((y) => String(y.id) === String(x.id))).map((x) => x.spent)])
       next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]
       next.started = p?.started ?? new Date().toISOString()
       if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)
@@ -126,7 +128,7 @@ export function main(argv, cwd = ROOT) {
     const failed = results.filter((x) => x.result && !x.result.ok)
     const text = results.map((x) => `${x.result ? (x.result.ok ? 'PASS' : 'FAIL') : 'LOOK'}  ${x.text}${x.result ? '' : `: ${x.manual}`}${x.result && !x.result.ok ? `\n${condense(x.result.output, false).text}` : ''}`).join('\n')
     if (failed.length) return { text: `${text}\nThe steps are done and the goal is not reached: a step is missing.`, code: 1 }
-    log('plans', { goal: p.goal, steps: p.steps.length, revisions: p.revisions.length, why: p.revisions, retries: p.steps.reduce((n, s) => n + (s.failed ?? 0), 0), team: summary(p) }, cwd)
+    log('plans', { goal: p.goal, branch: currentBranch(cwd), steps: p.steps.length, revisions: p.revisions.length, why: p.revisions, retries: p.steps.reduce((n, s) => n + (s.failed ?? 0), 0), team: summary(p) }, cwd)
     save(name, null, cwd)
     return `${text}\nfinished; ${p.revisions.length} revision(s)${results.some((x) => !x.result) ? '. LOOK lines are for a person: report them as not checked' : ''}`
   }
