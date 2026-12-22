@@ -107,9 +107,9 @@ export function isMain(url) {
   return !!process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url))
 }
 
-export function git(args, { cwd = ROOT, input, allowFail = false } = {}) {
+export function git(args, { cwd = ROOT, input, allowFail = false, timeout = 20_000 } = {}) {
   try {
-    return execFileSync('git', args, { cwd, input, encoding: 'utf8', timeout: 20_000, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] })
+    return execFileSync('git', args, { cwd, input, encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] })
   } catch (error) {
     if (allowFail) return ''
     throw new Error(`git ${args.join(' ')}: ${String(error.stderr || error.message).trim()}`)

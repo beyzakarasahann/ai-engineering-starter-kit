@@ -63,6 +63,11 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.maxSteps` | commands and edits of one run | 500 |
 | `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
 | `reasoning.maxSkills`, `reasoning.maxSkillChars` | skills named for one task, and the room they may take together | 3, 7000 |
+| `team.maxAgents`, `team.minGain` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved by the plan's own estimates | 2; 0.25 |
+| `team.maxCalls`, `team.maxRetries`, `team.maxMinutes` | agents started for one plan or run; further agents for a step that failed; minutes after which a step is reported as late | 8; 1; 30 |
+| `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
+| `team.maxBriefChars` | size of the words for one agent | 7000 |
+| `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
 | `evolution.minTrials` | tasks finished with a version on trial, and as many without it, before it counts as evaluated | 3 |
 | `evolution.maxChars`, `evolution.max` | size of a generated skill; candidates kept | 3000, 60 |
@@ -84,7 +89,8 @@ Each script explains its commands in its first lines.
 | `compare.mjs` | weighs several measures into improved, equivalent, worse or inconclusive. No command of its own |
 | `skills.mjs` | which installed skills serve one task, and where two of them say the opposite or the same. No command of its own |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
-| `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `decide`, `critique`, `settle`, `show`, `list` |
+| `team.mjs`, `roles.mjs` | whether agents help with this plan, who gets what, and joining it: `size`, `next`, `hand`, `collect`, `cancel`, `status`, `record` |
+| `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `ask`, `view`, `decide`, `critique`, `settle`, `show`, `list` |
 | `autopilot.mjs`, `limits.mjs` | the development cycle within `autonomy`; `status`, and `halt` from any terminal |
 
 They keep their records in `.git/ai-kit-learning`, shared by all worktrees of this clone. Check commands written into a plan or loop pass the command guard first.
@@ -150,6 +156,26 @@ State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.
 | the script | the level, the form, proof of quotes and commands, repetition, the number of rounds, the order of ratings, which installed skills to name |
 | the model, by instruction | the options, the ratings, the criticism, loading a skill, asking an `advisor` |
 | nobody | choosing the model that thinks. Claude Code has no router; an agent call can name a model, the session keeps its own |
+
+### When several agents work together
+One session holds the plan and coordinates; the plan is the only record. `plan.mjs set` says ALONE or TOGETHER. Alone is the normal case: agents are used when the efforts in the plan say that they save `team.minGain`, after what it costs to read in and to join.
+
+1. **Who may work at the same time.** Not two steps that change the same place, that use each other's files, that usually change together in the history, or that name the same thing in `uses`. The steps that hold up most of the rest go first.
+2. **What stays with the coordinator**: small steps, steps without a check or without named files, high risk, gates, private files, and files everybody writes to: progress notes, changelog, dependencies, migrations, translations.
+3. **`hand <step>`** makes a checkout and prints the words for one agent: its role in two sentences, its files, the check, what earlier steps found, what failed. No secret and no private file is in them. The call names a light model for small steps and none for the rest.
+4. **`collect <step>`** judges the result: only its own files, nothing risky or central among them, no weakened check, no line gone from an existing test it was not given, its check passes alone and together with everything that was joined meanwhile. Then it becomes one commit on your branch. Whatever fails leaves your branch as it was, and the work stays under `refs/ai-kit/tried/`.
+5. **After a failure** the kind decides: a conflict or a missing tool goes to the coordinator at once; otherwise one more agent, who needs to be told what is different. The other steps go on.
+
+For an expensive decision, `reason.mjs ask` writes different assignments for independent advisers. Every proposal needs a place in the code, and has to be taken up or answered with one. How many agree does not count.
+
+| Who does it | What |
+|---|---|
+| the guard hook | one owner per file; an agent stays in its step, starts no agents, writes no records and does not push; how many agents are started, and with which model |
+| the script | alone or together, the order, the checkouts, the judgement, the joining |
+| the model, by instruction | cutting the steps, their files and efforts; starting the agent with the words as printed; `--tokens` |
+| nobody | changing the model of a session; stopping an agent that takes too long |
+
+`record` shows how handed-out steps went, by role and model. It only ever makes the next plan more careful. Whether working together is better is a question for `experiment.mjs`, with a subject of the kind `workflow` and `team` in its name; when it is found worse, plans are done alone.
 
 ### What is learned, and how it is used
 discover → **what is known** → choose → task → think → build → verify → **what it taught** → next
@@ -239,6 +265,7 @@ baseline → hypothesis → change → measure → judge → keep, refine or rej
 **Which skills a task gets.** One leads. Another is named only if it adds a part the first one lacks, contradicts it nowhere and fits into `reasoning.maxSkillChars`; it is opened only if the first leaves that open.
 
 ## Limits
+- `team.mjs` compares efforts that the agent wrote into the plan: units, not minutes. It sees that one file uses another by its name in an import line; other dependencies have to be in the plan. A database or port is kept apart only when the plan names it in `uses`. Tokens of agents are not visible to a script.
 - `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.
 - Memory compares words, so it misses a contradiction in other words and can keep the same thing twice. It is lost with the clone, except for what was shared. Two sessions that write at the same moment: the later one wins. Whether a lesson helped is what the agent reports.
 - `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists, not that the conclusion is right, and the ratings are the agent's.

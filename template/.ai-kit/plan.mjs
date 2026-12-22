@@ -17,7 +17,7 @@ import { about, history, quality } from './quality.mjs'
 import { alike } from './reason.mjs'
 import { ROLES, readsOnly } from './roles.mjs'
 import { condense } from './run.mjs'
-import { cli, currentBranch, load, log, options, runCheck, save, slug } from './state.mjs'
+import { cli, currentBranch, load, locked, log, options, runCheck, save, slug } from './state.mjs'
 import { cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
 import { forgetAgents } from './limits.mjs'
 
@@ -69,25 +69,28 @@ export function main(argv, cwd = ROOT) {
   const p = load(name, null, cwd)
   const repo = () => tree(cwd)
   if (command === 'set' || command === 'revise') {
-    if (command === 'set' && p) throw new Error('this branch has a plan: "revise" it, or "drop" it')
-    if (command === 'revise' && (!p || !o.why)) throw new Error('revise needs an existing plan and --why: what turned out different')
     const next = JSON.parse(readFileSync(o._[0] && o._[0] !== '-' ? resolve(cwd, o._[0]) : 0, 'utf8'))
-    const bad = problems(next, repo().paths)
-    if (bad.length) return { text: `the plan cannot be followed yet:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
-    const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
-    if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
-    // A finished step stays finished only while it still asks for the same thing.
-    for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; s.finished ??= null }
-    next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]
-    next.started = p?.started ?? new Date().toISOString()
-    if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)
-    const said = organise(next, cwd)
-    save(name, next, cwd)
-    return `${show(next)}\n${said}`
+    return locked(name, cwd, () => {
+      const p = load(name, null, cwd)
+      if (command === 'set' && p) throw new Error('this branch has a plan: "revise" it, or "drop" it')
+      if (command === 'revise' && (!p || !o.why)) throw new Error('revise needs an existing plan and --why: what turned out different')
+      const bad = problems(next, repo().paths)
+      if (bad.length) return { text: `the plan cannot be followed yet:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
+      const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
+      if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
+      // Failed attempts stay with the step in other words too. A finished step stays finished only while it still asks for the same thing.
+      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
+      next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]
+      next.started = p?.started ?? new Date().toISOString()
+      if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)
+      const said = organise(next, cwd)
+      save(name, next, cwd)
+      return `${show(next)}\n${said}`
+    })
   }
   if (!p) throw new Error('this branch has no plan; write one and "set" it')
   if (command === 'show') return show(p)
-  if (command === 'drop') { cancelAll(name, 'the plan was dropped', cwd); save(name, null, cwd); return 'dropped' }
+  if (command === 'drop') { const kept = cancelAll(name, 'the plan was dropped', cwd); save(name, null, cwd); return `dropped${kept.length ? `; the work of its agents is kept as ${kept.join(', ')}` : ''}` }
   if (command === 'next') {
     const open = ready(p)
     if (!open.length) return p.steps.every((s) => s.finished) ? 'every step is done: "finish" checks the criteria' : outOf(p).length ? `the rest waits for ${outOf(p).join(', ')}, which agents have: node .ai-kit/team.mjs next` : 'nothing can start'
@@ -102,17 +105,17 @@ export function main(argv, cwd = ROOT) {
     ].filter(Boolean).join('\n')
   }
   if (command === 'done') {
-    const s = p.steps.find((x) => String(x.id) === o._[0])
+    const find = (q) => q?.steps.find((x) => String(x.id) === o._[0])
+    // The check takes its time, and agents hand in meanwhile: only this step is written, into the plan as it is then.
+    const mark = (work) => locked(name, cwd, () => { const q = load(name, null, cwd); const t = find(q); if (!t) throw new Error('the plan was changed meanwhile'); work(t); save(name, q, cwd); return q })
+    const s = find(p)
     if (!s) throw new Error(`no step ${o._[0] ?? ''}`)
     if (!ready(p).includes(s)) throw new Error(s.finished ? 'already done' : s.work?.state === 'out' ? `step ${s.id} is with an agent: node .ai-kit/team.mjs collect ${s.id} -` : `step ${s.id} waits for ${s.after.join(', ')}`)
     if (s.check) {
       const r = runCheck(s.check, { cwd })
-      if (!r.ok) { s.failed = (s.failed ?? 0) + 1; save(name, p, cwd); return { text: `step ${s.id} is not done: ${s.check}\n${condense(r.output, false).text}${s.failed >= 3 ? '\nThird failure: the step or an assumption is wrong. Revise the plan instead of trying again.' : ''}`, code: 1 } }
+      if (!r.ok) { s.failed = (s.failed ?? 0) + 1; mark((t) => { t.failed = (t.failed ?? 0) + 1 }); return { text: `step ${s.id} is not done: ${s.check}\n${condense(r.output, false).text}${s.failed >= 3 ? '\nThird failure: the step or an assumption is wrong. Revise the plan instead of trying again.' : ''}`, code: 1 } }
     } else if (!o.seen) throw new Error(`step ${s.id} has no command. Look at: ${s.manual}. Then: done ${s.id} --seen "<what you saw>"`)
-    s.finished = new Date().toISOString()
-    if (o.seen) s.seen = o.seen
-    save(name, p, cwd)
-    return show(p)
+    return show(mark((t) => { t.finished = new Date().toISOString(); if (o.seen) t.seen = o.seen }))
   }
   if (command === 'finish') {
     const open = p.steps.filter((s) => !s.finished)

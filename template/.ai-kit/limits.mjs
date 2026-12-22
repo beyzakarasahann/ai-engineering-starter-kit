@@ -137,14 +137,19 @@ export function barredCommand([command, ...args], l) {
 
 // --- Agents that work for a session. Their steps are in the plan of its branch; team.mjs hands them out.
 
-/** The branch of a handed-out step. It names the plan, so that a checkout tells whose work it holds. */
-export const teamBranch = (branch, step) => `team/${slug(branch)}/${slug(String(step))}`
+/** The branch of a handed-out step: whose plan, which step, and a token, so that it never meets a branch of somebody else. */
+export const teamBranch = (branch, step, token) => `ai-kit-team/${slug(branch)}/${slug(String(step)).slice(0, 30)}-${token}`
 /** {plan, step} of a checkout: step is undefined on the coordinator's branch, null where nothing is out any more. */
 function teamAt(root) {
   const branch = currentBranch(root)
-  const [, of, id] = /^team\/([^/]+)\/([^/]+)$/.exec(branch) ?? []
+  const of = /^ai-kit-team\/([^/]+)\/[^/]+-[0-9a-f]{8}$/.exec(branch)?.[1]
   const plan = load(`plans/${of ?? slug(branch)}`, null, root)
-  return { plan, step: of ? plan?.steps.find((s) => slug(String(s.id)) === id && s.work?.state === 'out') ?? null : undefined }
+  return { plan, step: of ? plan?.steps.find((s) => s.work?.state === 'out' && s.work.branch === branch) ?? null : undefined }
+}
+/** 'team' in the checkout of a step, 'main' where the plan with steps at work is coordinated, or null. */
+export function sharing(root) {
+  const { plan, step } = teamAt(root)
+  return step !== undefined ? 'team' : plan?.steps.some((s) => s.work?.state === 'out') ? 'main' : null
 }
 const outside = (s, file) => !(s.files ?? []).map((f) => f.replace(/^new:/, '')).some((g) => file === g || file.startsWith(`${g.replace(/\/$/, '')}/`) || globPattern(g).test(file))
 const handed = (plan) => plan?.steps.filter((s) => s.work?.state === 'out' && !s.work.reads) ?? []
@@ -152,6 +157,14 @@ const handed = (plan) => plan?.steps.filter((s) => s.work?.state === 'out' && !s
 export function barredShare(file, root, agent, c = config()) {
   const { plan, step } = teamAt(root)
   if (step === null) return 'this step is not handed out any more. Stop, and say what you have'
+  if (step && agent) {
+    // The first agent that edits here is the one this checkout was made for.
+    const claims = readLog('claims', root)
+    const holder = claims.find((x) => x.token === step.work.token)?.agent
+    if (holder ? holder !== agent : claims.some((x) => x.agent === agent && handed(plan).some((s) => s.work.token === x.token))) return `this is the checkout of another agent, for step ${step.id}`
+    if (!holder) log('claims', { token: step.work.token, agent }, root)
+  }
+  if (step && classify([{ path: file, status: 'M' }], 0, c).level === 'high') return 'it is high risk, which stays with the session that gave you this work'
   if (step) return outside(step, file) && (!isTest(file, c) || handed(plan).some((s) => s !== step && !outside(s, file))) ? `it is not part of step ${step.id}. Say so under "blocked" if the step cannot do without it` : null
   const mine = handed(plan)
   if (agent && mine.length) return 'an agent works in the checkout it was given, not here'
@@ -166,9 +179,10 @@ export function barredHelper(words, l) {
   if (at >= 0 && !LOOKS.test(words[at + 1] ?? '')) return 'the records have one writer, the session that gave you this work. Put it into your answer'
   return barredCommand(words, l)
 }
-const countFile = (cwd) => path(learningDir(cwd), 'team-agents')
-export function agentsUsed(cwd) { try { return statSync(countFile(cwd)).size } catch { return 0 } }
-export function forgetAgents(cwd) { rmSync(countFile(cwd), { force: true }) }
+const countFile = (cwd, what) => path(learningDir(cwd), `team-${what}`)
+/** what: agents, or lookups, which are cheap and have three times the room. */
+export function agentsUsed(cwd, what = 'agents') { try { return statSync(countFile(cwd, what)).size } catch { return 0 } }
+export function forgetAgents(cwd) { for (const what of ['agents', 'lookups']) rmSync(countFile(cwd, what), { force: true }) }
 /** The start of the agent that has this step, as the guard saw it, with the model the call really named. */
 export const startOf = (token, cwd) => readLog('starts', cwd).findLast((x) => x.token === token) ?? null
 /** Agents that read and answer. The auditor is not counted: a check must not fail for want of a budget. */
@@ -178,9 +192,9 @@ const READERS = ['advisor', 'Explore', 'Plan', 'claude-code-guide', 'web-fetch']
  * nothing is limited here. Counts what it lets through. @returns the reason against it, or null.
  */
 export function barredAgent(call, { agent = null, run = null, root, c = config() }) {
-  const plan = load(`plans/${slug(currentBranch(root))}`, null, root)
+  const { plan, step: here } = teamAt(root)
   const type = call.subagent_type ?? 'general-purpose'
-  if (!run && !plan?.team?.agents && !plan?.steps.some((s) => s.work?.state === 'out')) return null
+  if (!run && here === undefined && !plan?.team?.agents && !plan?.steps.some((s) => s.work?.state === 'out')) return null
   if (agent) return 'an agent starts no agents. Do it yourself, or say in your answer what is missing'
   if (type === 'auditor') return null
   if (run?.halted) return 'the owner halted this run'
@@ -192,9 +206,13 @@ export function barredAgent(call, { agent = null, run = null, root, c = config()
     if (startOf(token, root)) return `step ${step.id} has its agent. Continue that one, or collect or cancel the step`
     if ((call.model ?? null) !== (step.work.model ?? null)) return `step ${step.id} goes to ${step.work.model ? `the model "${step.work.model}"` : 'the model of the session: leave "model" out'}`
   }
+  const what = type === c.guard.lookupAgent || type === 'Explore' ? 'lookups' : 'agents'
+  const most = c.team.maxCalls * (what === 'lookups' ? 3 : 1)
+  const full = `team.maxCalls allows ${most} ${what} for one piece of work. Go on without`
+  if (agentsUsed(root, what) >= most) return full
+  // Counted, then compared again: of two that start at once, one sees the other.
+  try { appendFileSync(countFile(root, what), '.') } catch { /* counted next time */ }
+  if (agentsUsed(root, what) > most) return full
   if (token) log('starts', { token, type, model: call.model ?? null }, root)
-  // Counted before it is compared: of two that start at once, one sees the other.
-  try { appendFileSync(countFile(root), '.') } catch { /* counted next time */ }
-  if (agentsUsed(root) > c.team.maxCalls) return `team.maxCalls allows ${c.team.maxCalls} agents for one piece of work. Go on without`
   return null
 }

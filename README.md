@@ -109,6 +109,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check, changed the measure or left its scope; a gain within the noise; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
+| Decide whether agents help, share a plan out, join what fits | `plan-work` | `team.mjs`, `roles.mjs` | agents that save too little; two owners of one file; an agent that starts agents or leaves its step; a result whose check fails, alone or with the rest; the same attempt twice |
 | Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
 | Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
 | Improve the way of working itself: skills, instructions, wordings of tasks | `evolve-skills` | `evolve.mjs` | a pattern from fewer than three tasks; a text that permits, loosens or runs something; to activate what was not tried, did worse, or has not your yes |
@@ -134,12 +135,13 @@ Run history, plans, decisions, cases and what was learned are inside `.git`, on 
 | Capability | Claude Code itself | Enforced by a script or hook | Only an instruction |
 |---|---|---|---|
 | Model routing | an agent call can name a model; the auditor's is fixed in its file | - | which model for which work (`trial`) |
+| Several agents | starts them; tells the hooks which call comes from an agent | one owner per file, who may start an agent and how many, the model named for a step, what is joined (`intelligence`) | following `team.mjs next`; the efforts and files written into the plan |
 | Choosing and combining skills | loads a skill when its description fits; runs `investigate` in a separate context | unreviewed or unverified work is sent back and not merged, whichever skill was used | the order of skills, and when `investigate` is worth it |
 | How much thinking a task gets | - | the level, and that a run hands in its decision before `done` | the quality of the options and the criticism |
 | Learning | its own memory folder, beside this one | taking records out of the history, showing those that fit, refusing an approach that failed here, the order of work | noticing that you corrected something; judging whether a lesson is right; using it |
 | Output filtering | shortens very long output | `verify.mjs` for a failed check; `run.mjs` when it is used | using `run.mjs` for long commands |
 | Compaction | writes the summary | branch state and notes return afterwards | what the summary must keep (`trial`) |
-| Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run | splitting work between them (`trial`) |
+| Worktrees | creates them; shares folders with `worktree-links` | hooks judge the right checkout; `parallel.mjs` finds conflicts when it is run; `team.mjs` makes and removes the ones of a plan | splitting work without a plan (`trial`) |
 
 ## Developing the kit
 `template/` is what gets installed; `bin/ai-kit.mjs` installs it. `npm test` installs the kit into throwaway repositories and makes the gates refuse what they exist to refuse. For a release, raise `version` in `package.json` and add a section to `CHANGELOG.md`: that is what a project sees when it updates.

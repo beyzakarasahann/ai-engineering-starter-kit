@@ -9,20 +9,20 @@
 //   node .ai-kit/team.mjs status [--json] | record     who works on what | how handed-out steps went so far
 // The session that holds the plan is the coordinator. Agents start no agents and cannot run these commands: the
 // guard hook sees to that, and to the files each of them may edit.
-import { existsSync, lstatSync, readFileSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { badSource } from './case.mjs'
 import { tree } from './docs.mjs'
 import { redact, run as integrity } from './integrity.mjs'
 import { DEPENDENCIES, MANIFESTS, ROOT, classify, config, git, globPattern, isGate, isMain, isPrivate, isTest, matches } from './lib.mjs'
-import { LEVEL, agentsUsed, barred, overdue, startOf, teamBranch } from './limits.mjs'
+import { agentsUsed, barred, overdue, startOf, teamBranch } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { relation } from './memory.mjs'
 import { history as commits, quality } from './quality.mjs'
 import { alike, assess } from './reason.mjs'
 import { agentFor, brief, modelFor, readsOnly, roleOf } from './roles.mjs'
 import { condense } from './run.mjs'
-import { cli, currentBranch, load, log, options, readLog, runCheck, save, shortId, slug } from './state.mjs'
+import { cli, currentBranch, load, locked, log, options, readLog, runCheck, save, shortId, slug } from './state.mjs'
 
 const paths = (s) => (s.files ?? []).map((f) => f.replace(/^new:/, ''))
 /** Estimates from the effort written into the plan: units to compare with each other, not minutes. */
@@ -44,7 +44,14 @@ export function overlap(a, b) {
   const [p, q] = [fixed(x), fixed(y)]
   return p === q || !p || !q || p.startsWith(`${q}/`) || q.startsWith(`${p}/`)
 }
-const covers = (s, file) => paths(s).some((g) => file === g || file.startsWith(`${g.replace(/\/$/, '')}/`) || globPattern(g).test(file))
+const covers = (s, file) => paths(s).some((g) => file === g || file.startsWith(`${g.replace(/\/$/, '')}/`) || matches(file, [g]))
+/** What a step names, and every file that is in it: "src" is as risky as the riskiest file below it. */
+function covered(s, f) {
+  f.seen ??= new Map()
+  const key = JSON.stringify(paths(s))
+  if (!f.seen.has(key)) f.seen.set(key, [...new Set([...paths(s), ...f.repo.paths.filter((p) => covers(s, p))])])
+  return f.seen.get(key)
+}
 const imports = (text, file) => { const stem = file.split('/').pop().replace(/\.\w+$/, ''); return new RegExp(`^.*\\b(import|require|from|include|use)\\b.*(?<![\\w-])${stem.replace(/[^\w]/g, '\\$&')}(?![\\w-])`, 'm').test(text) }
 
 /** What the decisions below need to know about the project, read once. */
@@ -66,7 +73,8 @@ export function conflict(a, b, f) {
   for (const [s, t] of [[x, y], [y, x]]) for (const p of s) for (const q of t) if (!/[*?{]/.test(p + q) && f.repo.paths.includes(p) && imports(f.repo.text(p), q)) return `${p} uses ${q}`
   return null
 }
-export const riskOf = (s, c) => (paths(s).length ? classify(paths(s).map((path) => ({ path, status: 'M' })), 0, c).level : 'low')
+const levelOf = (files, c) => classify(files.map((path) => ({ path, status: 'M' })), 0, c)
+export const riskOf = (s, f) => (paths(s).length ? levelOf(covered(s, f), f.c).level : 'low')
 /** Files that every piece of work wants to write to have one writer: the coordinator. */
 const central = (f, c) => [c.progressFile, c.memory.file].includes(f) || DEPENDENCIES.test(f) || MANIFESTS.test(f) || c.where.text.includes(f) || matches(f, c.guard.migrations) || /(^|\/)CHANGELOG\.md$/.test(f)
 /** Why the coordinator does this step itself, or null when it can be handed out. */
@@ -78,12 +86,13 @@ export function stays(s, f) {
   if (!paths(s).length) return 'it names no files, so nobody can keep others away from them'
   if (!s.check) return 'no command tells whether it is done'
   if ((s.effort ?? 2) < 2) return 'done faster than handed out'
-  const mine = paths(s).find((p) => central(p, c))
+  const all = covered(s, f)
+  const mine = all.find((p) => central(p, c))
   if (mine) return `${mine} has one writer`
-  const closed = paths(s).find((p) => isPrivate(p, c) || isGate(p, c))
+  const closed = all.find((p) => isPrivate(p, c) || isGate(p, c))
   if (closed) return `${closed} is not for a delegated agent`
-  if (LEVEL[riskOf(s, c)] >= LEVEL.high) return 'high risk'
-  if (run) for (const p of paths(s)) { const why = barred(p, run.limits, c); if (why) return `${p}: ${why}` }
+  if (riskOf(s, f) === 'high') return `high risk: ${levelOf(all, c).reasons[0]}`
+  if (run) for (const p of all) { const why = barred(p, run.limits, c); if (why) return `${p}: ${why}` }
   return null
 }
 
@@ -194,6 +203,17 @@ const FAILS = {
 export const failureKind = (type) => FAILS[type]
 
 const planOf = (cwd) => { const name = `plans/${slug(currentBranch(cwd))}`; return { name, p: load(name, null, cwd) } }
+const stepOf = (p, id) => p.steps.find((x) => String(x.id) === String(id))
+/** Changes the plan as it is at that moment, not as it was when the command began: others work on it too. */
+function change(name, cwd, work) {
+  return locked(name, cwd, () => {
+    const p = load(name, null, cwd)
+    if (!p) throw new Error('the plan is gone: it was finished or dropped meanwhile')
+    const out = work(p)
+    save(name, p, cwd)
+    return out
+  })
+}
 const clean = (cwd) => !git(['status', '--porcelain'], { cwd }).trim()
 const read = (path) => { const raw = readFileSync(path === '-' ? 0 : path, 'utf8'); const m = /\{[\s\S]*\}/.exec(raw); try { return JSON.parse(m?.[0] ?? '') } catch { throw new Error('the result is not JSON. Ask the agent for the form at the end of its task') } }
 const texts = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => redact(x).replace(/\s+/g, ' ').trim().slice(0, 300)).slice(0, 8)
@@ -207,33 +227,36 @@ function ignore(cwd, line) {
   mkdirSync(dirname(file), { recursive: true })
   appendFileSync(file, `${existsSync(file) && !readFileSync(file, 'utf8').endsWith('\n') ? '\n' : ''}${line}\n`)
 }
-function checkout(p, s, cwd, c) {
-  const branch = teamBranch(currentBranch(cwd), s.id)
-  const folder = join(cwd, '.claude', 'worktrees', slug(branch))
-  if (existsSync(folder)) throw new Error(`${folder} exists already: cancel the step, or remove it`)
+/** Where the work of a step will be. Written into the plan before anything is made, so that a crash leaves a trace. */
+const place = (s, token, cwd) => ({ branch: teamBranch(currentBranch(cwd), s.id, token), folder: join(cwd, '.claude', 'worktrees', `${slug(String(s.id)).slice(0, 30)}-${token}`) })
+function checkout({ branch, folder, base }, cwd, c) {
   ignore(cwd, '/.claude/worktrees/')
-  // A name left over from work that was collected or cancelled. Its commits were kept then.
-  git(['branch', '-D', branch], { cwd, allowFail: true })
-  git(['worktree', 'add', '--quiet', '-b', branch, folder, 'HEAD'], { cwd })
+  git(['worktree', 'add', '--quiet', '-b', branch, folder, base], { cwd, timeout: 300_000 })
   for (const link of c.proofLinks) if (existsSync(join(cwd, link)) && !existsSync(join(folder, link))) {
     if (!git(['check-ignore', link], { cwd: folder, allowFail: true }).trim()) ignore(cwd, `/${link}`)
     mkdirSync(dirname(join(folder, link)), { recursive: true })
     symlinkSync(join(cwd, link), join(folder, link))
   }
-  return { branch, folder }
 }
-/** Takes the checkout of a step away. What was made stays under refs/ai-kit/tried. */
+/** Whether the checkout is really there. In an emptied folder git would answer for the project around it. */
+const there = (w) => existsSync(join(w.folder, '.git'))
+/** Takes the checkout of a step away. What was made stays under refs/ai-kit/tried, also when the folder is gone. */
 function tidy(s, cwd, keep = true) {
   const w = s.work
   if (!w?.folder) return null
-  const ref = `refs/ai-kit/tried/${slug(w.branch)}-${w.token}`
+  const ref = `refs/ai-kit/tried/${slug(String(s.id)).slice(0, 30)}-${w.token}`
   let kept = null
-  if (existsSync(w.folder)) {
-    if (keep && (!clean(w.folder) || git(['rev-parse', 'HEAD'], { cwd: w.folder }).trim() !== w.base)) kept = keepState(ref, w.folder)
-    git(['worktree', 'remove', '--force', w.folder], { cwd })
+  if (keep && there(w) && (!clean(w.folder) || git(['rev-parse', 'HEAD'], { cwd: w.folder }).trim() !== w.base)) { keepState(ref, w.folder); kept = ref }
+  const tip = git(['rev-parse', '--verify', '--quiet', `refs/heads/${w.branch}`], { cwd, allowFail: true }).trim()
+  if (keep && tip && tip !== w.base && !(kept && git(['merge-base', tip, kept], { cwd, allowFail: true }).trim() === tip)) {
+    const own = kept ? `${ref}-branch` : ref
+    git(['update-ref', own, tip], { cwd })
+    kept ??= own
   }
+  // Also right for a folder that was deleted by hand: only this entry goes, not those of other missing checkouts.
+  git(['worktree', 'remove', '--force', w.folder], { cwd, allowFail: true, timeout: 300_000 })
   git(['branch', '-D', w.branch], { cwd, allowFail: true })
-  return kept ? ref : null
+  return kept
 }
 const record = (p, s, result, more, cwd) => log('pieces', { plan: p.goal, task: load('autopilot', null, cwd)?.open ?? null, step: s.id, role: s.work.role, reads: !!s.work.reads, ...(startOf(s.work.token, cwd) ? { model: startOf(s.work.token, cwd).model ?? 'session' } : { model: s.work.model ?? 'session', unseen: true }), effort: s.effort ?? 2, tries: (s.tries ?? []).length, types: (s.tries ?? []).map((t) => t.type), minutes: minutesOut(s), ...(s.work.tokens ? { tokens: s.work.tokens } : {}), result, ...more }, cwd)
 
@@ -248,47 +271,57 @@ export function closed(p, f, cwd) {
   if (c.team.maxTokens && spent >= c.team.maxTokens) return `${spent} tokens were reported, team.maxTokens is ${c.team.maxTokens}`
   return null
 }
-function hand(name, p, s, o, f, cwd) {
+function hand(name, id, o, f, cwd) {
   const { c } = f
-  const stop = closed(p, f, cwd)
-  if (stop) throw new Error(`nothing is handed out: ${stop}`)
-  if (isOut(s)) throw new Error(`step ${s.id} is out already, in ${s.work.folder ?? 'an agent that only reads'}`)
-  const why = stays(s, f)
-  if (why) throw new Error(`step ${s.id} is yours: ${why}`)
-  const agents = p.team?.agents || (s.tries?.length ? 1 : 0)
-  const reads = readsOnly(s, c)
-  // Somebody else's look at a question is worth something also when nothing gets faster.
-  if (!agents && !reads) throw new Error(`this plan is done alone: ${p.team?.why ?? 'team.mjs size'}`)
-  const now = schedule(p, f, Math.max(agents, reads ? 1 : 0))
-  const waits = now.wait.find((w) => w.id === s.id)
-  if (waits) throw new Error(`step ${s.id} waits: ${waits.why}`)
-  const last = s.tries?.at(-1)
-  if (last && !o.different) throw new Error(`it failed before (${last.failed}). --different: what is different this time`)
-  const same = o.different && s.tries.find((t) => alike(t.did, o.different, 0.8) || alike(t.different ?? '', o.different, 0.8))
-  if (same) throw new Error(`that was tried: ${same.did} -> ${same.failed}`)
-  if (!reads) {
-    if (!clean(cwd)) throw new Error('commit first: an agent starts from the last commit and would not see the rest')
-    if (runCheck(s.check, { cwd }).ok) throw new Error(`"${s.check}" passes before the work, so it cannot tell whether it was done. Give the step a check that fails now (plan.mjs revise)`)
+  /** Everything that speaks against it, for the plan as it is now. */
+  const allowed = (p) => {
+    const s = stepOf(p, id)
+    if (!s || s.finished) throw new Error(`step ${id} is done or gone`)
+    const stop = closed(p, f, cwd)
+    if (stop) throw new Error(`nothing is handed out: ${stop}`)
+    if (isOut(s)) throw new Error(`step ${s.id} is out already, in ${s.work.folder ?? 'an agent that only reads'}`)
+    const why = stays(s, f)
+    if (why) throw new Error(`step ${s.id} is yours: ${why}`)
+    const agents = p.team?.agents || (s.tries?.length ? 1 : 0)
+    const reads = readsOnly(s, c)
+    // Somebody else's look at a question is worth something also when nothing gets faster.
+    if (!agents && !reads) throw new Error(`this plan is done alone: ${p.team?.why ?? 'team.mjs size'}`)
+    const waits = schedule(p, f, Math.max(agents, reads ? 1 : 0)).wait.find((w) => w.id === s.id)
+    if (waits) throw new Error(`step ${s.id} waits: ${waits.why}`)
+    const last = s.tries?.at(-1)
+    if (last && !o.different) throw new Error(`it failed before (${last.failed}). --different: what is different this time`)
+    const same = o.different && (s.tries ?? []).find((t) => alike(t.did, o.different, 0.8) || alike(t.different ?? '', o.different, 0.8))
+    if (same) throw new Error(`that was tried: ${same.did} -> ${same.failed}`)
+    return { s, reads }
   }
-  const token = shortId(`${p.started}${s.id}${Date.now()}`)
-  const place = reads ? { folder: null } : checkout(p, s, cwd, c)
-  const { model, why: because } = modelFor(s, { risk: riskOf(s, c), tries: s.tries?.length ?? 0, history: f.pieces, c })
-  const agent = agentFor(s, cwd, c)
-  const taken = p.steps.filter(isOut).map((x) => x.work.port)
-  const port = reads ? null : Array.from({ length: 20 }, (_, i) => 4310 + i).find((n) => !taken.includes(n))
-  s.work = { state: 'out', token, ...place, base: git(['rev-parse', 'HEAD'], { cwd }).trim(), at: new Date().toISOString(), role: roleOf(s, c), model, agent, reads, port, ...(o.different ? { different: o.different } : {}) }
-  const others = p.steps.filter((x) => isOut(x) && x !== s).flatMap(paths)
-  const words = brief(p, s, { root: cwd, repo: f.repo, folder: place.folder, token, port, tries: s.tries ?? [], different: o.different, others, c })
-  save(name, p, cwd)
+  const first = allowed(load(name, null, cwd))
+  if (!first.reads) {
+    if (!clean(cwd)) throw new Error('commit first: an agent starts from the last commit and would not see the rest')
+    if (runCheck(first.s.check, { cwd }).ok) throw new Error(`"${first.s.check}" passes before the work, so it cannot tell whether it was done. Give the step a check that fails now (plan.mjs revise)`)
+  }
+  const { work, words } = change(name, cwd, (p) => {
+    const { s, reads } = allowed(p)
+    const token = shortId(`${p.started}${s.id}${Date.now()}${process.pid}`)
+    const { model, why: because } = modelFor(s, { risk: riskOf(s, f), tries: s.tries?.length ?? 0, history: f.pieces, c })
+    const taken = p.steps.filter(isOut).map((x) => x.work.port)
+    const port = reads ? null : Array.from({ length: 20 }, (_, i) => 4310 + i).find((n) => !taken.includes(n))
+    s.work = { state: 'out', token, ...(reads ? { folder: null } : place(s, token, cwd)), base: git(['rev-parse', 'HEAD'], { cwd }).trim(), at: new Date().toISOString(), role: roleOf(s, c), model, because, agent: agentFor(s, cwd, c), reads, port, ...(o.different ? { different: o.different } : {}) }
+    const others = p.steps.filter((x) => isOut(x) && x !== s).flatMap(paths)
+    return { work: s.work, words: brief(p, s, { root: cwd, repo: f.repo, folder: s.work.folder, token, port, tries: s.tries ?? [], different: o.different, others, c }) }
+  })
+  if (work.folder) try { checkout(work, cwd, c) } catch (error) {
+    change(name, cwd, (p) => { const s = stepOf(p, id); if (s?.work?.token === work.token) { tidy(s, cwd); s.work = null } })
+    throw error
+  }
   return [
-    `Start one agent now, in the background: subagent_type "${agent}"${model ? `, model "${model}"` : ', no model'} (${because}). No isolation: its checkout is there. Its prompt is everything below the line, unchanged.`,
-    `When it is done: node .ai-kit/team.mjs collect ${s.id} - with its last message. Meanwhile go on with your own step; do not look into its work.`,
+    `Start one agent now, in the background: subagent_type "${work.agent}"${work.model ? `, model "${work.model}"` : ', no model'} (${work.because}). No isolation: its checkout is there. Its prompt is everything below the line, unchanged.`,
+    `When it is done: node .ai-kit/team.mjs collect ${id} - with its last message. Meanwhile go on with your own step; do not look into its work.`,
     '---', words,
   ].join('\n')
 }
 
-/** The failures of one result, the first that was found: {type, text}. Also joins it with what came in meanwhile. */
-function judge(p, s, r, f, cwd) {
+/** What is wrong with a result, the first that was found: {type, text}. Also joins it with `head`, what came in meanwhile. */
+function judge(p, s, r, f, cwd, head) {
   const { c, run } = f
   const w = s.work
   if (r.blocked) return { type: 'blocked', text: r.blocked }
@@ -296,17 +329,26 @@ function judge(p, s, r, f, cwd) {
     const bad = r.evidence.map((e) => badSource(e.source, cwd)).filter(Boolean)
     return !r.did || !r.evidence.length ? { type: 'answer', text: 'no answer with evidence' } : bad.length ? { type: 'answer', text: bad.join('; ') } : null
   }
-  if (!existsSync(w.folder)) return { type: 'nothing', text: 'its checkout is gone' }
+  if (!there(w)) return { type: 'nothing', text: 'its checkout is gone' }
   const at = { cwd: w.folder }
   if (git(['branch', '--show-current'], at).trim() !== w.branch) return { type: 'scope', text: 'it left its branch' }
-  const files = git(['diff', '--name-only', '--no-renames', '-z', w.base, 'HEAD'], at).split('\0').filter(Boolean)
+  // Not w.base: after an interrupted collect the work of others is in here already, and it is not this agent's.
+  const base = git(['merge-base', head, 'HEAD'], at).trim()
+  const files = git(['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean)
   if (!files.length) return { type: 'nothing', text: 'no change was committed' }
   const others = p.steps.filter((x) => x !== s)
   const foreign = files.filter((x) => !covers(s, x) && !(isTest(x, c) && !others.some((y) => covers(y, x))))
   if (foreign.length) return { type: 'scope', text: `changed ${foreign.slice(0, 6).join(', ')}` }
-  const shut = files.map((x) => [x, run ? barred(x, run.limits, c) : isGate(x, c) || isPrivate(x, c) ? 'closed to agents' : null]).find(([, why]) => why)
+  // Lines taken out of a test that was there can turn a wrong result into a right one.
+  const lost = git(['diff', '--numstat', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean).map((l) => l.split('\t')).filter(([, gone, x]) => gone !== '0' && isTest(x, c)).map(([, , x]) => x)
+  const touched = lost.find((x) => !paths(s).includes(x))
+  if (touched) return { type: 'scope', text: `changed or removed lines of an existing test, ${touched}. New tests are fine; an old one has to be named in the files of the step` }
+  r.look = lost.map((x) => `lines of the existing test ${x} were changed`)
+  const hidden = files.find((x) => existsSync(join(cwd, x)) && !git(['ls-files', '--', x], { cwd }).trim())
+  if (hidden) return { type: 'conflict', text: `${hidden} exists in your checkout, not under version control, and would be overwritten` }
+  const shut = files.map((x) => [x, central(x, c) ? 'has one writer, the coordinator' : levelOf([x], c).level === 'high' ? 'high risk' : run ? barred(x, run.limits, c) : isGate(x, c) || isPrivate(x, c) ? 'closed to agents' : null]).find(([, why]) => why)
   if (shut) return { type: 'limit', text: `${shut[0]}: ${shut[1]}` }
-  const gate = integrity({ base: w.base, cwd: w.folder })
+  const gate = integrity({ base, cwd: w.folder })
   if (gate.blockers.length || gate.weakened.length) return { type: 'gate', text: [...gate.blockers, ...gate.weakened].join('; ') }
   const check = (command, type) => {
     const x = runCheck(command, at)
@@ -314,10 +356,10 @@ function judge(p, s, r, f, cwd) {
   }
   const alone = check(s.check, 'check')
   if (alone) return alone
-  const head = git(['rev-parse', 'HEAD'], { cwd }).trim()
-  if (head === w.base) return null
-  // Joined in its own checkout first: the one of the coordinator only ever sees what works together.
-  git(['merge', '--no-edit', head], { ...at, allowFail: true })
+  if (base === head) return null
+  // Joined in its own checkout first: the one of the coordinator only ever sees what works together. This merge is
+  // thrown away with the checkout, so no hook of the project runs for it; the commit that stays runs all of them.
+  git(['merge', '--ff', '--no-verify', '--no-edit', head], { ...at, allowFail: true, timeout: 300_000 })
   if (git(['ls-files', '-u'], at).trim() || git(['merge-base', head, 'HEAD'], at).trim() !== head) {
     const both = [...new Set(git(['diff', '--name-only', '--diff-filter=U'], { ...at, allowFail: true }).split('\n').filter(Boolean))]
     git(['merge', '--abort'], { ...at, allowFail: true })
@@ -338,43 +380,57 @@ export function fail(p, s, r, bad, c) {
   if (!again) s.here = `${s.tries.length} attempt(s) by an agent failed (${bad.type})`
   return { again, what: kind.what }
 }
-function collect(name, p, s, o, f, cwd) {
-  if (!isOut(s)) throw new Error(`step ${s.id} is not out`)
+const COMMIT = 15 * 60_000
+/** The commit of this step, when an earlier collect was interrupted after it was made. */
+const joined = (s, cwd) => git(['log', '--format=%h%x00%b%x01', `${s.work.base}..HEAD`], { cwd, allowFail: true }).split('\x01').map((x) => x.trim().split('\0')).find(([, body]) => body?.split('\n').includes(`Step: ${s.id} (${s.work.token})`))?.[0] ?? null
+function collect(name, id, o, f, cwd) {
+  let p = load(name, null, cwd)
+  let s = stepOf(p, id)
+  if (!isOut(s)) throw new Error(`step ${id} is not out`)
+  const { token, reads, folder } = s.work
   const r = resultOf(read(o._[1] ?? '-'))
   const { c } = f
-  if (o.tokens !== undefined) { if (!/^\d+$/.test(o.tokens)) throw new Error('--tokens is a number, as the runtime reported it'); s.work.tokens = Number(o.tokens) }
-  if (!s.work.reads && !r.blocked) {
-    if (!clean(cwd)) throw new Error('commit your own work first, or put it away: the result is joined with the last commit')
-    if (existsSync(s.work.folder) && !clean(s.work.folder)) throw new Error(`not everything in ${s.work.folder} is committed. Ask its agent to commit or remove the rest`)
+  if (o.tokens !== undefined && !/^\d+$/.test(o.tokens)) throw new Error('--tokens is a number, as the runtime reported it')
+  /** This step in the plan as it is now, or an end: somebody cancelled it while it was judged. */
+  const mine = (q) => { const t = stepOf(q, id); if (t?.work?.token !== token) throw new Error(`step ${id} was cancelled or collected meanwhile`); if (o.tokens !== undefined) t.work.tokens = Number(o.tokens); return t }
+  const own = 'commit your own work first, or put it away: the result is joined with the last commit'
+  let commit = reads ? null : joined(s, cwd)
+  if (!reads && !r.blocked && !commit) {
+    if (!clean(cwd)) throw new Error(own)
+    if (there(s.work) && !clean(folder)) throw new Error(`not everything in ${folder} is committed. Ask its agent to commit or remove the rest`)
   }
-  const bad = judge(p, s, r, f, cwd)
-  if (bad) {
-    const { again, what } = fail(p, s, r, bad, c)
-    record(p, s, 'failed', { type: bad.type }, cwd)
-    const kept = tidy(s, cwd)
-    s.work = null
-    save(name, p, cwd)
-    return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${git(['merge-base', 'HEAD', kept], { cwd }).trim().slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${s.id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${s.id} is yours now. The other steps go on.`}`, code: 1 }
+  for (let round = 1; ; round++) {
+    const head = git(['rev-parse', 'HEAD'], { cwd }).trim()
+    const bad = commit ? null : judge(p, s, r, f, cwd, head)
+    if (bad) {
+      const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
+      return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${git(['merge-base', 'HEAD', kept], { cwd }).trim().slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now. The other steps go on.`}`, code: 1 }
+    }
+    const done = change(name, cwd, (q) => {
+      const t = mine(q)
+      if (!reads && !commit) {
+        // What was tested together is not what is here any more: judged again with the rest.
+        if (git(['rev-parse', 'HEAD'], { cwd }).trim() !== head) return null
+        if (!clean(cwd)) throw new Error(own)
+        const task = load('autopilot', null, cwd)?.open
+        git(['merge', '--ff', '--squash', '--quiet', t.work.branch], { cwd, timeout: 300_000 })
+        try { git(['commit', '--quiet', '-F', '-'], { cwd, timeout: COMMIT, input: `${t.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${t.id} (${token})${task ? `\nTask: ${task}` : ''}\n` }) } catch (error) { git(['reset', '--merge', '--quiet'], { cwd }); throw error }
+        commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
+      }
+      t.result = r
+      record(q, t, 'accepted', { commit }, cwd)
+      if (!reads) tidy(t, cwd, false)
+      Object.assign(t, { work: null, handed: true, finished: new Date().toISOString() })
+      return { q, t }
+    })
+    if (done) return [`ACCEPTED: step ${id}${commit ? `, joined as ${commit}: its check passes together with the rest` : ''}. ${r.did}`,
+      ...(r.look ?? []).map((x) => `LOOK: ${x}. Does it still check the same?`), ...r.found.map((x) => `found: ${x}`), ...r.uncertain.map((x) => `NOT CHECKED: ${x}`),
+      ...contradictions(done.q, done.t, r).map((x) => `CONTRADICTION: ${x}. Settle it with something that can be seen before anything builds on it: a test, a place in the code, the criteria. Not by asking who is more sure.`),
+      '', next(done.q, f, cwd)].join('\n')
+    if (round === 3) throw new Error('your branch changes while the result is judged. Collect again when it is quiet')
+    p = load(name, null, cwd)
+    s = mine(p)
   }
-  const against = contradictions(p, s, r)
-  let commit = null
-  if (!s.work.reads) {
-    const task = load('autopilot', null, cwd)?.open
-    git(['merge', '--squash', '--quiet', s.work.branch], { cwd })
-    try { git(['commit', '--quiet', '-F', '-'], { cwd, input: `${s.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${s.id}${task ? `\nTask: ${task}` : ''}\n` }) } catch (error) { git(['reset', '--merge', '--quiet'], { cwd }); throw error }
-    commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
-  }
-  s.result = r
-  record(p, s, 'accepted', { commit }, cwd)
-  if (!s.work.reads) tidy(s, cwd, false)
-  s.work = null
-  s.handed = true
-  s.finished = new Date().toISOString()
-  save(name, p, cwd)
-  return [`ACCEPTED: step ${s.id}${commit ? `, joined as ${commit}: its check passes together with the rest` : ''}. ${r.did}`,
-    ...r.found.map((x) => `found: ${x}`), ...r.uncertain.map((x) => `NOT CHECKED: ${x}`),
-    ...against.map((x) => `CONTRADICTION: ${x}. Settle it with something that can be seen before anything builds on it: a test, a place in the code, the criteria. Not by asking who is more sure.`),
-    '', next(p, f, cwd)].join('\n')
 }
 /** Called off: by the coordinator, or because the task of a run was closed. */
 export function cancel(p, s, why, cwd) {
@@ -384,9 +440,8 @@ export function cancel(p, s, why, cwd) {
   return kept
 }
 export function cancelAll(name, why, cwd = ROOT) {
-  const p = load(name, null, cwd)
-  for (const s of p?.steps.filter(isOut) ?? []) cancel(p, s, why, cwd)
-  if (p) save(name, p, cwd)
+  if (!load(name, null, cwd)) return []
+  return change(name, cwd, (p) => p.steps.filter(isOut).map((s) => cancel(p, s, why, cwd)).filter(Boolean))
 }
 /** Steps an agent works on now, for whoever must not go on without them. */
 export const outOf = (p) => p?.steps.filter(isOut).map((s) => s.id) ?? []
@@ -395,7 +450,7 @@ export function next(p, f, cwd) {
   const n = schedule(p, f, p.team?.agents ?? 0)
   const stop = n.hand.length ? closed(p, f, cwd) : null
   const late = n.out.filter((s) => minutesOut(s) >= f.c.team.maxMinutes)
-  const gone = n.out.filter((s) => s.work.folder && !existsSync(s.work.folder))
+  const gone = n.out.filter((s) => s.work.folder && !there(s.work))
   if (!n.here && !n.hand.length && !n.out.length) return p.steps.every((s) => s.finished) ? 'every step is done: node .ai-kit/plan.mjs finish' : `nothing can start: ${n.wait.map((w) => `${w.id} ${w.why}`).join('; ')}`
   return [
     ...(stop ? [`no more agents: ${stop}`] : n.hand.map((s) => `HAND OUT ${s.id} (${roleOf(s, f.c)}): node .ai-kit/team.mjs hand ${s.id}`)),
@@ -408,10 +463,10 @@ export function next(p, f, cwd) {
 export function organise(p, cwd = ROOT, c = config()) {
   const f = facts(cwd, c)
   p.team = size(p, f)
-  const think = p.steps.filter((s) => !s.finished).filter((s) => assess({ files: paths(s), effort: s.effort ?? 2, risk: riskOf(s, c), requirements: 0 }, c).level === 'advanced')
+  const think = p.steps.filter((s) => !s.finished).filter((s) => assess({ files: paths(s), effort: s.effort ?? 2, risk: riskOf(s, f), requirements: 0 }, c).level === 'advanced')
   return [
     p.team.agents ? `TOGETHER, with ${p.team.agents} agent(s) at a time: ${p.team.why}. Longest way: ${p.team.path.join(' > ')}. Go on with: node .ai-kit/team.mjs next` : `ALONE: ${p.team.why}.`,
-    ...think.map((s) => `Decide step ${s.id} before it begins, it is expensive to change: node .ai-kit/reason.mjs open "${s.do.replace(/["`$\\]/g, '').slice(0, 80)}" --files ${paths(s).join(',')} --effort ${s.effort ?? 2} --risk ${riskOf(s, c)}`),
+    ...think.map((s) => `Decide step ${s.id} before it begins, it is expensive to change: node .ai-kit/reason.mjs open "${s.do.replace(/["`$\\]/g, '').slice(0, 80)}" --files ${paths(s).join(',')} --effort ${s.effort ?? 2} --risk ${riskOf(s, f)}`),
   ].join('\n')
 }
 /** How the plan was worked on, for the records of the task and for the comparisons of experiment.mjs. */
@@ -437,22 +492,21 @@ export function main(argv, cwd = ROOT, c = config()) {
   }
   const { name, p } = planOf(cwd)
   if (!p) throw new Error('this branch has no plan. One step needs none, and no team either; more: node .ai-kit/plan.mjs set')
+  const f = facts(cwd, c)
   if (command === 'status') {
-    const s = { version: 1, goal: p.goal, team: p.team ?? null, agentsStarted: agentsUsed(cwd), limits: c.team, steps: p.steps.map((x) => ({ id: x.id, do: x.do, state: x.finished ? 'done' : isOut(x) ? 'out' : 'open', files: x.files ?? [], after: x.after ?? [], risk: riskOf(x, c), role: roleOf(x, c), ...(isOut(x) ? { folder: x.work.folder, minutes: minutesOut(x) } : {}), tries: x.tries ?? [], result: x.result ?? null })) }
+    const s = { version: 1, goal: p.goal, team: p.team ?? null, agentsStarted: agentsUsed(cwd), limits: c.team, steps: p.steps.map((x) => ({ id: x.id, do: x.do, state: x.finished ? 'done' : isOut(x) ? 'out' : 'open', files: x.files ?? [], after: x.after ?? [], risk: riskOf(x, f), role: roleOf(x, c), ...(isOut(x) ? { folder: x.work.folder, minutes: minutesOut(x) } : {}), tries: x.tries ?? [], result: x.result ?? null })) }
     return o.json ? JSON.stringify(s, null, 1) : [`${p.goal}: ${p.team?.agents ? `together, ${p.team.agents} at a time` : `alone, ${p.team?.why ?? 'not decided'}`}; ${s.agentsStarted} of ${c.team.maxCalls} agents started`, ...s.steps.map((x) => `${x.state.padEnd(4)} ${x.id} ${x.do}${x.folder ? `  ${x.folder}` : ''}${x.tries.length ? `  failed: ${x.tries.map((t) => t.type).join(', ')}` : ''}`)].join('\n')
   }
-  const f = facts(cwd, c)
-  if (command === 'size') { const said = organise(p, cwd, c); save(name, p, cwd); return `${said}\nalone ${p.team.alone} units, together ${p.team.together}: estimates from the efforts in the plan, not a measurement` }
+  if (command === 'size') { const said = change(name, cwd, (q) => { const out = organise(q, cwd, c); p.team = q.team; return out }); return `${said}\nalone ${p.team.alone} units, together ${p.team.together}: estimates from the efforts in the plan, not a measurement` }
   if (command === 'next') return next(p, f, cwd)
   const s = p.steps.find((x) => String(x.id) === o._[0])
   if (!['hand', 'collect', 'cancel'].includes(command)) throw new Error('commands: size, next, hand, collect, cancel, status, record')
   if (!s) throw new Error(`no step ${o._[0] ?? ''}`)
-  if (command === 'hand') { if (s.finished) throw new Error('already done'); return hand(name, p, s, o, f, cwd) }
-  if (command === 'collect') return collect(name, p, s, o, f, cwd)
+  if (command === 'hand') { if (s.finished) throw new Error('already done'); return hand(name, s.id, o, f, cwd) }
+  if (command === 'collect') return collect(name, s.id, o, f, cwd)
   if (!isOut(s)) throw new Error(`step ${s.id} is not out`)
   if (!o.why) throw new Error('--why: it is kept with the records')
-  const kept = cancel(p, s, o.why, cwd)
-  save(name, p, cwd)
-  return `cancelled ${s.id}${kept ? `, its work is kept as ${kept}` : ''}. Stop its agent too, if it still runs.\n${next(p, f, cwd)}`
+  const [kept, now] = change(name, cwd, (q) => { const t = stepOf(q, s.id); if (!isOut(t)) throw new Error(`step ${s.id} is not out any more`); return [cancel(q, t, o.why, cwd), q] })
+  return `cancelled ${s.id}${kept ? `, its work is kept as ${kept}` : ''}. Stop its agent too, if it still runs.\n${next(now, f, cwd)}`
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

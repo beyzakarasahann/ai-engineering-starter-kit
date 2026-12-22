@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
-import { RUN_COMMANDS, barred, barredAgent, barredCommand, barredHelper, barredShare, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, step, subcommandAt } from '../limits.mjs'
+import { RUN_COMMANDS, barred, barredAgent, barredCommand, barredHelper, barredShare, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, sharing, step, subcommandAt } from '../limits.mjs'
 import { load, options, save, shortId } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
@@ -338,12 +338,6 @@ export function judgeFile(path, { agent = null, settings = config(), root = ROOT
   return null
 }
 
-/** Where a command works: agents share the session's folder and begin with "cd <their checkout> &&". */
-function workplace(line, here, cwd) {
-  const to = commandsIn(line).find(([name]) => name === 'cd')?.[1]
-  return to && existsSync(resolve(cwd, to)) ? checkoutOf(resolve(cwd, to)) : here
-}
-
 /** The checkout that holds a file: private paths are written from its top folder, not from the main one. */
 function checkoutWith(path, cwd) {
   let at = resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()))
@@ -381,19 +375,37 @@ const askedAbout = (line) => commandsIn(line).flatMap((words) => {
   if (!script || !command) return []
   return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' ? rest.slice(0, 1) : [])].join(' ')]
 })
+const CHANGES = /^(add|commit|merge|reset|restore|checkout|rm|mv|revert|rebase|cherry-pick|clean|apply|am|pull)$/
+/** A folder of another repository, such as a throwaway one, is nobody's share. */
+const isOurs = (dir) => realPath(git(['rev-parse', '--show-toplevel'], { cwd: existsSync(dir) ? dir : ROOT, allowFail: true }).trim() || dir) === realPath(checkoutOf(dir))
 /**
  * Work that was shared out: every file has one owner, and an agent stays inside its step. Holds with and without a run.
  * helper: the id Claude Code gives a delegated agent; the session itself has none.
  */
-export function judgeShare({ helper = null, line = null, path = null, root = ROOT, run = null, settings = config() }) {
+export function judgeShare({ helper = null, line = null, path = null, root = ROOT, cwd = root, run = null, settings = config() }) {
   if (path !== null) {
     const inside = relative(realPath(root), realPath(resolve(root, path)))
     const why = inside.startsWith('..') ? null : barredShare(inside, realPath(root), helper, settings)
     return why ? deny(`Not ${inside}: ${why}.`) : null
   }
-  if (!helper || !(run || /^team\//.test(branchIn(root)))) return null
-  const why = commandsIn(line).map((words) => barredHelper(words, run?.limits ?? { ...settings.autonomy, mode: 'autonomous' })).find(Boolean)
-  return why ? deny(`Not for a delegated agent: ${why}.`) : null
+  if (!helper) return null
+  // Agents begin in the folder of the session, whatever they were told, so both places count: that one and where they go.
+  const home = sharing(root)
+  let place = cwd
+  for (const words of commandsIn(line)) {
+    if (words[0] === 'cd') { if (words[1] && existsSync(resolve(place, words[1]))) place = resolve(place, words[1]); continue }
+    const isGit = words[0].split('/').pop() === 'git'
+    const sub = isGit ? words[1 + subcommandAt(words.slice(1))] : null
+    let at = place
+    if (isGit) words.slice(1, 1 + subcommandAt(words.slice(1))).forEach((w, i, all) => { if (all[i - 1] === '-C' && existsSync(resolve(at, w))) at = resolve(at, w) })
+    const there = sharing(checkoutOf(at))
+    if (!run && !home && !there) continue
+    const why = barredHelper(words, run?.limits ?? { ...settings.autonomy, mode: 'autonomous' })
+      ?? (sub === 'stash' ? 'the stash is shared by all checkouts: commit instead' : null)
+      ?? (CHANGES.test(sub ?? '') && (home || there) && there !== 'team' && isOurs(at) ? 'an agent commits in the checkout it was given, not here' : null)
+    if (why) return deny(`Not for a delegated agent: ${why}.`)
+  }
+  return null
 }
 function main(input) {
   const agent = input.agent_type || null
@@ -417,7 +429,7 @@ function main(input) {
     : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
   const edits = !bash && !['Read', 'Grep', 'Glob'].includes(input.tool_name)
   const run = bash || edits ? runOf(input.session_id, here) : null
-  const shared = bash || edits ? judgeShare({ helper, run, ...(bash ? { line: given.command || '', root: workplace(given.command || '', here, cwd) } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : null
+  const shared = bash || edits ? judgeShare({ helper, run, ...(bash ? { line: given.command || '', root: here, cwd } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : null
   const verdict = shared ?? (bash || edits ? judgeRun(run, { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general)
   // Whoever works with the run is the one its limits and its continuation apply to.
   if (bash && verdict?.decision !== 'deny') {

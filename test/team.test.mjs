@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { sharing } from '../template/.ai-kit/learn.mjs'
@@ -9,7 +10,7 @@ import { problems } from '../template/.ai-kit/plan.mjs'
 import { ask, main as reason } from '../template/.ai-kit/reason.mjs'
 import { brief, modelFor, roleOf } from '../template/.ai-kit/roles.mjs'
 import { conflict, contradictions, criticalPath, fail, overlap, resultOf, schedule, size, stays } from '../template/.ai-kit/team.mjs'
-import { KIT, using } from './helpers.mjs'
+import { KIT, repo, using } from './helpers.mjs'
 
 const FILES = { 'src/a.js': "import { c } from './c.js'\n", 'src/b.js': 'b\n', 'src/c.js': 'c\n', 'src/d.js': 'd\n', 'package.json': '{}', 'src/auth/x.js': 'x' }
 const f = (more = {}) => ({ repo: { paths: Object.keys(FILES), text: (p) => FILES[p] ?? '' }, run: null, c: DEFAULTS, coupled: [], pieces: [], experiments: [], ...more })
@@ -183,7 +184,7 @@ test('team: handed out, joined one commit per step, verified together, and nothi
   t.work(two.folder, { 'src/two.txt': 'ready\n' })
   assert.match(r.node('.ai-kit/plan.mjs', ['done', 'two']).out, /is with an agent/)
   assert.match(t.collect('two', { did: 'wrote two', found: ['the first line counts'], uncertain: ['long files'] }, '--tokens', '900').out, /ACCEPTED: step two[\s\S]*found: the first line counts[\s\S]*NOT CHECKED: long files/)
-  assert.match(r.run('log', '-1', '--format=%B'), /^write two\n\nwrote two\n\nStep: two/)
+  assert.match(r.run('log', '-1', '--format=%B'), /^write two\n\nwrote two\n\nStep: two \(\w{8}\)/)
   r.write('src/one.txt', 'ready\n')
   t.work(three.folder, { 'src/three.txt': 'ready\n' })
   assert.match(t.collect('three').out, /commit your own work first/)
@@ -193,7 +194,7 @@ test('team: handed out, joined one commit per step, verified together, and nothi
   assert.equal(r.read('src/one.txt') + r.read('src/two.txt') + r.read('src/three.txt'), 'ready\nready\nready\n')
   assert.match(r.node('.ai-kit/plan.mjs', ['finish']).out, /PASS {2}all there/)
   assert.ok(!existsSync(two.folder) && !existsSync(three.folder))
-  assert.equal(r.run('branch', '--list', 'team/*'), '')
+  assert.equal(r.run('branch', '--list', 'ai-kit-team/*'), '')
   assert.match(t.team('record').out, /2 of 2 accepted, 2 at the first try[^\n]*900 tokens/)
   assert.equal(JSON.parse(r.read('.git/ai-kit-learning/plans.jsonl').trim()).team.handed, 2)
 }))
@@ -257,7 +258,10 @@ test('team: the guard gives every file one owner, and agents only with a step, o
   assert.equal(agent({ subagent_type: 'general-purpose', prompt: h.out }), null)
   assert.match(agent({ subagent_type: 'general-purpose', prompt: h.out }), /has its agent/)
   assert.equal(agent({ subagent_type: 'Explore', prompt: 'look' }), null)
-  assert.match(agent({ subagent_type: 'Explore', prompt: 'look' }), /maxCalls allows 2/)
+  assert.equal(agent({ subagent_type: 'advisor', prompt: 'judge' }), null)
+  assert.match(agent({ subagent_type: 'advisor', prompt: 'judge' }), /maxCalls allows 2 agents/)
+  for (let i = 0; i < 5; i++) agent({ subagent_type: 'Explore', prompt: 'look' })
+  assert.match(agent({ subagent_type: 'Explore', prompt: 'look' }), /allows 6 lookups/)
   assert.equal(agent({ subagent_type: 'auditor', prompt: 'review' }), null, 'a check does not fail for want of a budget')
   assert.match(t.hand('three').out, /nothing is handed out/)
   const start = r.hook('session.mjs', { session_id: 'new' }, 'start').stdout
@@ -279,11 +283,109 @@ test('team: inside a run the task waits for its agents, and closing it calls the
   t.work(two.folder, { 'src/two.txt': 'ready\n' })
   assert.match(r.node('.ai-kit/autopilot.mjs', ['done', id, '--did', 'x']).out, /agents still work on step two/)
   assert.match(t.collect('two').out, /ACCEPTED/)
-  assert.match(r.run('log', '-1', '--format=%B'), new RegExp(`Step: two\nTask: ${id}`), 'the run can take it back')
+  assert.match(r.run('log', '-1', '--format=%B'), new RegExp(`Step: two \\(\\w{8}\\)\nTask: ${id}`), 'the run can take it back')
   const three = t.hand('three')
   assert.match(r.node('.ai-kit/autopilot.mjs', ['block', id, '--why', 'enough']).out, /blocked/)
   assert.ok(!existsSync(three.folder))
   assert.equal(r.read('src/two.txt'), '-\n', 'what agents made for the task is taken back with it')
   const last = r.read('.git/ai-kit-learning/attempts.jsonl').trim().split('\n').map((l) => JSON.parse(l)).at(-1)
   assert.equal(last.team.handed, 1)
+}))
+
+const gitIn = (r) => (...a) => r.run(...a).trim()
+test('team: no work is lost - foreign branches, deleted folders, interrupted commands', () => using(BASE, (r) => {
+  const t = project(r)
+  const g = gitIn(r)
+  g('branch', 'team/feat-parts/two'); g('branch', 'ai-kit-team-two')
+  const two = t.hand('two')
+  assert.equal(two.code, 0, two.out)
+  assert.ok(g('branch', '--list', 'team/*'), 'a branch of somebody else stays')
+  t.work(two.folder, { 'src/two.txt': 'ready\n' }, 'precious')
+  const sha = g('-C', two.folder, 'rev-parse', 'HEAD')
+  rmSync(two.folder, { recursive: true })
+  assert.match(t.team('next').out, /CHECKOUT IS GONE/)
+  assert.match(t.team('cancel', 'two', '--why', 'gone').out, /kept as refs\/ai-kit\/tried\/two/)
+  assert.match(g('for-each-ref', '--contains', sha), /refs\/ai-kit\/tried/)
+  // An emptied folder inside the project must not be taken for the project itself.
+  const again = t.hand('two')
+  rmSync(again.folder, { recursive: true }); mkdirSync(again.folder)
+  assert.match(t.collect('two').out, /its checkout is gone/)
+  assert.equal(g('branch', '--show-current'), 'feat/parts')
+  // Stopped between the commit and the note about it.
+  const three = t.hand('three')
+  t.work(three.folder, { 'src/three.txt': 'ready\n' })
+  const before = r.read('.git/ai-kit-learning/plans/feat-parts.json')
+  assert.match(t.collect('three').out, /ACCEPTED/)
+  r.write('.git/ai-kit-learning/plans/feat-parts.json', before)
+  const count = g('rev-list', '--count', 'HEAD')
+  assert.match(t.collect('three').out, /ACCEPTED: step three, joined as/)
+  assert.equal(g('rev-list', '--count', 'HEAD'), count)
+  assert.match(r.node('.ai-kit/plan.mjs', ['drop']).out, /^dropped/)
+}))
+test('team: a step is as risky as the files in it, and existing tests stay as they are', () => using({ ...BASE, 'src/auth/login.js': 'x\n', 'test/old.test.js': "check(1)\ncheck(2)\n" }, (r) => {
+  const c = merge(DEFAULTS, { risk: { access: ['src/auth/**'] } })
+  const g = f({ c, repo: { paths: ['src/auth/login.js', 'src/b.js', 'db/migrations/1.sql'], text: () => '' } })
+  for (const files of [['src'], ['src/**']]) assert.match(stays({ ...step(1, 'x'), files }, g), /high risk: src\/auth/)
+  assert.match(stays({ ...step(1, 'x'), files: ['db'] }, g), /one writer/)
+  const t = project(r, PLAN, { risk: { access: ['src/one.txt'] }, code: { ignore: [] } })
+  let two = t.hand('two')
+  t.work(two.folder, { 'src/two.txt': 'ready\n', 'test/old.test.js': 'check(1)\n' })
+  assert.match(t.collect('two').out, /\(scope\): changed or removed lines of an existing test, test\/old/)
+  two = t.hand('two', '--different', 'the old test is left alone')
+  t.work(two.folder, { 'src/two.txt': 'ready\n', 'test/old.test.js': 'check(1)\ncheck(2)\ncheck(3)\n', 'test/new.test.js': 'check(4)\n' })
+  assert.match(t.collect('two').out, /ACCEPTED/)
+  // The attempts belong to the step, also in other words.
+  const three = t.hand('three')
+  t.collect('three', { blocked: 'x' }); t.hand('three', '--different', 'said more'); t.collect('three', { blocked: 'y' })
+  const words = { ...PLAN, steps: [PLAN.steps[0], PLAN.steps[1], { ...PLAN.steps[2], do: 'write the third one' }] }
+  r.node('.ai-kit/plan.mjs', ['revise', t.put(words), '--why', 'reworded'])
+  assert.match(t.hand('three').out, /is yours/, three.out)
+}))
+test('team: git settings of the project and slow hooks do not stop the joining', () => using(BASE, (r) => {
+  const t = project(r)
+  const [two, three] = [t.hand('two'), t.hand('three')]
+  t.work(two.folder, { 'src/two.txt': 'ready\n' }); t.work(three.folder, { 'src/three.txt': 'ready\n' })
+  r.run('config', 'merge.ff', 'false')
+  assert.match(t.collect('two').out, /ACCEPTED/)
+  r.run('config', 'merge.ff', 'only')
+  assert.match(t.collect('three').out, /ACCEPTED/)
+}))
+test('team: two commands at once lose nothing', async () => {
+  const r = repo(BASE)
+  try {
+    const slow = { ...PLAN, steps: PLAN.steps.map((s) => ({ ...s, check: `sleep 0.5; ${s.check}` })) }
+    const t = project(r, slow)
+    const [two, three] = [t.hand('two'), t.hand('three')]
+    t.work(two.folder, { 'src/two.txt': 'ready\n' }); t.work(three.folder, { 'src/three.txt': 'ready\n' })
+    r.write('src/one.txt', 'ready\n'); r.commit('one')
+    const result = join(r.dir, '.git', 'r.json'); writeFileSync(result, '{"did": "it"}')
+    const go = (...args) => new Promise((ok) => execFile('node', args, { cwd: r.dir }, (e, out, err) => ok(out + err)))
+    const all = await Promise.all([go('.ai-kit/team.mjs', 'collect', 'two', result), go('.ai-kit/team.mjs', 'collect', 'three', result), go('.ai-kit/plan.mjs', 'done', 'one')])
+    assert.deepEqual(t.plan().steps.map((s) => !!s.finished), [true, true, true], all.join('\n'))
+    assert.match(r.node('.ai-kit/plan.mjs', ['finish']).out, /PASS/)
+  } finally { r.done() }
+})
+test('guard: an agent is held wherever it stands, and other work is not', () => using(BASE, (r) => {
+  const t = project(r)
+  const say = (tool_name, tool_input, more = {}) => { const x = r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name, tool_input, ...more }); assert.equal(x.code, 0, x.out); return x.stdout ? JSON.parse(x.stdout).hookSpecificOutput.permissionDecisionReason : null }
+  const a1 = { agent_id: 'a1', agent_type: 'general-purpose' }
+  const bash = (command, more = a1) => say('Bash', { command }, more)
+  assert.equal(bash('git add -A && git commit -m x'), null, 'nothing is out yet')
+  const [two, three] = [t.hand('two'), t.hand('three')]
+  for (const c of ['node .ai-kit/plan.mjs drop', 'node .ai-kit/team.mjs cancel three --why x', 'git push origin feat/parts', 'npm install left-pad', 'git switch -c other', 'git add -A && git commit -m x', `git -C ${two.folder} push origin HEAD`, `npm --prefix ${two.folder} install left-pad`, `cd ${two.folder} && git stash`, `cd ${two.folder} && cd ${r.dir} && git commit -m x`]) assert.match(bash(c) ?? 'ALLOWED', /Not for a delegated agent/, c)
+  const other = repo({ a: '1' })
+  try { for (const c of [`git -C ${two.folder} commit -m x`, `cd ${two.folder} && git add -A && git commit -m x`, 'git log --oneline', 'node .ai-kit/memory.mjs find x', `cd ${other.dir} && git add -A && git commit -m x`]) assert.equal(bash(c), null, c) } finally { other.done() }
+  assert.equal(bash('git add -A && git commit -m x', {}), null, 'the coordinator goes on')
+  assert.match(say('Agent', { subagent_type: 'general-purpose', prompt: 'x' }, { ...a1, cwd: two.folder }), /starts no agents/)
+  assert.match(say('Agent', { subagent_type: 'general-purpose', prompt: 'x' }, { cwd: two.folder }), /gets a step of the plan/)
+  const edit = (path, id) => say('Edit', { file_path: path }, { agent_id: id, agent_type: 'general-purpose' })
+  assert.equal(edit(join(two.folder, 'src/two.txt'), 'a1'), null)
+  assert.match(edit(join(three.folder, 'src/three.txt'), 'a1'), /checkout of another agent/)
+  assert.match(edit(join(two.folder, 'src/two.txt'), 'a2'), /checkout of another agent/)
+  assert.equal(edit(join(three.folder, 'src/three.txt'), 'a2'), null)
+}))
+test('guard: a project branch that is named like a team branch is an ordinary branch', () => using(BASE, (r) => {
+  project(r)
+  r.run('switch', '-qc', 'team/payments/refactor')
+  assert.equal(r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name: 'Edit', tool_input: { file_path: join(r.dir, 'src/one.txt') } }).stdout, '')
 }))

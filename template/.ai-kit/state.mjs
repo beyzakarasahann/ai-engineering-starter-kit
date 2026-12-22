@@ -2,7 +2,7 @@
 // is shared by all worktrees and is never committed. Lessons worth sharing go into the lessons file.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { ROOT, git } from './lib.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
@@ -27,6 +27,29 @@ export function save(name, value, cwd = ROOT) {
   // Written next to it first, so that a stopped process never leaves half a file.
   writeFileSync(`${path}.new`, JSON.stringify(value, null, 1))
   renameSync(`${path}.new`, path)
+}
+const held = new Set()
+/**
+ * Reading a record, changing it and writing it back, without another command doing the same in between. What takes
+ * long, such as a check, runs outside. A lock whose process is gone is removed.
+ */
+export function locked(name, cwd, work) {
+  const file = join(learningDir(cwd), `${name}.lock`)
+  if (held.has(file)) return work()
+  mkdirSync(dirname(file), { recursive: true })
+  for (const until = Date.now() + 20_000; ;) {
+    try { writeFileSync(file, String(process.pid), { flag: 'wx' }); break } catch (error) { if (error.code !== 'EEXIST') throw error }
+    let gone = false
+    try {
+      const pid = Number(readFileSync(file, 'utf8'))
+      if (pid) try { process.kill(pid, 0) } catch (error) { gone = error.code === 'ESRCH' } else gone = Date.now() - statSync(file).mtimeMs > 10_000
+    } catch { continue }
+    if (gone) { rmSync(file, { force: true }); continue }
+    if (Date.now() > until) throw new Error('another command is changing the same record. Try again when it is done')
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+  }
+  held.add(file)
+  try { return work() } finally { held.delete(file); rmSync(file, { force: true }) }
 }
 export function readLog(name, cwd = ROOT) {
   const path = join(learningDir(cwd), `${name}.jsonl`)
