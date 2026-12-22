@@ -3,6 +3,7 @@
 // survives compaction and a new session.
 //   node .ai-kit/plan.mjs set plan.json     {goal, criteria: [{text, check | manual}], steps: [{id, do, files, check | manual, after}], assumptions, notDoing}
 //                                          a step may also say: effort 1-5, role, uses ["database", "browser"], needs (what one has to know), deliverable
+//                                          the plan: urgency low|normal|high, what shorter time is worth in tokens
 //   node .ai-kit/plan.mjs next              the step whose turn it is, with what history says about its files
 //   node .ai-kit/plan.mjs done <step>       runs its check
 //   node .ai-kit/plan.mjs revise plan.json --why "..."     a changed plan; finished steps stay finished
@@ -18,13 +19,14 @@ import { alike } from './reason.mjs'
 import { ROLES, readsOnly } from './roles.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, locked, log, options, runCheck, save, slug } from './state.mjs'
-import { cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
+import { URGENCY, cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
 import { forgetAgents } from './limits.mjs'
 
 /** What makes a plan impossible to follow or to judge. */
 export function problems(p, paths = null) {
   const out = []
   if (!p?.goal) out.push('no goal')
+  if (p?.urgency !== undefined && !URGENCY.includes(p.urgency)) out.push(`urgency is one of ${URGENCY.join(', ')}: high when somebody is waiting for it`)
   if (!p?.criteria?.length) out.push('no criteria: how will the owner see that the goal is reached?')
   if (!p?.steps?.length) out.push('no steps')
   const ids = (p?.steps ?? []).map((s) => String(s.id))
@@ -79,7 +81,7 @@ export function main(argv, cwd = ROOT) {
       const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
       if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
       // Failed attempts stay with the step in other words too. A finished step stays finished only while it still asks for the same thing.
-      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
+      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'spent', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
       next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]
       next.started = p?.started ?? new Date().toISOString()
       if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)

@@ -47,9 +47,10 @@ export const DEFAULTS = {
   // maxSkills, maxSkillChars: skills named for one task, and the room they may take together.
   reasoning: { maxRounds: 2, maxAdvisers: 2, maxSkills: 3, maxSkillChars: 7000 },
   // team.mjs. maxAgents: at the same time, beside the session that coordinates; 0 is always alone. maxCalls: agents
-  // started for one plan or run. minGain: share of the time that has to be saved. maxTokens: 0 is no limit, and only
+  // started for one plan or run. minGain: share of the time that has to be saved. worth: percent more tokens that one
+  // percent less time may cost, by the urgency of the plan; 0 is never for speed. maxTokens: 0 is no limit, and only
   // what is reported counts. models.light: named for small, checked steps; null leaves every agent the session's model.
-  team: { maxAgents: 2, maxCalls: 8, maxRetries: 1, maxMinutes: 30, minGain: 0.25, maxTokens: 0, maxBriefChars: 7000, models: { light: 'haiku' } },
+  team: { maxAgents: 2, maxCalls: 8, maxRetries: 1, maxMinutes: 30, minGain: 0.25, worth: { low: 0, normal: 1, high: 2 }, maxTokens: 0, maxBriefChars: 7000, models: { light: 'haiku' } },
   // experiment.mjs and compare.mjs: weights of single measures (0 to 10), how often a difference may be chance, tasks
   // on both sides before "no difference" is said, and what one experiment may cost.
   experiments: { priorities: {}, maxChance: 0.1, minPairs: 5, maxRuns: 24, maxRounds: 3, maxMinutes: 120 },

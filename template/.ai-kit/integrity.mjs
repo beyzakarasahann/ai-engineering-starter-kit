@@ -18,6 +18,8 @@ const ASSERTION = /\bassert\b|\bexpect(?:\.\w+)?\(|pytest\.raises\(/
 const TIMEOUT = /\b(\w*timeout\w*|retries)\b["']?\s*[:=]\s*([\d_]+)/i
 const FLOORS = [[/(cov-fail-under)=(\d+)/g, 'coverage floor'], [/\b(branches|functions|lines|statements)['"]?\s*:\s*(\d+)/g, 'coverage threshold']]
 
+/** Git quotes a name with a quote, a backslash or a control character in it, whatever core.quotePath says. */
+const unquoted = (s) => { if (!/^"/.test(s)) return s; try { return JSON.parse(s.trim().replace(/\\([0-7]{3})/g, (_, n) => `\\u${parseInt(n, 8).toString(16).padStart(4, '0')}`).replace(/\\([av])/g, (_, x) => (x === 'a' ? '\\u0007' : '\\u000b'))) } catch { return s } }
 /** Parses a unified diff into {path: {added: [], removed: []}}. */
 export function parseDiff(text) {
   const out = {}
@@ -28,9 +30,10 @@ export function parseDiff(text) {
     if (line.startsWith('diff --git ')) { inHunk = false; current = null; continue }
     if (line.startsWith('@@')) { inHunk = true; continue }
     if (!inHunk) {
-      if (line.startsWith('--- ')) oldPath = line.startsWith('--- a/') ? line.slice(6).trim() : null
+      const named = unquoted(line.slice(4))
+      if (line.startsWith('--- ')) oldPath = named.startsWith('a/') ? named.slice(2).trim() : null
       if (line.startsWith('+++ ')) {
-        const path = line.startsWith('+++ b/') ? line.slice(6).trim() : oldPath
+        const path = named.startsWith('b/') ? named.slice(2).trim() : oldPath
         current = out[path] = { added: [], removed: [] }
       }
       continue

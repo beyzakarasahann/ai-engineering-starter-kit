@@ -18,6 +18,7 @@ import { DEPENDENCIES, MANIFESTS, ROOT, classify, config, git, globPattern, isGa
 import { agentsUsed, barred, overdue, startOf, teamBranch } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { relation } from './memory.mjs'
+import { median } from './compare.mjs'
 import { history as commits, quality } from './quality.mjs'
 import { alike, assess } from './reason.mjs'
 import { agentFor, brief, modelFor, readsOnly, roleOf } from './roles.mjs'
@@ -28,9 +29,15 @@ const paths = (s) => (s.files ?? []).map((f) => f.replace(/^new:/, ''))
 /** Estimates from the effort written into the plan: units to compare with each other, not minutes. */
 const UNITS = [1, 2, 4, 8, 16]
 const unitsOf = (s) => UNITS[Math.min(5, Math.max(1, s.effort ?? 2)) - 1]
-/** What handing out costs: an agent reads itself in; the coordinator writes, reads and joins. */
-const READING = 2
-const JOINING = 1
+/**
+ * What handing out costs, in units and tokens, from one comparison of four plans done both ways (ROADMAP.md, "Alone
+ * against together"): reading in hardly showed in time and was most of the tokens. TOKENS is replaced by this project's
+ * own numbers as soon as enough were reported; `slips`, steps that had to be repaired, starts at one of ten.
+ */
+const READING = 0.5
+const JOINING = 0.5
+const TOKENS = { agent: 52_000, unit: 6_300 }
+export const URGENCY = ['low', 'normal', 'high']
 
 const fixed = (g) => g.replace(/\/$/, '').split('/').slice(0, g.split('/').findIndex((x) => /[*?{]/.test(x)) >= 0 ? g.split('/').findIndex((x) => /[*?{]/.test(x)) : undefined).join('/')
 /** Whether two places can be the same file. When two patterns leave it open, the answer is yes. */
@@ -110,7 +117,7 @@ export function criticalPath(steps) {
   for (let s = top(steps); s; s = top(steps.filter((x) => (x.after ?? []).map(String).includes(String(s.id))))) way.push(s)
   return way
 }
-/** How long the open steps take with k agents beside the coordinator, in units. Plays the plan through. */
+/** How long the open steps take with k agents beside the coordinator, in units, and which of them are handed out. Plays the plan through. */
 export function duration(steps, k, f, reading = READING) {
   const r = ranks(steps)
   const left = [...steps].sort((a, b) => r[b.id] - r[a.id])
@@ -118,12 +125,13 @@ export function duration(steps, k, f, reading = READING) {
   let running = []
   let now = 0
   let extra = 0
+  const handed = []
   while (left.length || running.length) {
     for (const s of [...left]) {
       if (!(s.after ?? []).every((a) => done.has(String(a)) || !steps.some((x) => String(x.id) === String(a))) || running.some((x) => conflict(x.s, s, f))) continue
       const agent = !stays(s, f) && running.some((x) => !x.agent) && running.filter((x) => x.agent).length < k
       if (!agent && running.some((x) => !x.agent)) continue
-      if (agent) extra += JOINING
+      if (agent) { extra += JOINING; handed.push(s) }
       left.splice(left.indexOf(s), 1)
       running.push({ s, agent, end: now + unitsOf(s) + (agent ? reading : 0) })
     }
@@ -131,7 +139,20 @@ export function duration(steps, k, f, reading = READING) {
     for (const x of running.filter((y) => y.end <= now)) done.add(String(x.s.id))
     running = running.filter((x) => x.end > now)
   }
-  return now + extra
+  return { time: now + extra, handed }
+}
+/** Tokens one agent needs to read itself in: what was reported here, once five steps say so, or the measured start value. */
+export function tokensPerAgent(pieces) {
+  const said = pieces.filter((x) => x.tokens && !x.reads && x.result !== 'cancelled').slice(-20).map((x) => x.tokens - TOKENS.unit * unitsOf(x))
+  return said.length < 5 ? TOKENS.agent : Math.max(5_000, median(said))
+}
+/** How often a handed-out step like this one has to be repaired by somebody. By role where there is enough to go by. */
+export function slips(s, f) {
+  const all = f.pieces.filter((x) => !x.reads && x.result !== 'cancelled')
+  const same = all.filter((x) => x.role === roleOf(s, f.c))
+  const seen = (same.length >= 5 ? same : all).slice(-20)
+  const share = (1 + seen.filter((x) => x.result === 'failed').length) / (10 + seen.length)
+  return Math.min(1, share * (riskOf(s, f) === 'low' ? 1 : 2))
 }
 /** What earlier work says against handing out. It only makes more careful; more agents need a controlled comparison. */
 export function caution(f) {
@@ -141,26 +162,57 @@ export function caution(f) {
   const first = recent.filter((x) => x.result === 'accepted' && !x.tries).length
   return recent.length >= 3 && first / recent.length < 0.5 ? { reading: READING * 2, why: `only ${first} of the last ${recent.length} handed-out steps were right at the first try` } : { reading: READING }
 }
-/** Alone or together, and why. The smallest number of agents that is worth it; none is the usual answer. */
+/**
+ * Alone or together, and why. Two different reasons to use more than one agent are kept apart. Speed: independent steps
+ * at the same time, which has to be worth its tokens, and how much it is worth follows from who is waiting (`urgency`).
+ * Quality: independent answers to an expensive question, see `opinions`; that has nothing to do with time.
+ */
 export function size(p, f) {
   const steps = p.steps.filter((s) => !s.finished)
   const alone = steps.reduce((n, s) => n + unitsOf(s), 0)
   const way = criticalPath(steps)
-  const base = { agents: 0, alone, together: alone, path: way.map((s) => s.id) }
-  const { maxAgents, minGain } = f.c.team
+  const { maxAgents, minGain, maxTokens } = f.c.team
+  const urgency = p.urgency ?? 'normal'
+  const each = tokensPerAgent(f.pieces)
+  const tokens = each + alone * TOKENS.unit
+  const base = { agents: 0, alone, together: alone, tokens: { alone: tokens, together: tokens }, urgency, path: way.map((s) => s.id) }
   const care = caution(f)
   if (steps.length < 2) return { ...base, why: 'one step' }
   if (!maxAgents) return { ...base, why: 'team.maxAgents is 0' }
   if (care.stop) return { ...base, why: care.stop }
   if (!steps.some((s) => !stays(s, f))) return { ...base, why: `no step can be handed out: ${steps.slice(0, 4).map((s) => `${s.id}, ${stays(s, f)}`).join('; ')}` }
+  const percent = (x) => Math.round(x * 100)
+  const left = maxTokens ? maxTokens - f.pieces.filter((x) => p.started && x.at >= p.started).reduce((n, x) => n + (x.tokens ?? 0), 0) : Infinity
   let best = base
+  let dear = null
   for (let k = 1; k <= maxAgents; k++) {
-    const together = duration(steps, k, f, care.reading)
-    if (together < best.together * 0.9 && 1 - together / alone >= minGain) best = { ...base, agents: k, together }
+    const { time, handed } = duration(steps, k, f, care.reading)
+    // What an agent gets wrong is repaired by the coordinator, after everything else.
+    const again = handed.reduce((n, s) => n + slips(s, f) * unitsOf(s), 0)
+    const together = Math.round((time + again) * 10) / 10
+    const extra = Math.round(handed.length * each + again * TOKENS.unit)
+    const gain = 1 - together / alone
+    if (gain < minGain || together >= best.together * 0.9) continue
+    const now = { ...base, agents: k, together, tokens: { alone: tokens, together: tokens + extra } }
+    if (extra > left) dear ??= `about ${Math.round(extra / 1000)},000 more tokens, and team.maxTokens leaves ${left}`
+    else if (gain * f.c.team.worth[urgency] < extra / tokens) dear ??= `about ${percent(gain)}% shorter for about ${percent(extra / tokens)}% more tokens is not worth it at urgency "${urgency}"`
+    else best = now
   }
+  if (best.agents) return { ...best, why: `about ${percent(1 - best.together / alone)}% shorter for about ${percent(best.tokens.together / tokens - 1)}% more tokens, urgency "${urgency}"${care.why ? `; ${care.why}` : ''}` }
   const pairs = steps.flatMap((a, i) => steps.slice(i + 1).map((b) => conflict(a, b, f)).filter(Boolean))
-  if (!best.agents) return { ...best, why: `handing out saves less than ${Math.round(minGain * 100)}%: ${pairs.length ? pairs[0] : way.length > 1 && way.reduce((n, s) => n + unitsOf(s), 0) > alone * (1 - minGain) ? 'the steps need each other\'s results' : 'the steps are too small'}${care.why ? `; ${care.why}` : ''}` }
-  return { ...best, why: `about ${Math.round((1 - best.together / alone) * 100)}% shorter by the efforts in the plan, for ${best.agents} more agent(s) that each read themselves in${care.why ? `; ${care.why}` : ''}` }
+  return { ...best, why: `${dear ?? `handing out saves less than ${percent(minGain)}%: ${pairs.length ? pairs[0] : way.length > 1 && way.reduce((n, s) => n + unitsOf(s), 0) > alone * (1 - minGain) ? 'the steps need each other\'s results' : 'the steps are too small'}`}${care.why ? `; ${care.why}` : ''}` }
+}
+/**
+ * Steps where a second mind is worth its tokens although nothing gets faster: a mistake is expensive or hard to take
+ * back, or approaches failed there already. A large step alone is no such reason: it is thought through by one.
+ */
+export function opinions(p, f) {
+  return p.steps.filter((s) => !s.finished).flatMap((s) => {
+    const files = paths(s)
+    const failed = (s.tries?.length ?? 0) + (s.failed ?? 0)
+    const a = assess({ files, effort: s.effort ?? 2, risk: riskOf(s, f), requirements: 0, failures: failed }, f.c)
+    return a.level === 'advanced' ? [{ s, why: a.why, ask: f.c.reasoning.maxAdvisers > 0 && (a.hard || failed >= 2) }] : []
+  })
 }
 
 const isOut = (s) => s.work?.state === 'out'
@@ -259,8 +311,14 @@ function tidy(s, cwd, keep = true) {
   sweep(w, cwd)
   return kept
 }
-const record = (p, s, result, more, cwd) => log('pieces', { plan: p.goal, task: load('autopilot', null, cwd)?.open ?? null, step: s.id, role: s.work.role, reads: !!s.work.reads, ...(startOf(s.work.token, cwd) ? { model: startOf(s.work.token, cwd).model ?? 'session' } : { model: s.work.model ?? 'session', unseen: true }), effort: s.effort ?? 2, tries: (s.tries ?? []).length, types: (s.tries ?? []).map((t) => t.type), minutes: minutesOut(s), ...(s.work.tokens ? { tokens: s.work.tokens } : {}), result, ...more }, cwd)
+const record = (p, s, result, more, cwd) => log('pieces', { plan: p.goal, task: load('autopilot', null, cwd)?.open ?? null, step: s.id, role: s.work.role, reads: !!s.work.reads, ...(startOf(s.work.token, cwd) ? { model: startOf(s.work.token, cwd).model ?? 'session' } : { model: s.work.model ?? 'session', unseen: true }), effort: s.effort ?? 2, risk: s.work.risk ?? 'low', tries: (s.tries ?? []).length, types: (s.tries ?? []).map((t) => t.type), minutes: minutesOut(s), ...(s.work.tokens ? { tokens: s.work.tokens } : {}), result, ...more }, cwd)
 
+/** Adds up what a step has cost so far, attempts that failed included. */
+function spend(s, joining = 0) {
+  const was = s.spent ?? { minutes: 0, joining: 0, tokens: 0 }
+  s.spent = { minutes: was.minutes + minutesOut(s), joining: was.joining + joining, tokens: was.tokens + (s.work.tokens ?? 0) }
+  return joining
+}
 /** Why nobody gets work now, or null. */
 export function closed(p, f, cwd) {
   const { c, run } = f
@@ -306,7 +364,7 @@ function hand(name, id, o, f, cwd) {
     const { model, why: because } = modelFor(s, { risk: riskOf(s, f), tries: s.tries?.length ?? 0, history: f.pieces, c })
     const taken = p.steps.filter(isOut).map((x) => x.work.port)
     const port = reads ? null : Array.from({ length: 20 }, (_, i) => 4310 + i).find((n) => !taken.includes(n))
-    s.work = { state: 'out', token, ...(reads ? { folder: null } : place(s, token, cwd)), base: git(['rev-parse', 'HEAD'], { cwd }).trim(), at: new Date().toISOString(), role: roleOf(s, c), model, because, agent: agentFor(s, cwd, c), reads, port, ...(o.different ? { different: o.different } : {}) }
+    s.work = { state: 'out', token, ...(reads ? { folder: null } : place(s, token, cwd)), base: git(['rev-parse', 'HEAD'], { cwd }).trim(), at: new Date().toISOString(), role: roleOf(s, c), risk: riskOf(s, f), model, because, agent: agentFor(s, cwd, c), reads, port, ...(o.different ? { different: o.different } : {}) }
     const others = p.steps.filter((x) => isOut(x) && x !== s).flatMap(paths)
     return { work: s.work, words: brief(p, s, { root: cwd, repo: f.repo, folder: s.work.folder, token, port, tries: s.tries ?? [], different: o.different, others, c }) }
   })
@@ -413,6 +471,9 @@ function collect(name, id, o, f, cwd) {
   let s = stepOf(p, id)
   if (!isOut(s)) throw new Error(`step ${id} is not out`)
   const { token, reads, folder } = s.work
+  const began = Date.now()
+  /** Judging, testing together and joining: what a comparison with working alone must not forget. */
+  const joining = () => Math.max(0.01, Math.round((Date.now() - began) / 600) / 100)
   const r = resultOf(read(o._[1] ?? '-'))
   const { c } = f
   if (o.tokens !== undefined && !/^\d+$/.test(o.tokens)) throw new Error('--tokens is a number, as the runtime reported it')
@@ -427,7 +488,7 @@ function collect(name, id, o, f, cwd) {
     const said = commit ? null : judge(p, s, r, f, cwd, head)
     const bad = said?.type ? said : null
     if (bad) {
-      const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
+      const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type, joining: spend(t, joining()) }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
       return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${s.work.base.slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now, also in other words; only a step with a new id is a new one. The other steps go on.`}`, code: 1 }
     }
     let ready = null
@@ -450,7 +511,7 @@ function collect(name, id, o, f, cwd) {
         commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
       }
       t.result = r
-      record(q, t, 'accepted', { commit }, cwd)
+      record(q, t, 'accepted', { commit, joining: spend(t, joining()) }, cwd)
       // What was committed after the judgement is not in the result, and not lost.
       const later = said?.tip && git(['rev-parse', '--verify', '--quiet', `refs/heads/${t.work.branch}`], { cwd, allowFail: true }).trim() !== said.tip
       const ref = reads ? null : tidy(t, cwd, !!later)
@@ -469,6 +530,7 @@ function collect(name, id, o, f, cwd) {
 }
 /** Called off: by the coordinator, or because the task of a run was closed. */
 export function cancel(p, s, why, cwd) {
+  spend(s)
   record(p, s, 'cancelled', { why }, cwd)
   const kept = tidy(s, cwd)
   s.work = null
@@ -498,14 +560,18 @@ export function next(p, f, cwd) {
 export function organise(p, cwd = ROOT, c = config()) {
   const f = facts(cwd, c)
   p.team = size(p, f)
-  const think = p.steps.filter((s) => !s.finished).filter((s) => assess({ files: paths(s), effort: s.effort ?? 2, risk: riskOf(s, f), requirements: 0 }, c).level === 'advanced')
+  const think = opinions(p, f)
+  p.team.opinions = think.filter((x) => x.ask).map((x) => x.s.id)
   return [
     p.team.agents ? `TOGETHER, with ${p.team.agents} agent(s) at a time: ${p.team.why}. Longest way: ${p.team.path.join(' > ')}. Go on with: node .ai-kit/team.mjs next` : `ALONE: ${p.team.why}.`,
-    ...think.map((s) => `Decide step ${s.id} before it begins, it is expensive to change: node .ai-kit/reason.mjs open "${s.do.replace(/["`$\\]/g, '').slice(0, 80)}" --files ${paths(s).join(',')} --effort ${s.effort ?? 2} --risk ${riskOf(s, f)}`),
+    ...think.map(({ s, why, ask }) => `Decide step ${s.id} before it begins (${why[0]}): node .ai-kit/reason.mjs open "${s.do.replace(/["`$\\]/g, '').slice(0, 80)}" --files ${paths(s).join(',')} --effort ${s.effort ?? 2} --risk ${riskOf(s, f)}${ask ? `, then "reason.mjs ask": up to ${c.reasoning.maxAdvisers} independent proposal(s), for quality and not for speed, about ${Math.round(tokensPerAgent(f.pieces) / 1000)},000 tokens each` : '. One mind is enough for it'}`),
   ].join('\n')
 }
-/** How the plan was worked on, for the records of the task and for the comparisons of experiment.mjs. */
-export const summary = (p) => ({ agents: p.team?.agents ?? 0, handed: p.steps.filter((s) => s.handed).length, failed: p.steps.reduce((n, s) => n + (s.tries?.length ?? 0), 0), conflicts: p.steps.reduce((n, s) => n + (s.tries ?? []).filter((t) => ['conflict', 'combination'].includes(t.type)).length, 0) })
+/** How the plan was worked on, for the records of the task and for the comparisons of experiment.mjs. byHand: steps an agent failed at and the coordinator did. */
+export const summary = (p) => {
+  const sum = (k) => Math.round(p.steps.reduce((n, s) => n + (s.spent?.[k] ?? 0), 0) * 100) / 100
+  return { agents: p.team?.agents ?? 0, urgency: p.urgency ?? 'normal', handed: p.steps.filter((s) => s.handed).length, failed: p.steps.reduce((n, s) => n + (s.tries?.length ?? 0), 0), conflicts: p.steps.reduce((n, s) => n + (s.tries ?? []).filter((t) => ['conflict', 'combination'].includes(t.type)).length, 0), byHand: p.steps.filter((s) => s.finished && !s.handed && s.tries?.length).length, agentMinutes: sum('minutes'), joining: sum('joining'), tokens: sum('tokens') || null, ...(p.team?.tokens ? { expected: { time: p.team.together / Math.max(1, p.team.alone), tokens: p.team.tokens.together } } : {}) }
+}
 
 /** What the records say, by role and model. They were not chosen for a comparison, so they rank nothing. */
 export function performance(pieces) {
@@ -532,7 +598,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const s = { version: 1, goal: p.goal, team: p.team ?? null, agentsStarted: agentsUsed(cwd), limits: c.team, steps: p.steps.map((x) => ({ id: x.id, do: x.do, state: x.finished ? 'done' : isOut(x) ? 'out' : 'open', files: x.files ?? [], after: x.after ?? [], risk: riskOf(x, f), role: roleOf(x, c), ...(isOut(x) ? { folder: x.work.folder, minutes: minutesOut(x) } : {}), tries: x.tries ?? [], result: x.result ?? null })) }
     return o.json ? JSON.stringify(s, null, 1) : [`${p.goal}: ${p.team?.agents ? `together, ${p.team.agents} at a time` : `alone, ${p.team?.why ?? 'not decided'}`}; ${s.agentsStarted} of ${c.team.maxCalls} agents started`, ...s.steps.map((x) => `${x.state.padEnd(4)} ${x.id} ${x.do}${x.folder ? `  ${x.folder}` : ''}${x.tries.length ? `  failed: ${x.tries.map((t) => t.type).join(', ')}` : ''}`)].join('\n')
   }
-  if (command === 'size') { const said = change(name, cwd, (q) => { const out = organise(q, cwd, c); p.team = q.team; return out }); return `${said}\nalone ${p.team.alone} units, together ${p.team.together}: estimates from the efforts in the plan, not a measurement` }
+  if (command === 'size') { const said = change(name, cwd, (q) => { const out = organise(q, cwd, c); p.team = q.team; return out }); return `${said}\nalone ${p.team.alone} units and about ${p.team.tokens.alone} tokens, together ${p.team.together} and ${p.team.tokens.together}: estimates from the efforts in the plan and earlier steps, not a measurement` }
   if (command === 'next') return next(p, f, cwd)
   const s = p.steps.find((x) => String(x.id) === o._[0])
   if (!['hand', 'collect', 'cancel'].includes(command)) throw new Error('commands: size, next, hand, collect, cancel, status, record')

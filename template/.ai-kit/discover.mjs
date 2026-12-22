@@ -12,7 +12,7 @@
 //   node .ai-kit/discover.mjs export | import <file|->  the backlog for another clone; a yes stays where it was given
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
-import { classify, config, git, isMain, isTest, matches } from './lib.mjs'
+import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
 import { BASES, FACTORS, RISK, TYPES, admit, backlog, basisOf, locate, proof, untrue, worth } from './backlog.mjs'
 import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -23,7 +23,7 @@ import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
 import { skillsFor, wording } from './skills.mjs'
-import { cli, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
+import { cli, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
 const KINDS = {
@@ -247,7 +247,8 @@ const everything = (s) => {
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
 export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => x.state !== 'blocked' && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
-export function decide(id, state, why, list, by) {
+export const decide = (...args) => locked('opportunities', ROOT, () => decideNow(...args))
+function decideNow(id, state, why, list, by) {
   const kept = backlog()
   const x = list.find((y) => y.id === id)
   const before = kept.decisions[id]
@@ -354,11 +355,14 @@ if (isMain(import.meta.url)) cli((argv) => {
     if (!Array.isArray(entries)) throw new Error('a list of entries, also for one')
     const looked = sides(o.looked)
     for (const side of looked) if (!SIDES[side]) throw new Error(`--looked: no perspective "${side}"`)
-    const kept = backlog()
-    const { added, refused } = admit(entries, { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c })
     const commit = git(['rev-parse', 'HEAD']).trim()
-    for (const side of looked) kept.looked[side] = { at: new Date().toISOString(), commit }
-    save('opportunities', kept)
+    const { added, refused, kept } = locked('opportunities', ROOT, () => {
+      const kept = backlog()
+      const said = admit(entries, { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c })
+      for (const side of looked) kept.looked[side] = { at: new Date().toISOString(), commit }
+      save('opportunities', kept)
+      return { ...said, kept }
+    })
     for (const x of added) log('opportunities', { id: x.id, kind: x.type, state: 'proposed' })
     const now = rank(fromIdeas(Object.fromEntries(added.map((x) => [x.id, x]))), { q: s.q, decisions: kept.decisions, known: s.known, c: s.c })
     return { text: [...now.map((x) => `added    ${row(x)}`), ...refused.map((r) => `refused  ${r.title}\n${r.because.map((b) => `  - ${b}`).join('\n')}`)].join('\n') || 'nothing proposed; the sides count as looked at', code: refused.length ? 1 : 0 }
@@ -366,9 +370,7 @@ if (isMain(import.meta.url)) cli((argv) => {
   if (command === 'export') { const { ideas, decisions } = backlog(); return JSON.stringify({ version: 1, ideas, decisions }, null, 1) }
   if (command === 'import') {
     const text = readFileSync(!id || id === '-' ? 0 : id, 'utf8')
-    const kept = backlog()
-    const came = carry(text, kept)
-    save('opportunities', kept)
+    const came = locked('opportunities', ROOT, () => { const kept = backlog(); const n = carry(text, kept); save('opportunities', kept); return n })
     return `came in: ${came.ideas} ideas, ${came.answers} answers`
   }
   if (command === 'brief') return o.json ? JSON.stringify(specification(one(), s), null, 1) : brief(one(), s)

@@ -8,6 +8,7 @@
 //   node .ai-kit/experiment.mjs jobs [--json]              what has to be worked on, in any order or at the same time
 //   node .ai-kit/experiment.mjs task <n>                   the words for the worker of job n, and nothing else for them
 //   node .ai-kit/experiment.mjs enter <n> --dir <folder> [--minutes --tokens --tries --corrections --asked <number>]
+//        who does the work or a workflow: also --coordination --integration --verification --manual, in minutes; 0 is an answer
 //   node .ai-kit/experiment.mjs review <n> [<file>]        what a reader gets to judge, and their judgement
 //   node .ai-kit/experiment.mjs show | refine <file> | decide [--why "..."]
 //   node .ai-kit/experiment.mjs methods [--json]           which way of working went well for which kind of task
@@ -25,6 +26,8 @@ import { cli, load, log, options, readLog, runCheck, save, shortId } from './sta
 export const KINDS = ['skill', 'prompt', 'strategy', 'retrieval', 'specification', 'agent', 'workflow']
 /** Where a difference may come from. Named before, so that the next round changes one thing. */
 export const LENSES = ['clearer requirements', 'better context', 'better decomposition', 'more useful criteria', 'fewer instructions', 'fitting depth of thinking', 'better choice of skill or agent', 'better use of tools']
+/** What working together costs beside the work. Left out, it always looks cheaper than it was. */
+const BESIDE = ['coordination', 'integration', 'verification', 'manual']
 const text = (v) => typeof v === 'string' && v.trim().length > 0
 const short = (t, n = 160) => { const s = redact(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 3)}...` : s }
 const hash = (t) => createHash('sha256').update(t).digest('hex').slice(0, 16)
@@ -214,7 +217,15 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (!o.dir || !existsSync(resolve(cwd, o.dir))) throw new Error('--dir: the folder in which this job was done')
     const dir = resolve(cwd, o.dir)
     if (x.jobs.some((y) => y !== j && y.dir === dir)) throw new Error('another job was done in this folder')
-    const said = Object.fromEntries(['minutes', 'tokens', 'tries', 'corrections', 'asked'].flatMap((k) => { if (o[k] === undefined) return []; const v = Number(o[k]); if (!(v >= 0)) throw new Error(`--${k} is a number`); return [[k, v]] }))
+    const said = Object.fromEntries(['minutes', 'tokens', 'tries', 'corrections', 'asked', ...BESIDE].flatMap((k) => { if (o[k] === undefined) return []; const v = Number(o[k]); if (!(v >= 0)) throw new Error(`--${k} is a number`); return [[k, v]] }))
+    const beside = BESIDE.filter((k) => said[k] !== undefined)
+    if (['workflow', 'agent'].includes(x.subject.kind)) {
+      const missing = ['minutes', 'tokens', ...BESIDE].filter((k) => said[k] === undefined)
+      if (missing.length) throw new Error(`who does the work is compared, so every cost belongs to it, on both sides: --${missing.join(', --')}. Minutes; tokens of everybody, the coordinator too. 0 only where there was none`)
+    }
+    if (beside.length && said.minutes === undefined) throw new Error('--minutes: the work itself, without what is named beside it')
+    // One number to compare, and its parts to see where it came from.
+    if (beside.length) Object.assign(said, { work: said.minutes, minutes: Math.round((said.minutes + beside.reduce((n, k) => n + said[k], 0)) * 100) / 100 })
     Object.assign(j, { dir, result: { ...measure(x, caseOf(j), dir), lines: changed(dir), ...said }, at: new Date().toISOString() })
     keep(x, cwd)
     return `job ${o._[0]}: ${j.result.accepted ? 'all checks pass' : `${j.result.failed.length} of ${caseOf(j).checks.length} checks fail`}. ${advice(x, c).what}`

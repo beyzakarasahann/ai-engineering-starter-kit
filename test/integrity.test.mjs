@@ -29,6 +29,10 @@ const look = (path, added, removed = []) => inspect([], { [path]: { added, remov
 const weakened = (...change) => look(...change).weakened
 const notes = (...change) => look(...change).notes
 
+test('parseDiff: a name that git puts in quotes keeps its name', () => {
+  const diff = parseDiff('diff --git "a/a\\"b.js" "b/a\\"b.js"\n--- "a/a\\"b.js"\n+++ "b/a\\"b.js"\n@@ -1 +1 @@\n-x\n+y\n')
+  assert.deepEqual([...(diff.keys?.() ?? Object.keys(diff))].flatMap((k) => (typeof k === 'number' ? diff[k].path : k)), ['a"b.js'])
+})
 test('parseDiff: each file gets its own lines, without the marks and without context', () => {
   assert.deepEqual(parseDiff([
     'diff --git a/a.js b/a.js', 'index 1..2 100644', '--- a/a.js', '+++ b/a.js',

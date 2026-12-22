@@ -36,8 +36,8 @@ export function keepState(ref, cwd = ROOT) {
     return commit
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
-/** "1,234.5" is one number: a comma before exactly three digits separates thousands. */
-export const lastNumber = (text) => { const all = text.match(/-?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:e[+-]?\d+)?/gi); return all ? Number(all.at(-1).replaceAll(',', '')) : null }
+/** "1,234.5" is one number: a comma before exactly three digits separates thousands. In "10-20" the line is no sign. */
+export const lastNumber = (text) => { const all = text.match(/(?:(?<![\w.)])-)?(?:(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|(?<!\d)\.\d+)(?:e[+-]?\d+)?/gi); return all ? Number(all.at(-1).replaceAll(',', '')) : null }
 const better = (a, b, how) => (b === null ? a !== null : a !== null && (how === 'lower' ? a < b : a > b))
 
 /** Better by more than the noise: the fixed gain, or what the state before any change varied by. */

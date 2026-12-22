@@ -9,7 +9,7 @@ import { barredHelper, limitsOf } from '../template/.ai-kit/limits.mjs'
 import { problems } from '../template/.ai-kit/plan.mjs'
 import { ask, main as reason } from '../template/.ai-kit/reason.mjs'
 import { brief, modelFor, roleOf } from '../template/.ai-kit/roles.mjs'
-import { conflict, contradictions, criticalPath, fail, overlap, resultOf, schedule, size, stays } from '../template/.ai-kit/team.mjs'
+import { conflict, contradictions, criticalPath, fail, overlap, resultOf, opinions, schedule, size, slips, stays, tokensPerAgent } from '../template/.ai-kit/team.mjs'
 import { KIT, repo, using } from './helpers.mjs'
 
 const FILES = { 'src/a.js': "import { c } from './c.js'\n", 'src/b.js': 'b\n', 'src/c.js': 'c\n', 'src/d.js': 'd\n', 'package.json': '{}', 'src/auth/x.js': 'x' }
@@ -41,20 +41,51 @@ test('team: what stays with the coordinator', () => {
   assert.equal(why({ id: 1, do: 'where are times stored', manual: 'answered' }), null, 'a question needs no files')
 })
 test('team: alone unless together is clearly shorter; the smallest team that is worth it', () => {
-  const of = (steps, more) => size({ steps }, f(more))
+  const of = (steps, more, plan) => size({ steps, ...plan }, f(more))
   assert.match(of([step(1, 'src/b.js')]).why, /one step/)
   assert.match(of([step(1, 'src/b.js', { effort: 2 }), step(2, 'src/d.js', { effort: 2 })]).why, /saves less/)
   assert.match(of([step(1, 'src/b.js'), step(2, 'src/d.js', { after: [1] })]).why, /each other's results/)
   assert.match(of([step(1, 'src/b.js'), step(2, 'src/**')]).why, /both change/)
   const two = [step(1, 'src/b.js'), step(2, 'src/d.js')]
   assert.equal(of(two).agents, 1, 'two pieces need one agent beside the coordinator')
-  assert.equal(of([...two, step(3, 'src/new.js'), step(4, 'src/last.js', { effort: 1, after: [1, 2, 3] })]).agents, 2)
+  assert.equal(of([...two, step(3, 'src/new.js'), step(4, 'src/last.js', { effort: 1, after: [1, 2, 3] })], {}, { urgency: 'high' }).agents, 2)
   assert.equal(of(two, { c: merge(DEFAULTS, { team: { maxAgents: 0 } }) }).agents, 0)
   const bad = Array(3).fill({ result: 'failed', tries: 1 })
-  assert.match(size({ steps: [step(1, 'src/b.js', { effort: 3 }), step(2, 'src/d.js', { effort: 3 })] }, f({ pieces: bad, c: merge(DEFAULTS, { team: { minGain: 0.1 } }) })).why, /only 0 of the last 3/)
+  assert.match(size({ steps: [step(1, 'src/b.js', { effort: 3 }), step(2, 'src/d.js', { effort: 3 })], urgency: 'high' }, f({ pieces: bad, c: merge(DEFAULTS, { team: { minGain: 0.1 } }) })).why, /only 0 of the last 3/)
   assert.match(of(two, { experiments: [{ kind: 'workflow', name: 'team', verdict: 'worse', why: 'slower' }] }).why, /found working together worse/)
   // One good comparison adds nobody: the size still follows from the plan.
   assert.equal(of([step(1, 'src/b.js')], { experiments: [{ kind: 'workflow', name: 'team', verdict: 'improved' }] }).agents, 0)
+})
+test('team: shorter has to be worth its tokens, and how much follows from who is waiting', () => {
+  const plan = (effort, more) => ({ steps: [step(1, 'src/b.js', { effort }), step(2, 'src/d.js', { effort })], ...more })
+  // The size that was measured: about a third shorter for half as many tokens again.
+  const measured = size(plan(3), f())
+  assert.equal(measured.agents, 0)
+  assert.match(measured.why, /^about 3\d% shorter for about 5\d% more tokens is not worth it at urgency "normal"/)
+  assert.equal(size(plan(3, { urgency: 'high' }), f()).agents, 1)
+  assert.equal(size(plan(4), f()).agents, 1, 'larger steps spread the reading in over more work')
+  assert.equal(size(plan(5, { urgency: 'low' }), f()).agents, 0, 'nobody waits, so no token is spent on time')
+  const capped = merge(DEFAULTS, { team: { maxTokens: 50_000 } })
+  assert.match(size(plan(5, { urgency: 'high' }), f({ c: capped })).why, /team\.maxTokens leaves 50000/)
+  // What this project reported replaces the start value.
+  const said = (tokens, n = 5, more) => Array.from({ length: n }, () => ({ role: 'implementation engineer', effort: 3, result: 'accepted', tries: 0, tokens, ...more }))
+  assert.equal(tokensPerAgent(said(35_200, 4)), 52_000)
+  assert.equal(tokensPerAgent(said(35_200)), 10_000)
+  assert.equal(size(plan(3), f({ pieces: said(35_200) })).agents, 1)
+  assert.equal(size(plan(4), f({ pieces: said(150_000) })).agents, 0)
+  // Failures and risk are repaired by somebody, and that is counted too.
+  assert.ok(slips(step(1, 'src/b.js'), f({ pieces: said(1, 5, { result: 'failed' }) })) > slips(step(1, 'src/b.js'), f()))
+  assert.ok(size(plan(4), f({ pieces: said(undefined, 2, { result: 'failed' }) })).together > size(plan(4), f()).together)
+})
+test('team: a second mind is for expensive questions, not for speed', () => {
+  const c = merge(DEFAULTS, { risk: { access: ['src/auth/**'] } })
+  const of = (s, more) => opinions({ steps: [s] }, f({ c, ...more })).map((x) => x.ask)
+  assert.deepEqual(of(step(1, 'src/b.js', { effort: 5 })), [], 'large alone is no reason')
+  assert.deepEqual(of(step(1, 'src/auth/x.js')), [true])
+  assert.deepEqual(of(step(1, 'src/b.js', { tries: [{}, {}] })), [true])
+  assert.deepEqual(of(step(1, 'src/auth/x.js'), { c: merge(c, { reasoning: { maxAdvisers: 0 } }) }), [false])
+  // One expensive step: no team, but a second opinion.
+  assert.equal(size({ steps: [step(1, 'src/auth/x.js')] }, f({ c })).agents, 0)
 })
 test('team: the longest way first, and nobody waits for what could begin', () => {
   const steps = [step(1, 'src/b.js', { effort: 2 }), step(2, 'src/d.js', { effort: 3 }), step(3, 'src/e.js', { after: [1] }), step(4, 'package.json')]
@@ -109,6 +140,7 @@ test('plan: roles, efforts and lists are checked; the same question is asked onc
   const p = (...steps) => problems({ goal: 'g', criteria: [{ text: 't', manual: 'm' }], steps }).join('\n')
   assert.match(p({ id: 1, do: 'x', check: 'y', role: 'wizard' }), /role is one of/)
   assert.match(p({ id: 1, do: 'x', check: 'y', effort: 9 }), /effort is 1 to 5/)
+  assert.match(problems({ goal: 'g', urgency: 'now', criteria: [], steps: [] }).join(), /urgency is one of/)
   assert.match(p({ id: 1, do: 'x', check: 'y', uses: 'db' }), /"uses" is a list/)
   assert.match(p({ id: 1, do: 'where are order times stored', manual: 'a' }, { id: 2, do: 'where are the order times stored', manual: 'a' }), /look for the same thing/)
 })
@@ -150,7 +182,7 @@ test('reason: independent proposals come before a draft, need a place, and are a
 }))
 
 const PLAN = {
-  goal: 'three parts', criteria: [{ text: 'all there', check: 'sh all.sh' }],
+  goal: 'three parts', urgency: 'high', criteria: [{ text: 'all there', check: 'sh all.sh' }],
   steps: ['one', 'two', 'three'].map((n) => ({ id: n, do: `write ${n}`, files: [`src/${n}.txt`], check: `grep -q ready src/${n}.txt`, effort: 4 })),
 }
 const BASE = { 'src/one.txt': '-\n', 'src/two.txt': '-\n', 'src/three.txt': '-\n', 'src/other.txt': '-\n', 'all.sh': 'grep -q ready src/one.txt && grep -q ready src/two.txt && grep -q ready src/three.txt\n' }
@@ -196,7 +228,9 @@ test('team: handed out, joined one commit per step, verified together, and nothi
   assert.ok(!existsSync(two.folder) && !existsSync(three.folder))
   assert.equal(r.run('branch', '--list', 'ai-kit-team/*'), '')
   assert.match(t.team('record').out, /2 of 2 accepted, 2 at the first try[^\n]*900 tokens/)
-  assert.equal(JSON.parse(r.read('.git/ai-kit-learning/plans.jsonl').trim()).team.handed, 2)
+  const { team } = JSON.parse(r.read('.git/ai-kit-learning/plans.jsonl').trim())
+  assert.deepEqual([team.handed, team.byHand, team.tokens, team.urgency], [2, 0, 900, 'high'])
+  assert.ok(team.joining > 0 && team.expected.time < 1, 'what joining took, beside what was expected')
 }))
 test('team: what fails is told apart, kept aside, and not repeated in the same way', () => using({ ...BASE, 'test/a.test.js': "test('a', () => { assert.ok(1) })\n" }, (r) => {
   const t = project(r)

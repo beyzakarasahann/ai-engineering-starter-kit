@@ -90,6 +90,16 @@ test('experiment: fixed before it starts, blind for the worker, bounded, and kep
   assert.match(lessons(r.dir, C).map((l) => l.lesson).join(), /Did not help, answers: a reader needs/)
   assert.throws(() => start({ hypothesis: 'a reader needs the one valid source by its name' }), /tried before without success/)
 }))
+test('experiment: who does the work is compared with every cost, not with the convenient ones', () => using({ 'a.txt': '1\n' }, (r) => {
+  const { run, start } = setUp(r)
+  start({ subject: { kind: 'workflow', name: 'team or alone', baseline: 'Do it alone. Keep the header.', candidate: 'Share it out. Keep the header.' } })
+  r.write('.git/w/out.txt', 'right\n')
+  const enter = (...more) => run('enter', '1', '--dir', join(r.dir, '.git/w'), ...more)
+  assert.throws(() => enter('--minutes', '5', '--tokens', '900'), /--coordination, --integration, --verification, --manual/)
+  enter('--minutes', '5', '--tokens', '900', '--coordination', '2', '--integration', '0.5', '--verification', '1', '--manual', '0')
+  const { result } = load('experiment', null, r.dir).jobs[0]
+  assert.deepEqual([result.minutes, result.work, result.coordination], [8.5, 5, 2])
+}))
 test('experiment: learned by heart is no improvement, and an early end is no answer', () => using({ 'a.txt': '1\n' }, (r) => {
   const cases = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ id, task: `Write ${id}`, checks: [`sh ${r.dir}/.git/check.sh`], held: i > 3 }))
   const { run, work, start } = setUp(r, { cases })

@@ -22,6 +22,7 @@ const why = (l) => verdict(l).why
 
 test('lastNumber: the last number, with sign, fraction, exponent and thousands; none is null, not zero', () => {
   assert.deepEqual(['', 'no digits', '0', '-3', '1.50', '1e3', '2E+2', '5e-1'].map(lastNumber), [null, null, 0, -3, 1.5, 1000, 200, 0.5])
+  assert.deepEqual(['.5', '-.5', '10-20', 'p95-3', '1.2.3', 'v1,234'].map(lastNumber), [0.5, -0.5, 20, 3, 3, 1234])
   assert.deepEqual(['3 passed\n12 ms\n', '12,345,678.5', '999,999', '1,23'].map(lastNumber), [12, 12345678.5, 999999, 23])
 })
 

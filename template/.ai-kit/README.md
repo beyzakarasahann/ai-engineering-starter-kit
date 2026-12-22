@@ -63,7 +63,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.maxSteps` | commands and edits of one run | 500 |
 | `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
 | `reasoning.maxSkills`, `reasoning.maxSkillChars` | skills named for one task, and the room they may take together | 3, 7000 |
-| `team.maxAgents`, `team.minGain` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved by the plan's own estimates. A lower `minGain` buys time with tokens: in the one comparison made, two agents took about 40% less time and 50% more tokens, with the same result | 2; 0.25 |
+| `team.maxAgents`, `team.minGain`, `team.worth` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved; percent more tokens that one percent less time may cost, by the `urgency` of the plan (`low` 0, `normal` 1, `high` 2) |
 | `team.maxCalls`, `team.maxRetries`, `team.maxMinutes` | agents started for one plan or run; further agents for a step that failed; minutes after which a step is reported as late | 8; 1; 30 |
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
@@ -158,7 +158,10 @@ State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.
 | nobody | choosing the model that thinks. Claude Code has no router; an agent call can name a model, the session keeps its own |
 
 ### When several agents work together
-One session holds the plan and coordinates; the plan is the only record. `plan.mjs set` says ALONE or TOGETHER. Alone is the normal case: agents are used when the efforts in the plan say that they save `team.minGain`, after what it costs to read in and to join.
+One session holds the plan and coordinates; the plan is the only record. `plan.mjs set` says ALONE or TOGETHER, with the expected time and tokens. Alone is the normal case. There are two different reasons for more than one agent:
+
+- **Speed**: independent steps at the same time. Counted are the efforts, what holds up what, a start value of 52,000 tokens for every agent that reads itself in, joining, and what has to be repaired: one step in ten, more after failures here, twice as often above low risk. It has to save `team.minGain` of the time, and be worth its tokens: `team.worth` by the plan's `urgency`. The start values come from one comparison of four plans, where two agents took about 40% less time for 50% more tokens and the result was the same; five steps with reported `--tokens` replace the 52,000 by your own number.
+- **Quality**: independent answers to one expensive question, before anybody builds. Named for steps of high risk, steps that are hard to take back, and those where two attempts failed. It saves no time and depends on no urgency.
 
 1. **Who may work at the same time.** Not two steps that change the same place, that use each other's files, that usually change together in the history, or that name the same thing in `uses`. The steps that hold up most of the rest go first.
 2. **What stays with the coordinator**: small steps, steps without a check or without named files, high risk, gates, private files, and files everybody writes to: progress notes, changelog, dependencies, migrations, translations.
@@ -175,7 +178,7 @@ For an expensive decision, `reason.mjs ask` writes different assignments for ind
 | the model, by instruction | cutting the steps, their files and efforts; starting the agent with the words as printed; `--tokens` |
 | nobody | changing the model of a session; stopping an agent that takes too long |
 
-`record` shows how handed-out steps went, by role and model. It only ever makes the next plan more careful. Whether working together is better is a question for `experiment.mjs`, with a subject of the kind `workflow` and `team` in its name; when it is found worse, plans are done alone.
+`record` shows how handed-out steps went, by role and model. It only ever makes the next plan more careful. Whether working together is better is a question for `experiment.mjs`, with a subject of the kind `workflow` and `team` in its name; when it is found worse, plans are done alone. There `enter` wants every cost on both sides: `--minutes` and `--tokens` of everybody, and in minutes `--coordination`, `--integration`, `--verification` and `--manual`. A finished plan keeps `agentMinutes`, `joining` (judging and joining), `tokens` as reported, `byHand` (steps taken over after a failure) and what had been `expected`; the coordinator's own time and tokens no script can see.
 
 ### What is learned, and how it is used
 discover → **what is known** → choose → task → think → build → verify → **what it taught** → next
