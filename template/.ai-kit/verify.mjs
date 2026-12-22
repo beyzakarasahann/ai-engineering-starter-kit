@@ -9,9 +9,9 @@
 //   node .ai-kit/verify.mjs --batch       the same, with the commits and changed files of this branch
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { ROOT, config, git, isCode, isGate, isMain, isTest, matches, mergeBase, needsAudit, readState, snapshot, writeState } from './lib.mjs'
 import { run as integrity } from './integrity.mjs'
 import { condense, keepOutput } from './run.mjs'
@@ -102,6 +102,10 @@ export async function runSteps(steps, { parallel = 1, report = () => true, root 
  * mean the same inputs, as far as they are on this machine: a database or a service is not in it. null: too much to say.
  */
 export function inputs(cwd = ROOT, c = config()) {
+  // A folder of another user, or a file that is gone by the time it is read: then nothing is known to be the same.
+  try { return everything(cwd, c) } catch (e) { if (e.code && e.syscall) return null; throw e }
+}
+function everything(cwd) {
   const all = new Map(git(['ls-files', '-s', '-z'], { cwd }).split('\0').filter(Boolean).map((l) => { const [meta, path] = l.split('\t'); const [mode, id] = meta.split(' '); return [path, `${mode} ${id}`] }))
   for (const path of `${git(['diff-files', '--name-only', '-z'], { cwd })}${git(['ls-files', '-o', '--exclude-standard', '-z'], { cwd })}`.split('\0').filter(Boolean)) {
     const at = lstatSync(join(cwd, path), { throwIfNoEntry: false })
@@ -113,23 +117,41 @@ export function inputs(cwd = ROOT, c = config()) {
   // known by the record of the package manager; what a tool keeps only for its own speed decides nothing.
   const hash = createHash('sha256').update(`${process.version} ${process.platform}\0${surroundings()}`)
   for (const [path, id] of [...all].sort(([a], [b]) => (a < b ? -1 : 1))) hash.update(`${path}\0${id}\0`)
+  const real = realpathSync(cwd)
+  /** What a link stands for. Inside of the folder its target is counted anyway; a folder elsewhere is too much to say. */
+  const behind = (path) => {
+    const to = readlinkSync(path)
+    const at = statSync(path, { throwIfNoEntry: false })
+    if (!at || realpathSync(path).startsWith(real + sep)) return to
+    return at.isFile() && at.size < 8 * 1024 * 1024 ? `${to} ${createHash('sha1').update(readFileSync(path)).digest('hex')}` : null
+  }
+  for (const [path, id] of all) if (id.startsWith('120000') && lstatSync(join(cwd, path), { throwIfNoEntry: false })?.isSymbolicLink()) { const to = behind(join(cwd, path)); if (to === null) return null; hash.update(`${path}\0${to}\0`) }
   let left = 20_000
   let bytes = 64 * 1024 * 1024
   const take = (path) => {
     const at = lstatSync(join(cwd, path), { throwIfNoEntry: false })
     const name = path.replace(/\/$/, '').split('/').pop()
     if (!at || CACHES.has(name)) return true
+    // Also behind a link, as in a worktree that shares them.
+    if (['node_modules', '.venv', 'venv'].includes(name) && statSync(join(cwd, path), { throwIfNoEntry: false })?.isDirectory()) { hash.update(`${path}\0${packages(join(cwd, path))}\0`); return true }
     if (at.isDirectory()) {
-      if (name === 'node_modules' || name === '.venv' || name === 'venv') { const mark = (p) => { const s = statSync(join(cwd, path, p), { throwIfNoEntry: false }); return s ? `${s.mtimeMs} ${s.size}` : '' }; hash.update(`${path}\0${at.mtimeMs}\0${['.package-lock.json', '.yarn-integrity', '.modules.yaml', 'pyvenv.cfg'].map(mark).join('\0')}\0`); return true }
       return readdirSync(join(cwd, path)).sort().every((f) => take(`${path.replace(/\/$/, '')}/${f}`))
     }
     // More than can be read in a moment: then nothing is known to be the same.
     if (--left < 0 || (bytes -= at.size) < 0) return false
-    hash.update(`${path}\0${at.isSymbolicLink() ? readlinkSync(join(cwd, path)) : at.isFile() ? createHash('sha1').update(readFileSync(join(cwd, path))).digest('hex') : ''}\0`)
+    if (at.isSymbolicLink()) { const to = behind(join(cwd, path)); hash.update(`${path}\0${to}\0`); return to !== null }
+    hash.update(`${path}\0${at.isFile() ? createHash('sha1').update(readFileSync(join(cwd, path))).digest('hex') : ''}\0`)
     return true
   }
   const ignored = git(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { cwd }).split('\0').filter(Boolean)
   return ignored.sort().every(take) ? hash.digest('hex') : null
+}
+/** What the package manager wrote down about what is installed; for Python the packages and their records by name and time. */
+function packages(dir) {
+  const mark = (p) => { const s = statSync(join(dir, p), { throwIfNoEntry: false }); return s ? `${p} ${s.mtimeMs} ${s.size}` : '' }
+  const inside = (p) => (existsSync(join(dir, p)) ? readdirSync(join(dir, p)).sort() : [])
+  const sites = [...inside('lib').map((v) => `lib/${v}/site-packages`), 'Lib/site-packages']
+  return ['.', '.package-lock.json', '.yarn-integrity', '.modules.yaml', 'pyvenv.cfg'].map(mark).concat(sites.flatMap((s) => inside(s).map((f) => mark(`${s}/${f}`)))).join('\0')
 }
 const CACHES = new Set(['.git', '.pytest_cache', '.mypy_cache', '.ruff_cache', '__pycache__', '.eslintcache', '.DS_Store'])
 /** The environment a check sees, without what differs between two calls and decides nothing. */

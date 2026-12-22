@@ -82,15 +82,16 @@ export function states(r, { attempts = [], decisions = {}, outdated = [] } = {})
     const state = last?.state === 'done' || said?.state === 'done' ? 'done'
       : t.dropped ? 'gone' : said?.state === 'dismissed' || last?.state === 'rejected' ? 'gone'
         : t.entry && outdated.includes(t.entry) ? 'gone' : m.reached ? 'gone' : 'open'
-    out.set(key, { key, milestone: m, task: t, state, failures, why: t.dropped ?? (state === 'gone' ? said?.why ?? last?.why ?? (m.reached ? 'the milestone was reached without it' : 'the backlog no longer finds its evidence') : null), minutes: mine.reduce((n, a) => n + (a.minutes ?? 0), 0) })
+    out.set(key, { key, milestone: m, task: t, state, failures, paid: paid(mine), why: t.dropped ?? (state === 'gone' ? said?.why ?? last?.why ?? (m.reached ? 'the milestone was reached without it' : 'the backlog no longer finds its evidence') : null), minutes: mine.reduce((n, a) => n + (a.minutes ?? 0), 0) })
   }
   return out
 }
 export const current = (r) => r.milestones.filter((m) => !m.reached && (m.after ?? []).every((a) => r.milestones.find((x) => String(x.id) === String(a))?.reached))
 
-/** Tasks that were paid for, by their words: taking one out of the plan afterwards does not give its share back. */
+/** Every piece of work that was closed for this objective, from the records of the work: whatever the plan says now, it was paid for. */
+const paid = (list) => list.filter((a) => a.state === 'done' || (a.state === 'rejected' && a.minutes)).map((a) => a.id ?? `${a.roadmap} ${a.at}`)
 const wordsIn = (t) => shortId(t.do ?? t.entry ?? '')
-const usedIn = (r, st) => new Set([...(r.used ?? []), ...[...st.values()].filter((x) => x.state === 'done' || (x.state === 'gone' && x.minutes)).map((x) => wordsIn(x.task))])
+const usedIn = (r, st) => new Set([...(r.used ?? []), ...[...st.values()].flatMap((x) => (x.paid.length || x.state !== 'done' ? x.paid : [x.task.entry ?? x.key]))])
 
 /** @returns {task} whose turn it is, or {stop: why} . What could overturn the plan first, then what most waits for. */
 export function turn(r, st, now = Date.now()) {
@@ -123,7 +124,7 @@ function follow(r, f) {
   // Also of tasks that are no longer in the plan: taking one out does not undo that it failed.
   r.entries = { ...r.entries, ...Object.fromEntries([...st.values()].filter((x) => x.task.entry).map((x) => [x.task.entry, x.key])) }
   r.trail = f.attempts.filter((a) => a.at >= r.started).flatMap((a) => { const k = a.objective === r.id ? a.roadmap : r.entries[a.id]; return k ? [{ key: k, state: a.state, at: a.at }] : [] }).filter((e) => e.at > (r.cleared ?? '')).slice(-100)
-  r.used = [...usedIn(r, st)]
+  r.used = [...new Set([...usedIn(r, st), ...paid(f.attempts.filter((a) => a.at >= r.started && (a.objective === r.id || r.entries[a.id])))])]
   return st
 }
 const what = (x, ideas) => x.task.do ?? ideas[x.task.entry]?.title ?? x.task.entry
@@ -300,9 +301,9 @@ export function main(argv, cwd = ROOT, c = config()) {
     // Failures are forgotten once, for a way that is another one. The second time without a success between is no plan any more.
     const streak = []
     for (const e of [...r.trail].reverse()) { if (e.state === 'done') break; if (e.state !== 'rejected') streak.push(e.key) }
-    const words = new Map(next.milestones.flatMap((m) => (m.tasks ?? []).map((t) => [keyOf(m, t), wordsIn(t)])))
-    const same = [...new Set(streak)].filter((k) => st.get(k) && words.get(k) === wordsIn(st.get(k).task))
-    const again = r.forgiven && !f.attempts.some((a) => a.state === 'done' && a.objective === r.id && a.at > r.forgiven)
+    const words = new Set(next.milestones.flatMap((m) => (m.tasks ?? []).map(wordsIn)))
+    const same = [...new Set(streak)].filter((k) => st.get(k) && words.has(wordsIn(st.get(k).task)))
+    const again = r.forgiven && !f.attempts.some((a) => a.state === 'done' && (a.objective === r.id || r.entries[a.id]) && a.at > r.forgiven)
     const clear = streak.length && !same.length && !again
     const judged = next.milestones.filter((m) => { const old = r.milestones.find((x) => String(x.id) === String(m.id)); return old && !old.reached && JSON.stringify(old.criteria) !== JSON.stringify(m.criteria) }).map((m) => String(m.id))
     for (const m of next.milestones) { const old = r.milestones.find((x) => String(x.id) === String(m.id)); if (old?.reached) { m.reached = old.reached; if (old.seen) m.seen = old.seen } else delete m.reached }

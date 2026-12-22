@@ -1,6 +1,7 @@
 // Whether time is saved only where nothing is lost: a check counts again for identical content, and for nothing else.
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { checkCost, habits, programOf, session, sessions, stalled } from '../template/.ai-kit/efficiency.mjs'
@@ -131,5 +132,22 @@ test('built output, a local file, the environment, and what changed meanwhile de
   assert.doesNotMatch(v(), /SAME {2}t/)
 }))
 test('of a command only the program is shown', () => {
-  for (const [c, shown] of [['curl -u bob:hunter2 https://x.y', 'curl'], ['mysql -phunter2 db', 'mysql'], ['echo "her private story"', 'echo'], ['TOKEN=abc npm run build -- --key=1', 'npm run build'], ['git commit -m "x y"', 'git commit'], ['node .ai-kit/verify.mjs --quick', 'node .ai-kit/verify.mjs'], ['node -e "secret"', 'node'], ['cd /a/b && git status', 'git status'], ['"$X" y', '(shell)'], ['git Hunter2', 'git']]) assert.equal(programOf(c), shown)
+  for (const [c, shown] of [['curl -u bob:hunter2 https://x.y', 'curl'], ['mysql -phunter2 db', 'mysql'], ['echo "her private story"', 'echo'], ['TOKEN=abc npm run build -- --key=1', 'npm run build'], ['git commit -m "x y"', 'git commit'], ['node .ai-kit/verify.mjs --quick', 'node .ai-kit/verify.mjs'], ['node -e "secret"', 'node'], ['cd /a/b && git status', 'git status'], ['"$X" y', '(shell)'], ['PASSWORD="correct horse battery" psql db', 'psql'], ['A=$(cat my secret) b', '(shell)'], ["A='x y' B=2 ls", 'ls'], ['git Hunter2', 'git']]) assert.equal(programOf(c), shown)
 })
+test('what cannot be read is not the same; packages and what a link stands for are seen', { skip: process.getuid?.() === 0 }, () => using({ '.gitignore': 'data/\nnode_modules\n.venv/\n.env\n', 'a.js': '1\n' }, (r) => {
+  const outside = mkdtempSync(join(tmpdir(), 'ai-kit-test-'))
+  try {
+    const now = () => inputs(r.dir, DEFAULTS)
+    const seen = [now()]
+    const fresh = (what) => { const x = now(); assert.ok(x && !seen.includes(x), what); assert.equal(now(), x, 'and nothing changes by looking'); seen.push(x) }
+    r.write('.venv/lib/python3/site-packages/dep-1.dist-info/RECORD', 'x'); fresh('a virtual environment')
+    r.write('.venv/lib/python3/site-packages/dep-2.dist-info/RECORD', 'x'); fresh('an upgraded package')
+    mkdirSync(join(outside, 'nm')); writeFileSync(join(outside, 'nm/.package-lock.json'), '1')
+    symlinkSync(join(outside, 'nm'), join(r.dir, 'node_modules')); fresh('shared packages')
+    writeFileSync(join(outside, 'nm/.package-lock.json'), '12'); fresh('shared packages that changed')
+    writeFileSync(join(outside, 'env'), 'A=1'); symlinkSync(join(outside, 'env'), join(r.dir, '.env')); fresh('a link')
+    writeFileSync(join(outside, 'env'), 'A=2'); fresh('what the link stands for')
+    r.write('data/x', '1'); chmodSync(join(r.dir, 'data'), 0)
+    try { assert.equal(now(), null) } finally { chmodSync(join(r.dir, 'data'), 0o755) }
+  } finally { rmSync(outside, { recursive: true, force: true }) }
+}))

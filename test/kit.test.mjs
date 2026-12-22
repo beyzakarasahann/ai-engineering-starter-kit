@@ -40,6 +40,7 @@ test('a check that cannot run is seen without running it', () => using({ 'packag
   assert.match(unrunnable('./gone.sh', r.dir), /does not exist/)
   assert.match(unrunnable('surely-not-installed-anywhere x', r.dir), /not installed/)
   for (const fine of ['npm run -w packages/w unit', 'npm run --silent lint', 'npm run lint; npm test', 'npm run lint&& npm test', 'npm run "lint"', '/bin/sh -c true', '$HOME/x/y', 'source .env', 'eval x', 'cd app && npm test', 'FOO="a b" npm test']) assert.equal(unrunnable(fine, r.dir), null, fine)
+  for (const other of ['yarn run tsc', 'bun run index.ts']) assert.doesNotMatch(unrunnable(other, r.dir) ?? '', /no script/, 'these also run programs and files')
   assert.match(unrunnable('node gone.mjs', r.dir), /gone\.mjs does not exist/)
 }))
 test('all wrong settings are named at once', () => {
@@ -107,7 +108,7 @@ test('the way back leaves alone what others set, leads nowhere outside, and surv
     assert.equal(readFileSync(outside, 'utf8'), text)
   } finally { rmSync(outside, { force: true }) }
   r.run('checkout', '-q', '--', 'CLAUDE.md')
-  r.run('switch', '-q', 'main'); r.run('config', '--unset', 'core.hooksPath')
+  r.run('switch', '-q', 'main')
   assert.match(r.kit('rollback').out, /Nothing to take back here/)
   r.run('switch', '-q', 'kit')
   assert.match(r.kit('rollback').out, /As before the installation/)

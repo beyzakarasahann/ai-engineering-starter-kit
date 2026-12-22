@@ -1,6 +1,6 @@
 // Whether what people see is measured in a real page, and whether work on it is refused when nobody looked.
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -129,7 +129,7 @@ test('a new page that git does not know yet has to be looked at, also without a 
   r.write('.ai-kit/config.json', { checks: [{ name: 'all', run: 'sh -c true' }], audit: { required: false } })
   r.merged(); r.run('switch', '-qc', 'feat/new')
   assert.equal(r.node('.ai-kit/flow.mjs', ['begin', 'add a second page']).code, 0)
-  r.write('new.html', '<p>new</p>\n')
+  r.write('new.html', '<p>new</p>\n'); utimesSync(join(r.dir, 'new.html'), 1e9, 1e9)
   r.node('.ai-kit/verify.mjs', ['--quick'])
   assert.match(r.node('.ai-kit/flow.mjs', ['done', '--did', 'x']).out, /nobody looked at the running interface[^\n]*new\.html/)
 }))

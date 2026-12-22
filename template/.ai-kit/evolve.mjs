@@ -427,9 +427,10 @@ export function settle(cwd = ROOT, c = config()) {
 /** The fitting tasks since a change became active, against those before it. Other things changed in that time as well. */
 function since(x, attempts, given) {
   const c = fixed(x, given)
-  const at = x.history.findLast((h) => h.to === 'active')?.at
-  if (!at) return null
-  const until = x.state === 'active' ? '9' : x.history.at(-1).at
+  const i = x.history.findLastIndex((h) => h.to === 'active')
+  if (i < 0) return null
+  const at = x.history[i].at
+  const until = x.history[i + 1]?.at ?? '9'
   const fit = attempts.filter((a) => applies(x.applies, a))
   const [after, before] = [ended(fit.filter((a) => a.at >= at && a.at < until)), ended(fit.filter((a) => a.at < at))]
   const [now, then] = [resultOf(after), resultOf(before)]

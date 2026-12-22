@@ -142,6 +142,17 @@ test('neither a changed plan nor a new one gives back what was used', () => proj
   assert.match(flow('begin', 'write', '--for', '1.a').out, /--for 1\.a: the budget is used up/, 'nor does going round "next"')
   const q = structuredClone(p); q.milestones[0].tasks = [{ id: 'd', do: 'a new one' }]
   assert.match(m('revise', put(q), '--why', 'x').out, /used: 1 of 1 tasks[\s\S]*STOP/)
+  // The same words three times are three tasks, and what is taken out while somebody works on it is paid for as well.
+  m('extend', '--tasks', '2', '--why', 'x')
+  const s = structuredClone(p); s.budget.tasks = 3; s.milestones[0].tasks = ['e', 'g', 'h'].map((id) => ({ id, do: 'next step' }))
+  m('revise', put(s), '--why', 'x')
+  work1('1.e', 'next step')
+  r.run('switch', '-qc', 'feat/out')
+  flow('begin', 'next step', '--for', '1.g')
+  s.milestones[0].tasks = [s.milestones[0].tasks[2]]
+  assert.match(m('revise', put(s), '--why', 'x').out, /used: 2 of 3/)
+  r.write('src/orders.js', '// g\nexport const order = { total: 1 }\n'); r.commit('g'); r.node('.ai-kit/verify.mjs', ['--quick']); flow('done', '--did', 'x')
+  assert.match(m().out, /used: 3 of 3 tasks[\s\S]*STOP/)
   const agent = spawnSync('node', ['.ai-kit/roadmap.mjs', 'stop', '--why', 'x'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CLAUDECODE: '1' } })
   assert.match(agent.stderr, /nobody asked them/)
   assert.match(r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name: 'Bash', tool_input: { command: 'node .ai-kit/roadmap.mjs stop --why x' } }).stdout, /"ask"/)
@@ -151,6 +162,8 @@ test('failures are forgotten once, for another way, and not for the same words',
   assert.match(flow('begin', 'x', '--for', '2.a').out, /no such task/)
   for (let i = 0; i < 2; i++) work1('1.a', 'write the exporter', true)
   assert.match(m('revise', put(PLAN()), '--why', 'same').out, /The failures still count: 1\.a failed and is planned in the same words[\s\S]*STOP/)
+  const renamed = PLAN(); renamed.milestones[0].tasks[0].id = 'z'; renamed.milestones[0].tasks[2].after = ['z']
+  assert.match(m('revise', put(renamed), '--why', 'same').out, /The failures still count: 1\.a failed/)
   const way = (id) => { const p = PLAN(); p.milestones[0].tasks[0] = { id, do: `way ${id}` }; p.milestones[0].tasks[2].after = [id]; p.milestones[0].criteria[0].check = `node -e "process.exit(${id.length})"`; return put(p) }
   const first = m('revise', way('d'), '--why', 'another way').out
   assert.match(first, /0 failures in a row[\s\S]*Milestone 1 is judged in another way/)

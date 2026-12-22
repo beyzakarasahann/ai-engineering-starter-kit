@@ -364,6 +364,8 @@ export function backward(root, b) {
     if (before === null) return [{ do: 'delete', path }]
     return [{ do: now === null ? 'create' : 'update', path, text: before }]
   })
+  // Another branch, without the update: its hooks belong to the branch that has it.
+  if (!steps.length && b.files.length) return []
   const hooks = b.hooks && git(root, 'config', '--local', '--get', 'core.hooksPath')
   if (b.hooks && hooks !== b.hooks.before) steps.push(hooks !== b.hooks.after ? { do: 'conflict', path: 'git config core.hooksPath', why: 'was changed since' } : { do: 'run', path: 'git config core.hooksPath', args: b.hooks.before ? ['config', 'core.hooksPath', b.hooks.before] : ['config', '--unset', 'core.hooksPath'] })
   return steps

@@ -100,8 +100,11 @@ export function runCheck(command, { cwd = ROOT, minutes = 10, alone = false } = 
   try { run = load('autopilot', null, cwd) } catch { run = load('autopilot') } // a folder outside of any repository
   const why = run && commandsIn(command).map((words) => barredCommand(words, run.limits)).find(Boolean)
   if (why) return { ok: false, refused: true, output: `not run: ${why}` }
-  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.ceil(minutes * 60_000), maxBuffer: 64 * 1024 * 1024, ...(alone && process.platform !== 'win32' ? { detached: true } : {}) })
-  if (alone && r.pid && process.platform !== 'win32') try { process.kill(-r.pid, 'SIGKILL') } catch { /* all of it has ended */ }
+  const group = alone && process.platform !== 'win32'
+  // Nobody else would end this group when this process is stopped from outside.
+  const watched = group ? `{ while kill -0 ${process.pid} 2>/dev/null; do sleep 1; done; kill -9 0; } </dev/null >/dev/null 2>&1 &\n${command}` : command
+  const r = spawnSync(watched, { cwd, shell: true, encoding: 'utf8', timeout: Math.ceil(minutes * 60_000), maxBuffer: 64 * 1024 * 1024, ...(group ? { detached: true } : {}) })
+  if (group && r.pid) try { process.kill(-r.pid, 'SIGKILL') } catch { /* all of it has ended */ }
   return { ok: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }
 }
 

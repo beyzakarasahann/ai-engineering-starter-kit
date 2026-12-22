@@ -198,8 +198,8 @@ const LINES = /^(.+?):(\d+)(?:-(\d+))?$/
 function stands(s, text) {
   const lines = text.split('\n')
   const same = (from) => shortId(flat(lines.slice(from - 1, from - 1 + s.count).join('\n'))) === s.says
+  if (!s.once) return shortId(text) === s.file ? s.from : null
   if (same(s.from)) return s.from
-  if (!s.once) return null
   const found = lines.flatMap((_, i) => (same(i + 1) ? [i + 1] : []))
   return found.length === 1 ? found[0] : null
 }

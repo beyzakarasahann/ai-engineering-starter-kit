@@ -61,7 +61,7 @@ export function unrunnable(run, cwd = ROOT, folder = '') {
   if (!first) return 'is empty'
   const at = join(cwd, folder)
   if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && words.some((w) => w.startsWith('-'))) return onPath(first) ? null : `${first} is not installed`
-  if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && !(first === 'bun' && second === 'test') && (second === 'run' || second === 'test')) { const pkg = parse(read(join(folder, 'package.json'), cwd)); const script = second === 'run' ? third : 'test'; if (!pkg?.scripts?.[script]) return `package.json has no script "${script}"` }
+  if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && !(first === 'bun' && second === 'test') && (second === 'run' || second === 'test')) { const pkg = parse(read(join(folder, 'package.json'), cwd)); const script = second === 'run' ? third : 'test'; if (!pkg?.scripts?.[script] && !(second === 'run' && ['yarn', 'bun'].includes(first))) return `package.json has no script "${script}"` }
   if (first.includes('/')) return existsSync(first.startsWith('/') ? first : join(at, first)) ? null : `${first} does not exist`
   if (/^[\w.-]+$/.test(first) && !['cd', 'test', 'true', 'false', '[', 'export', 'set', 'if', 'for', 'source', '.', ':', 'eval', 'exec', 'command', 'type', 'echo', 'ulimit', 'umask'].includes(first) && !onPath(first)) return `${first} is not installed`
   if (first === 'node' && /\.[cm]?js$/.test(second ?? '') && !existsSync(join(at, second))) return `${second} does not exist`

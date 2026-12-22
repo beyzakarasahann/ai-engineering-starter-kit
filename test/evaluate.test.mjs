@@ -1,6 +1,6 @@
 // Whether the evaluation itself can tell right from wrong: every part sees a wrong case it has to name.
 import { runCheck } from '../template/.ai-kit/state.mjs'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import test from 'node:test'
 import { bare, between, choose, confusion, mistakes, openIn, trend } from '../template/.ai-kit/evaluate.mjs'
 import { hollow } from '../template/.ai-kit/state.mjs'
 import { barredHelper } from '../template/.ai-kit/limits.mjs'
-import { using } from './helpers.mjs'
+import { KIT, using } from './helpers.mjs'
 
 test('mistakes: only in code, one at a time, never in words', () => {
   assert.equal(bare("a('x > 1') // y > 2"), "a('     ')         ")
@@ -125,3 +125,12 @@ test('what never ends is stopped with all it started', { skip: process.platform 
   assert.equal(runCheck(`cd . && node ${mark}.cjs && true`, { cwd: r.dir, minutes: 0.02, alone: true }).ok, false)
   assert.equal(spawnSync('pgrep', ['-f', `${mark}.cjs`], { encoding: 'utf8' }).stdout.trim(), '')
 }))
+test('stopped from outside, it leaves nothing running', { skip: process.platform === 'win32' }, async () => {
+  const mark = `orphan-${process.pid}`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { runCheck } from ${JSON.stringify(join(KIT, 'template/.ai-kit/state.mjs'))}; runCheck('sleep 47 && echo ${mark}', { minutes: 1, alone: true })`], { stdio: 'ignore' })
+  const running = () => spawnSync('pgrep', ['-f', mark], { encoding: 'utf8' }).stdout.trim().split('\n').filter((p) => p && Number(p) !== child.pid).length
+  const until = async (ok) => { for (let i = 0; i < 80 && !ok(); i++) await new Promise((y) => setTimeout(y, 100)); return ok() }
+  assert.ok(await until(() => running() > 0), 'it runs')
+  child.kill('SIGKILL')
+  assert.ok(await until(() => running() === 0), 'it is gone')
+})

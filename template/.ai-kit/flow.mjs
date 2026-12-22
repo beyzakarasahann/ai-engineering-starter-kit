@@ -53,8 +53,8 @@ export function route(f, level) {
 }
 /** Work whose result somebody looks at, when it is about files that decide what they see. */
 const shows = (kind) => kind === 'task' || ['show', 'add'].includes(methodOf(kind))
-/** Files git does not know yet, written since the work began. */
-const born = (w, cwd) => untracked(cwd).filter((p) => (lstatSync(join(cwd, p), { throwIfNoEntry: false })?.mtimeMs ?? 0) >= Date.parse(w.started ?? 0))
+/** Files git does not know yet, that came here since the work began; copied and unpacked ones keep an old time of their own. */
+const born = (w, cwd) => untracked(cwd).filter((p) => (lstatSync(join(cwd, p), { throwIfNoEntry: false })?.ctimeMs ?? 0) >= Date.parse(w.started ?? 0))
 /** Folders stand for parts of the product; a test belongs to what it tests. Only a first guess for "does it have parts". */
 const groups = (files) => [...new Set(files.filter((p) => !isTest(p)).map((p) => p.split('/').slice(0, -1).join('/')))]
 

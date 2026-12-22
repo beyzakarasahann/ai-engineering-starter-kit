@@ -127,6 +127,8 @@ test('the same words at a second place are not the place that was meant', () => 
   const state = (q) => answers(r.dir, q, c)[0].state
   assert.equal(state('net total made'), 'outdated')
   assert.match(state('where the vat comes from'), /cited lines unchanged/)
+  r.write('src/o.js', 'export function gross(o) {\n  return o.total * 2\n}\n')
+  assert.equal(state('net total made'), 'outdated', 'its twin at the same line is not it either')
   r.kit('install')
   assert.doesNotMatch(r.node('.ai-kit/where.mjs', ['net total made']).out, /It is doubled/)
 }))

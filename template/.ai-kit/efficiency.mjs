@@ -66,8 +66,11 @@ export const sessionsDir = (cwd = ROOT) => join(process.env.CLAUDE_CONFIG_DIR ||
 const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((x) => x.text ?? '').join('\n') : '')
 /** The program, and the script or subcommand it was given. Never more: what follows can be a password or somebody's words. */
 export function programOf(command) {
-  const words = command.trim().replace(/^cd [^;&\n]+(;|&&|\n)\s*/, '').split('\n')[0].split(/\s+/)
-  while (/^\w+=/.test(words[0] ?? '')) words.shift()
+  let line = command.trim().replace(/^cd [^;&\n]+(;|&&|\n)\s*/, '')
+  for (let set; (set = /^\w+=("[^"$`]*"|'[^']*'|[^\s"'$`(;&|\\]*)\s+/.exec(line));) line = line.slice(set[0].length)
+  // A value that is not understood may go on in the next words.
+  if (/^\w+=/.test(line)) return '(shell)'
+  const words = line.split('\n')[0].split(/\s+/)
   const first = /^[\w./+-]+$/.test(words[0] ?? '') ? words[0].split('/').pop() : '(shell)'
   const rest = words.slice(1)
   if (/^(git|gh|npm|npx|pnpm|yarn|bun|cargo|go|docker|make|dotnet|mvn|gradle|kubectl)$/.test(first)) { const n = rest[0] === 'run' ? 2 : 1; const sub = rest.slice(0, n); return [first, ...(sub.every((w) => /^[a-z][\w:.-]{0,30}$/.test(w)) ? sub : [])].join(' ') }

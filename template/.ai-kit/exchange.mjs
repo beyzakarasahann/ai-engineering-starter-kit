@@ -43,7 +43,10 @@ const PLAIN = new Set('mail gmail users noreply github example test tests projec
 /** Names that would say whose project this is. */
 function names(cwd, c, repo = tree(cwd)) {
   const out = new Set()
-  const own = repo.paths.filter((p) => /(^|\/)(package\.json|pyproject\.toml|Cargo\.toml|composer\.json|go\.mod)$/.test(p)).slice(0, 200).map((p) => (/go\.mod$/.test(p) ? /^module\s+(\S+)/m : /^\s*"?name"?\s*[:=]\s*"([^"]+)"/m).exec(repo.text(p))?.[1])
+  const own = repo.paths.filter((p) => /(^|\/)(package\.json|pyproject\.toml|Cargo\.toml|composer\.json|go\.mod)$/.test(p)).slice(0, 200).map((p) => {
+    if (/\.json$/.test(p)) try { return String(JSON.parse(repo.text(p)).name ?? '') } catch { return '' }
+    return (/go\.mod$/.test(p) ? /^module\s+(\S+)/m : /^\s*name\s*=\s*["']([^"']+)["']/m).exec(repo.text(p))?.[1]
+  })
   const remote = git(['config', '--get', 'remote.origin.url'], { cwd, allowFail: true }).trim().replace(/\.git$/, '')
   for (const n of [basename(cwd), ...own, ...remote.split(/[/:@]/).slice(-2)]) for (const part of [n, ...String(n ?? '').split('/')]) if (part) out.add(part.replace(/^@/, ''))
   for (const who of git(['log', '-n', '2000', '--format=%an%n%ae%n%cn%n%ce'], { cwd, allowFail: true }).split('\n')) { if (!who.includes('@')) out.add(who); for (const part of who.split(/[\s@.]+/)) if (part.length > (who.includes('@') ? 3 : 2)) out.add(part) }
@@ -55,7 +58,10 @@ const DEFINED = (w, flags = 'i') => new RegExp(`(?:function\\*?|const|let|var|cl
 export function revealing(words, { cwd = ROOT, c = config(), repo = tree(cwd), who = names(cwd, c, repo) } = {}) {
   const out = [...forbidden(words, c)]
   const low = words.toLowerCase()
-  for (const n of who) if (new RegExp(`(^|[^\\p{L}\\p{N}])${n.split(/[-_.\s]+/).filter(Boolean).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[-_.\\s]*')}($|[^\\p{L}\\p{N}])`, 'u').test(low)) out.push(`names "${n}"`)
+  const plain = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // A longer name is recognised however it is cut into words.
+  const spelled = (n) => { const bare = [...n.replace(/[-_.\s]+/g, '')]; return bare.length >= 6 ? bare.map(plain).join('[-_.\\s]?') : n.split(/[-_.\s]+/).filter(Boolean).map(plain).join('[-_.\\s]*') }
+  for (const n of who) if (new RegExp(`(^|[^\\p{L}\\p{N}])${spelled(n)}($|[^\\p{L}\\p{N}])`, 'u').test(low)) out.push(`names "${n}"`)
   if (/https?:\/\/|\bwww\.|\b\d{1,3}(\.\d{1,3}){3}\b/.test(words)) out.push('contains an address')
   if (/(^|\s)(~|\.{1,2})?\/[\w.-]+\/|[A-Za-z]:\\|\\\\\w/.test(words)) out.push('contains a path')
   for (const [w] of words.matchAll(/[\w@.-]*\/[\w@./-]+|\b[\w-]+\.[a-z]{1,5}\b/g)) if (repo.paths.some((p) => p === w || p.endsWith(`/${w}`) || p.startsWith(`${w.replace(/\/$/, '')}/`))) out.push(`names the place ${w}`)
