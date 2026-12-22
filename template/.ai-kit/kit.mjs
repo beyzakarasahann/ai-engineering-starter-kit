@@ -114,7 +114,7 @@ export function advise(cwd = ROOT, c = config()) {
   const out = []
   const add = (setting, now, to, why) => out.push({ setting, now, to, why })
   const m = manifestOf(cwd)
-  const cost = checkCost(readLog('verify', cwd), { parallel: c.verify.parallel })
+  const cost = checkCost(readLog('runs', cwd), { parallel: c.verify.parallel })
   if (c.verify.parallel === 1 && cost.runs >= 5 && cost.apart > 300 && c.checks.length > 1) add('verify.parallel', 1, 2, `${cost.runs} runs waited ${Math.round(cost.apart / 60)} minutes for checks that could stand side by side. "alone": true for those that share a port, a database or files`)
   const late = cost.list.filter((x) => x.fails >= 2 && x.before > 60).sort((a, b) => b.before - a.before)[0]
   if (late) add('checks', 'the present order', `"${late.name}" first`, `it failed ${late.fails} times after ${Math.round(late.before / 60)} minutes of others`)
@@ -122,7 +122,7 @@ export function advise(cwd = ROOT, c = config()) {
   const runs = last.filter((a) => a.by !== 'session')
   const stuck = runs.filter((a) => a.state === 'blocked').length
   if (c.autonomy.mode !== 'discovery' && runs.length >= 6 && stuck > runs.length / 2 && c.autonomy.maxEffort > 1) add('autonomy.maxEffort', c.autonomy.maxEffort, c.autonomy.maxEffort - 1, `${stuck} of ${runs.length} tasks of its runs were given up: smaller ones first`)
-  const yes = Object.values(load('backlog', {}, cwd).decisions ?? {}).filter((d) => d.agreed)
+  const yes = Object.values(load('opportunities', {}, cwd).decisions ?? {}).filter((d) => d.agreed)
   if (c.autonomy.mode === 'discovery' && yes.length >= 5 && !last.some((a) => a.state === 'blocked')) add('autonomy.mode', 'discovery', 'assisted', `you agreed to ${yes.length} entries and none was given up. "assisted" works on what you accepted, and on nothing else`)
   const since = git(['log', '--diff-filter=A', '--format=%cs', '--', '.ai-kit/manifest.json'], { cwd, allowFail: true }).trim().split('\n').at(-1)
   if (m?.components?.includes('intelligence') && since && daysSince(since) >= 30 && !last.length && !load('reading', null, cwd)) add('components', 'with intelligence', '--without intelligence', `installed since ${since} and never used: its skills are announced in every session`)
