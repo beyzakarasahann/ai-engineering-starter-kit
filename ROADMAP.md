@@ -66,14 +66,14 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
 | Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
 
-| Adaptive Orchestration, Task Scheduling, Parallel Execution (phase 7) | `size`, `schedule` in `team.mjs` | whether the estimate is right: plans done alone and together, with time and tokens. The costs of reading in and joining are a guess |
+| Adaptive Orchestration, Task Scheduling, Parallel Execution (phase 7) | `size`, `schedule` in `team.mjs` | one comparison was made, see below: four plans, one repository. Larger plans, and the tokens of the coordinator, are not measured |
 | Dynamic Specialization, Context Isolation (phase 7) | `roles.mjs` | whether a role changes a result; a step whose agent lacked something it was not told |
 | Model and Skill Routing (phase 7) | `modelFor`, the guard | a step done by the light model. The guard sees to the model of the call; nothing changes the model of a session |
-| Result Integration, Failure Recovery (phase 7) | `collect` in `team.mjs` | a live result that is refused, and a second agent that succeeds |
+| Result Integration, Failure Recovery (phase 7) | `collect` in `team.mjs` | a second agent that succeeds after a failure. A live result was refused once, by the gate, and taken over by hand |
 | Collaborative Reasoning (phase 7) | `reason.mjs ask`, `view` | a live decision in which an independent proposal won by its evidence |
-| Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps; an experiment, alone against together |
+| Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps |
 
-Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
+Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
 Phase 1, proactive engineering intelligence, is the five rows from Proactive Opportunity Discovery to Task and Prompt Generation. Tried so far, by the session that wrote it: one look at this kit and one at a large foreign repository; four hand-written ideas for the kit, of which two were refused for the right reason.
 
@@ -152,7 +152,7 @@ Limits that do not block:
 ### Phase 7, what was tried
 **One live plan** on a clone of this kit, coordinated by the session that wrote phase 7: tests for three modules that had none. The plan was judged worth two agents; they worked at the same time in their own checkouts while the coordinator did the third step. Both results were accepted at the first try and joined, and the check of the whole plan passed. No checkout or branch was left. The agents needed 44 and 46 seconds and 62,520 and 66,556 tokens, as the app reports them. One of them found a real bug in `where.mjs`, which is repaired. The tests are part of this repository now.
 
-What this does not show: that it was faster or better than one session alone, which nobody measured; the light model; the rules of the guard, because the session was not started in the clone and its hooks were not active; a failed step; a run of `autopilot` with agents.
+What this one plan does not show: that it was faster or better than one session alone (measured afterwards, see below); the light model; the rules of the guard, because the session was not started in the clone and its hooks were not active; a failed step; a run of `autopilot` with agents.
 
 Seen only in tests, with real checkouts, commits and hook input but stand-ins for the agents: refused results of every kind, a second attempt, combinations that do not fit, two commands at the same moment, interrupted commands, limits for agents, an `autopilot` task shared out and taken back, independent proposals.
 
@@ -165,12 +165,32 @@ Limits that do not block:
 - An agent can still commit through the shell in the checkout of another step; its edits there are refused, and a result with foreign files is refused.
 - An agent's command that reaches its checkout through a shell variable is refused, because the guard cannot read it. The words it gets use the plain path.
 - A plan is worked on by one session. A second session on the same branch would coordinate the same plan.
-- `record` and `methods` compare steps that were not alike. Only an experiment can say that working together is better, and none was made.
+- `record` and `methods` compare steps that were not alike. Only an experiment can say that working together is better.
+
+### Alone against together
+Four real pieces of work on this kit, each of two independent steps, done once by one agent and once by two agents side by side: two repairs, two small features, and twice tests for two modules. Twelve agents of the same type, with the same facts and rules, who knew of no comparison. Their results were judged by 61 checks that they did not see, fixed before the start. 32 of them are mistakes put into the code, which the new tests had to notice; the others ask for the new behaviour, or that the old one stays.
+
+| | alone | together |
+|---|---|---|
+| checks that hold | 61 of 61 | 61 of 61, after one step was taken over by hand |
+| time, sum of the four | 30.3 min | 18.3 min, joining included |
+| tokens, sum of the four | 409,000 | 617,000 |
+
+So about 40% less time (20 to 47% per plan) and 51% more tokens (37 to 68%), and no difference in the result. `compare.mjs` calls it *inconclusive*: four plans do not settle that the results are equally good, and the differences in time and tokens come up by chance in 6 of 100.
+
+What limits it:
+- The kit itself had advised against agents for all four (steps too small, 13% to gain with one agent beside the session). That advice was switched off for the experiment. Its estimate is for another arrangement than the one measured, where two agents worked and the session only joined; tokens it does not mention. The setting stays: half as many tokens again are worth it only to somebody who is waiting.
+- In one plan the computer fell asleep while the lone agent waited for a test run of its own. Its time counts only until its commit, which favours working alone.
+- The time and tokens of the coordinator, and of writing a plan with separate steps, were not measured. Neither was the time of taking over the refused step. Both favour working together.
+- The experiment ran longer than its 120 minutes because of that sleep, so `experiment.mjs` no longer accepted the results; the fixed checks and `compare.mjs` were run directly.
+- The gate refused one correct result: a test about skipped tests contains the words of a skipped test. The lone agent's version is reported in the same way. A person has to look at such a file.
+
+The results are part of the kit: blocks with `~~~` and decorators in `where.mjs`, more kinds of skipped tests in `hygiene.mjs`, `parallel.mjs --json`, `discover.mjs export` and `import`, and tests for `compare`, `integrity`, `loop` and `case`. Those who wrote the tests found real mistakes, which are repaired with a test each: the body of a private key, a Turkish password name and a password with an @ stayed in records; a sinking coverage limit was hidden by one that stayed; a new case could be deleted at once when its id had only digits; sources could name lines that do not exist; a loop could say "met" and "take it back" together; a gain and a loss of equal weight were called no difference. Left open: a path that git puts in quotes is judged without its name, `lastNumber` reads `.5` as 5 and `10-20` as -20, and `import` takes no lock.
 
 Phase 8 is not begun. For it: `team.mjs status --json` (steps, dependencies, owners, results, limits) and `record --json`, beside `discover.mjs next --json` and `experiment.mjs jobs --json`.
 
 ## Next
-0. **Alone against together.** The same three or four plans done both ways, with time, tokens and fixed checks (`experiment.mjs`, kind `workflow`). Until then, agents stay the exception.
+0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
 3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
