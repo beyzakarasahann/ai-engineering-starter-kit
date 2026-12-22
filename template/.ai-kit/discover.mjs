@@ -9,10 +9,11 @@
 //   node .ai-kit/discover.mjs brief|prompt <id> the task; the task with how to work on it (--json)
 //   node .ai-kit/discover.mjs accept <id ...> | done <id> | dismiss <id> --why "..."
 //   node .ai-kit/discover.mjs backlog           everything, also what was answered or is no longer true
+//   node .ai-kit/discover.mjs export | import <file|->  the backlog for another clone; a yes stays where it was given
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
 import { classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, RISK, TYPES, admit, backlog, basisOf, locate, proof, untrue, worth } from './backlog.mjs'
+import { BASES, FACTORS, RISK, TYPES, admit, backlog, basisOf, locate, proof, untrue, worth } from './backlog.mjs'
 import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
 import { gather, proposals } from './learn.mjs'
@@ -257,6 +258,36 @@ export function decide(id, state, why, list, by) {
   save('opportunities', kept)
   log('opportunities', { id, kind, state, why })
 }
+const isText = (v) => typeof v === 'string' && v.trim().length > 0
+const maybe = (v, right) => v === undefined || right(v)
+const listed = (v, right) => Array.isArray(v) && v.every(right)
+const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+// Only what every later command relies on. Whether an entry is true in this checkout is asked at each survey.
+const readable = (x) => isRecord(x) && Object.hasOwn(TYPES, x.type) && Object.hasOwn(RISK, x.risk) && ['title', 'who', 'problem', 'solution'].every((k) => isText(x[k])) &&
+  ['instead', 'inspiredBy', 'goal', 'test'].every((k) => maybe(x[k], isText)) && maybe(x.basis, (b) => BASES.includes(b)) && FACTORS.every((k) => Number.isInteger(x[k]) && x[k] >= 1 && x[k] <= 5) &&
+  ['files', 'requirements'].every((k) => listed(x[k], isText)) && ['notDoing', 'assumes'].every((k) => maybe(x[k], (v) => listed(v, isText))) &&
+  listed(x.evidence, (e) => (isText(e?.absent) || (isText(e?.at) && isText(e.has))) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
+const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked'].includes(d.state) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
+/** Adds an export of another clone to kept. All of it is read before anything is changed. */
+export function carry(text, kept) {
+  const refuse = (why) => { throw new Error(`no export of version 1: ${why}. Nothing was changed`) }
+  let from
+  try { from = JSON.parse(text) } catch (error) { refuse(error.message) }
+  if (!isRecord(from) || from.version !== 1 || !isRecord(from.ideas) || !isRecord(from.decisions)) refuse('{"version": 1, "ideas": {}, "decisions": {}} is expected')
+  // Ids end up in commands that somebody is told to run.
+  for (const id of [...Object.keys(from.ideas), ...Object.keys(from.decisions)]) if (!/^[0-9a-f]{8}$/.test(id)) refuse(`"${id}" is no id`)
+  for (const [id, x] of Object.entries(from.ideas)) if (!readable(x) || x.id !== id) refuse(`idea ${id} is incomplete`)
+  for (const [id, d] of Object.entries(from.decisions)) if (!isAnswer(d)) refuse(`the answer to ${id} is incomplete`)
+  const ideas = Object.entries(from.ideas).filter(([id]) => !kept.ideas[id])
+  // A yes is the owner's of that clone, not of this one, and nothing from outside takes back what was accepted here.
+  const answers = Object.entries(from.decisions).filter(([id, d]) => {
+    const here = kept.decisions[id]
+    return d.state !== 'accepted' && here?.state !== 'accepted' && (!here || (Date.parse(d.at) || 0) > (Date.parse(here.at) || 0))
+  })
+  for (const [id, x] of ideas) kept.ideas[id] = x
+  for (const [id, { agreed: _, ...d }] of answers) kept.decisions[id] = { ...d, ...(kept.decisions[id]?.agreed ? { agreed: true } : {}) }
+  return { ideas: ideas.length, answers: answers.length }
+}
 const EXAMPLE = `[{
   "title": "what will be possible or better, in one line",
   "type": "${Object.keys(TYPES).join(' | ')}",
@@ -332,6 +363,14 @@ if (isMain(import.meta.url)) cli((argv) => {
     const now = rank(fromIdeas(Object.fromEntries(added.map((x) => [x.id, x]))), { q: s.q, decisions: kept.decisions, known: s.known, c: s.c })
     return { text: [...now.map((x) => `added    ${row(x)}`), ...refused.map((r) => `refused  ${r.title}\n${r.because.map((b) => `  - ${b}`).join('\n')}`)].join('\n') || 'nothing proposed; the sides count as looked at', code: refused.length ? 1 : 0 }
   }
+  if (command === 'export') { const { ideas, decisions } = backlog(); return JSON.stringify({ version: 1, ideas, decisions }, null, 1) }
+  if (command === 'import') {
+    const text = readFileSync(!id || id === '-' ? 0 : id, 'utf8')
+    const kept = backlog()
+    const came = carry(text, kept)
+    save('opportunities', kept)
+    return `came in: ${came.ideas} ideas, ${came.answers} answers`
+  }
   if (command === 'brief') return o.json ? JSON.stringify(specification(one(), s), null, 1) : brief(one(), s)
   if (command === 'prompt') return prompt(one(), s)
   if (command === 'next') {
@@ -345,7 +384,7 @@ if (isMain(import.meta.url)) cli((argv) => {
     ...s.list.map(row), ...s.outdated.map((x) => `${x.id}    -  NO LONGER TRUE  ${x.title}: ${x.outdated[0]}`),
     ...Object.entries(s.decisions).filter(([, d]) => ['dismissed', 'done'].includes(d.state)).map(([key, d]) => `${key}    -  ${d.state} ${d.at?.slice(0, 10) ?? ''}  ${d.title ?? d.kind}${d.why ? ` - ${d.why}` : ''}`),
   ].join('\n') || 'empty'
-  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, backlog')
+  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, backlog, export, import')
   if (o.json) return JSON.stringify(s.list, null, 1)
   const shown = o.all ? s.list : top(s.list)
   const answered = Object.values(s.decisions).filter((d) => d.by !== 'run' && d.state !== 'blocked')

@@ -33,10 +33,11 @@ export function keyLines(json) {
 export function sections(text, has) {
   const lines = text.split('\n')
   const out = []
-  let code = false
+  let code = null
   let current = { title: '(top)', from: 1, hits: 0 }
   lines.forEach((line, i) => {
-    if (/^\s*```/.test(line)) code = !code
+    const marker = line.match(/^\s*(```|~~~)/)?.[1]
+    if (marker && (!code || code === marker)) code = code ? null : marker
     if (!code && /^#{1,4} /.test(line)) { out.push({ ...current, to: i }); current = { title: line.replace(/^#+ /, ''), from: i + 1, hits: 0 } }
     if (has(line)) current.hits++
   })
@@ -82,12 +83,14 @@ export function where(term, repo, c = config()) {
 }
 const SCRIPT_PART = /^(?:export )?(?:default )?(?:async )?(?:function\*?|class|const|let|type|interface|enum) [\w$]+|^ {2}(?:const|function) \w+(?= = (?:use\w+|async )?\(| = use(?:Callback|Memo)|\()/
 const PART = new RegExp(`^(?: {2}| {4}|\\t)?${MODIFIERS}(?:def|class|fun|func|fn|function|struct|enum|trait|impl|interface|type|module|object)\\b\\s*[\\w$(<]`)
+/** The first of the decorators directly above a definition in Python, or the definition itself. */
+const decorated = (lines, i) => { while (/^\s*@\w/.test(lines[i - 1] ?? '')) i--; return i }
 /** What is in a file, with line ranges, so that only the part that matters is read. */
 export function outline(path, text) {
   const lines = text.split('\n')
   const pattern = /\.([cm]?[jt]sx?|vue|svelte)$/.test(path) ? SCRIPT_PART : PART
   const starts = path.endsWith('.md') ? sections(text, () => true).map((s) => [s.from - 1, s.title])
-    : SOURCE.test(path) ? lines.flatMap((l, i) => (pattern.test(l) ? [[i, l.slice(0, 110).trimEnd()]] : [])) : []
+    : SOURCE.test(path) ? lines.flatMap((l, i) => (pattern.test(l) ? [[path.endsWith('.py') ? decorated(lines, i) : i, l.slice(0, 110).trimEnd()]] : [])) : []
   return [`${path}: ${lines.length} lines, ${text.length} characters`, ...starts.map(([i, name], n) => `  ${i + 1}-${starts[n + 1]?.[0] ?? lines.length}  ${name}`)].join('\n')
 }
 export function report(term, repo, c = config()) {

@@ -32,3 +32,39 @@ test('hygiene: one long repetition is one finding; markers keep their text; an i
   assert.equal(todo.what, 'TODO: round the total')
   assert.equal(scan({ ...files, 'src/index.js': `\n\n${files['src/index.js']}` }).find((f) => f.kind === 'marker').id, todo.id)
 })
+test('hygiene: a test skipped by an option, todo or fixme is seen; a skip that is not the call\'s own is not', () => {
+  const skipped = (line) => scan({ 'src/a.test.js': `${line}\n` }).some((f) => f.kind === 'skipped test')
+  for (const line of [
+    "test('x', { skip: true }, () => {})",
+    "  it('x', { skip: \"it's slow\" }, async () => {",
+    "describe('x', { timeout: 5, tags: ['a', 'b'], env: { a: 1 }, skip: 'later' }, () => {",
+    "await test('f(x) { y', { skip: true, timeout: 5 }, (t) => {})",
+    "test({ name: 'x', skip: true }, () => {})",
+    "test('x', () => { run() }, { skip: true })",
+    "test.todo('y')", "it.fixme('y', () => {})", "describe.todo('y')",
+  ]) assert.ok(skipped(line), line)
+  for (const line of [
+    "test('x', { skip: false }, () => {})",
+    "test('x', { skip: '' }, () => {})",
+    "test('x', { timeout: 5 }, () => {})",
+    "test('x', { env: { skip: true } }, () => {})",
+    "test('passes { skip: true } on', () => {})",
+    "test('x, { skip: true }', () => {})",
+    "test('x', () => { run('a', { skip: true }) })",
+    "test('x', (t) => run('a', { skip: true }))",
+    "test('x', () => ({ skip: true }))",
+    "test('x', () => {}); run({ skip: true })",
+    "run('x', { skip: true })",
+    "const options = { skip: true }",
+    "list.todo('y')",
+  ]) assert.ok(!skipped(line), line)
+})
+test('hygiene: the text of a marker ends where its comment ends', () => {
+  const text = (line) => scan({ 'src/index.jsx': `${line}\n` }).find((f) => f.kind === 'marker').what
+  assert.equal(text('<a>{/* TODO: round the total */}</a>'), 'TODO: round the total')
+  assert.equal(text('<a>{/* TODO: use {total} here */}</a>'), 'TODO: use {total} here')
+  assert.equal(text('<!-- FIXME: close it --></p>'), 'FIXME: close it')
+  assert.equal(text('/** TODO: name --> value */ run()'), 'TODO: name --> value')
+  assert.equal(text('// TODO: return {} for src/*/index'), 'TODO: return {} for src/*/index')
+  assert.equal(text('/* TODO */ run()'), 'TODO: (no text)')
+})
