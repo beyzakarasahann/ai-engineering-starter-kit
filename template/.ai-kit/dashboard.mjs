@@ -4,8 +4,9 @@
 //   node .ai-kit/dashboard.mjs open           starts the server if none runs, adds this project and opens the browser
 //   node .ai-kit/dashboard.mjs status | stop
 //   node .ai-kit/dashboard.mjs data <part>    what the page is told about this project, as JSON
-// It listens on 127.0.0.1 only and ends an hour after the last look. The page can pause or stop a run and nothing
-// else: a start, a yes or a setting is given in Claude Code or in your terminal, where you are asked.
+// It listens on 127.0.0.1 only and ends an hour after the last look. The page can hold work back - pause
+// or stop a run, reject an idea or put it off - and nothing else: a start, a yes or a setting is given in Claude Code
+// or in your terminal, where you are asked.
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,10 +21,13 @@ import { cli } from './state.mjs'
 /** Raised when the page or its questions change: a newer kit then replaces a server of an older one. */
 export const EDITION = 1
 const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/charts.js': 'charts.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg' }
+const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/advanced.js': 'advanced.js', '/data.js': 'data.js', '/ui.js': 'ui.js', '/words.js': 'words.js', '/charts.js': 'charts.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg' }
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 const PORT = 4177
 const IDLE = 60 * 60_000
+const ENTRY = /^[0-9a-f]{8}$/
+/** What the page may answer to an entry, and whether it takes a reason. */
+const DECIDE = { dismiss: true, defer: true, low: false, normal: false }
 
 /** A folder only this user can read. It is lost with a restart of the computer, which is all right. */
 export function place(base = process.env.AI_KIT_DASHBOARD_DIR || join(tmpdir(), `ai-kit-${process.getuid?.() ?? 'user'}`)) {
@@ -73,11 +77,11 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
   }
   const read = (req) => new Promise((yes, no) => { let t = ''; req.setEncoding('utf8').on('data', (d) => { t += d; if (t.length > 10_000) { no(new Error('too long')); req.destroy() } }).on('end', () => { try { yes(JSON.parse(t || '{}')) } catch { no(new Error('not JSON')) } }) })
   /** One question at a time per part; the same question within two seconds gets the same answer. */
-  const data = (path, part) => {
-    const name = `${path}\0${part}`
+  const data = (path, part, of = '') => {
+    const name = `${path}\0${part}\0${of}`
     const had = answers.get(name)
     if (had && (had.open || Date.now() - had.at < 2000)) return had.promise
-    const entry = { at: Date.now(), open: true, promise: ask(path, ['.ai-kit/dashboard.mjs', 'data', part]).finally(() => { entry.open = false; entry.at = Date.now() }) }
+    const entry = { at: Date.now(), open: true, promise: ask(path, ['.ai-kit/dashboard.mjs', 'data', part, ...(of ? [of] : [])]).finally(() => { entry.open = false; entry.at = Date.now() }) }
     answers.set(name, entry)
     return entry.promise
   }
@@ -113,7 +117,7 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
       if (route === 'GET /api/data') {
         const part = url.searchParams.get('part')
         if (!/^[a-z]+$/.test(part ?? '')) return send(res, 400, { error: 'which part?' })
-        try { return send(res, 200, await data(path, part)) } catch (error) { return send(res, 502, { error: error.message }) }
+        try { return send(res, 200, await data(path, part, ENTRY.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id') : '')) } catch (error) { return send(res, 502, { error: error.message }) }
       }
       if (route === 'GET /api/picture') {
         const name = url.searchParams.get('name') ?? ''
@@ -126,8 +130,21 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
         const { action } = await read(req)
         if (!['pause', 'halt'].includes(action)) return send(res, 400, { error: 'the page can pause and stop. Everything else is said in Claude Code or in your terminal' })
         const said = await ask(path, ['.ai-kit/autopilot.mjs', action])
-        answers.delete(`${path}\0now`)
+        answers.delete(`${path}\0now\0`)
         return send(res, 200, { said: said.trim().slice(0, 300) })
+      }
+      if (route === 'POST /api/decide') {
+        // A no and a "not now" hold work back. A yes, and a place at the front, are asked for where they are typed.
+        const { id: entry, action, why, until } = await read(req)
+        const reason = String(why ?? '').replace(/\s+/g, ' ').replace(/^[\s-]+/, '').trim().slice(0, 300)
+        if (!ENTRY.test(entry ?? '')) return send(res, 400, { error: 'which entry?' })
+        const args = { dismiss: ['dismiss', entry, '--why', reason], defer: ['defer', entry, '--why', reason, ...(until ? ['--until', String(until)] : [])], low: ['prefer', entry, 'low'], normal: ['prefer', entry, 'normal'] }[Object.hasOwn(DECIDE, action) ? action : '']
+        if (!args) return send(res, 400, { error: 'the page can reject, put off and put last. A yes is given in Claude Code or in your terminal' })
+        if (DECIDE[action] && !reason) return send(res, 400, { error: 'a reason is needed: the next look learns from it' })
+        if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return send(res, 400, { error: 'until: a day' })
+        await ask(path, ['.ai-kit/discover.mjs', ...args])
+        for (const k of answers.keys()) if (k.startsWith(`${path}\0`)) answers.delete(k)
+        return send(res, 200, { said: { dismiss: 'Rejected. It will not be suggested again while its evidence is the same', defer: until ? `Put off until ${until}` : 'Put off', low: 'It goes last now', normal: 'It goes by its worth again' }[action] })
       }
       return send(res, 404, { error: 'nothing here' })
     } catch (error) { if (!res.headersSent) send(res, 400, { error: String(error.message).slice(0, 300) }); else res.end() }
@@ -168,8 +185,8 @@ function show(url) {
 }
 
 export async function main(argv, cwd = ROOT) {
-  const [command = 'open', what] = argv
-  if (command === 'data') return JSON.stringify(section(what, cwd))
+  const [command = 'open', what, entry] = argv
+  if (command === 'data') return JSON.stringify(section(what, cwd, entry))
   if (command === 'serve') return serve()
   let s = known()
   let up = await alive(s)

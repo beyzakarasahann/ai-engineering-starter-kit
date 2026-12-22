@@ -150,14 +150,27 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
 export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.at.replace(/:\d+$/, '')))).size)]
 
+/** How an entry is known, from strongest to weakest. Read from its evidence, not from what somebody calls it. */
+export const GRADES = ['reproduced', 'observed', 'code-supported', 'inferred', 'speculative']
+export function gradeOf(x) {
+  if (!x.idea) return 'code-supported'
+  const basis = basisOf(x.idea)
+  if (basis === 'speculative') return 'speculative'
+  // The parts are there; that they belong together is a conclusion.
+  if (basis === 'original') return 'inferred'
+  const e = x.idea.evidence
+  return e.some((k) => k.run) ? 'reproduced' : e.some((k) => k.seen) ? 'observed' : 'code-supported'
+}
 /** An addition, or a day of work: it has to answer more, and afterwards somebody says whether it was worth it. */
 export const isLarge = (x) => !!x.idea && large(x.idea, TYPES[x.kind]?.adds)
 /** What somebody thought of and dropped again: {title, type, dropped, why}. @returns why it cannot be kept like this, or null. */
 export const badDrop = (x) => (!text(x.title) || !Object.hasOwn(TYPES, x.type) ? 'title and type are needed' : !REASONS.includes(x.dropped) ? `dropped: one of ${REASONS.join(', ')}` : !text(x.why) ? 'why: in one sentence, with what you saw' : null)
 
-export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {} } }
+export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {} } }
+/** What an answer means today: what was put off comes back when its day has come, without the yes it may have had. */
+export const stateOf = (d, today = new Date().toISOString().slice(0, 10)) => (d?.state === 'deferred' && d.until && d.until <= today ? undefined : d?.state)
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */
-export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config() }) {
+export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config(), from = null }) {
   const added = []
   const refused = []
   for (const x of entries) {
@@ -165,13 +178,13 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     if (because.length) { refused.push({ title: x?.title ?? '(no title)', because }); continue }
     const same = twin(x, [...added, ...known])
     if (same && !(text(x.despite?.because) && x.despite.id === same.id)) {
-      const answered = { dismissed: `${same.by === 'look' ? 'a look dropped it' : 'the owner or a check said no'}${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits', blocked: `a run could not finish it${same.why ? `: ${same.why}` : ''}` }[same.state] ?? 'it is on the list'
+      const answered = { dismissed: `${same.by === 'look' ? 'a look dropped it' : 'the owner or a check said no'}${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits', blocked: `a run could not finish it${same.why ? `: ${same.why}` : ''}`, deferred: `it was put off${same.why ? `: ${same.why}` : ''}` }[same.state] ?? 'it is on the list'
       refused.push({ title: x.title, because: [`says the same as ${same.id} "${same.title}", and ${answered}. If it is something else, or something changed: "despite": {"id": "${same.id}", "because": "..."}`] })
       continue
     }
     const id = shortId(`idea\0${x.title}\0${x.despite?.because ?? ''}`)
     if (ideas[id]) { refused.push({ title: x.title, because: [`is on the list as ${id}`] }); continue }
-    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'mustNot', 'outside', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now }
+    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'mustNot', 'outside', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now, ...(from ? { from } : {}) }
     ideas[id] = entry
     added.push(entry)
   }

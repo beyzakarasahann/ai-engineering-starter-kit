@@ -271,7 +271,7 @@ function judgeStart(args, settings) {
     if (command === 'activate') return ask('Makes learned instructions permanent: a skill or agent file is written, or the wording of a kind of task changes. To see the text and what is known about it: node .ai-kit/evolve.mjs show <id>')
     return command === 'rollback' ? ask('Takes learned instructions back and restores what was there before.') : null
   }
-  if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
+  if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : command === 'prefer' && rest.includes('high') ? ask('Puts this entry before everything else that is allowed. It permits nothing that is not.') : null
   if (command === 'resume') return ask('Goes on with the paused run, with the limits it was started with.')
   if (command !== 'start') return null
   // Only this form can never change anything, whatever the settings of the checkout say that it runs in.

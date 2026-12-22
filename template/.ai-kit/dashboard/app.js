@@ -1,351 +1,354 @@
-// The page itself. It asks the local server for one part at a time, draws it, and keeps nothing but the key of this tab.
-import { guesses, h, rail, span, split, weekly } from '/charts.js'
+// Five simple pages: what is the AI doing, what did it find, what did it finish, what did it learn, what may it do.
+// Nobody has to know how the kit works inside to use them; everything else is one step further, under Settings.
+import { DETAILS } from '/advanced.js'
+import { h } from '/charts.js'
+import { act, api, date, door, get, had, of, picture, spoken, toast } from '/data.js'
+import { at, command, fold, language, pairs, say, speak } from '/ui.js'
+import { LANGUAGES } from '/words.js'
 
 const $ = (id) => document.getElementById(id)
-const GROUPS = [
-  ['Now', [['overview', 'Overview', 'now'], ['session', 'Autonomous session', 'now'], ['tasks', 'Tasks', 'tasks'], ['agents', 'Agents', 'agents']]],
-  ['Direction', [['opportunities', 'Opportunities', 'opportunities'], ['project', 'Project', 'project']]],
-  ['Learning', [['improvement', 'Self-improvement', 'improvement'], ['skills', 'Skills', 'skills'], ['memory', 'Memory', 'memory'], ['experiments', 'Experiments', 'experiments']]],
-  ['System', [['analytics', 'Analytics', 'analytics'], ['capabilities', 'Capabilities', 'capabilities'], ['settings', 'Settings and permissions', 'settings']]],
-]
-const PAGES = Object.fromEntries(GROUPS.flatMap(([, list]) => list.map(([id, name, part]) => [id, { name, part }])))
-const at = { project: null, page: 'overview', stamp: '', data: null, drawn: '' }
-let key = null
-
-/* ---------- Asking ---------- */
-
-async function api(path, body) {
-  const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { ...(key ? { 'x-kit-key': key } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
-  const answer = await res.json().catch(() => ({ error: `answer ${res.status}` }))
-  if (!res.ok) throw Object.assign(new Error(answer.error), { status: res.status })
-  return answer
-}
-const of = (path) => `${path}${path.includes('?') ? '&' : '?'}project=${at.project}`
-function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true }, 5000) }
-
-/* ---------- Pieces ---------- */
-
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }) : '–')
-const clock = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–')
-const number = (n) => (n === null || n === undefined ? 'not measured' : n >= 10_000 ? Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(n))
-const plural = (n, one, many = `${one}s`) => `${number(n)} ${n === 1 ? one : many}`
-const share = (n, all) => (all ? `${n} of ${all}` : 'not measured')
-const TONE = { good: '✓', warn: '!', bad: '✕', busy: '●', none: '○' }
-const STATES = {
-  done: ['good', 'kept'], open: ['none', 'open'], blocked: ['warn', 'given up'], rejected: ['bad', 'rejected'], skipped: ['none', 'left out'], dismissed: ['none', 'dismissed'], accepted: ['good', 'accepted'], cancelled: ['none', 'cancelled'], failed: ['bad', 'failed'],
-  working: ['busy', 'working'], paused: ['warn', 'paused'], stopped: ['bad', 'stopped'], silent: ['warn', 'no sign for a while'], 'too old': ['warn', 'too old to go on'],
-  'in use': ['good', 'in use'], ready: ['none', 'ready, not used yet'], limited: ['warn', 'switched off in part'], 'not installed': ['none', 'not installed'],
-  active: ['good', 'in use'], experimental: ['busy', 'on trial'], candidate: ['none', 'candidate'], evaluated: ['good', 'tried, waits for a yes'], deprecated: ['none', 'replaced or retired'],
-  improved: ['good', 'better'], better: ['good', 'better'], worse: ['bad', 'worse'], equivalent: ['none', 'the same'], same: ['none', 'the same'], unclear: ['none', 'not settled'], inconclusive: ['none', 'not settled'],
-  APPROVE: ['good', 'approved'], REJECT: ['bad', 'refused'], PASS: ['good', 'passed'], FAIL: ['bad', 'failed'], passed: ['good', 'passed'], gone: ['none', 'dropped'],
-}
-function state(s, text) { const [tone, name] = STATES[s] ?? ['none', String(s)]; return h('span', { class: `state ${tone}` }, h('i', { 'aria-hidden': 'true' }, TONE[tone]), h('span', {}, text ?? name)) }
-const mark = (tone, text) => h('span', { class: `state ${tone}` }, h('i', { 'aria-hidden': 'true' }, TONE[tone]), h('span', {}, text))
-const part = (title, note, ...inside) => h('section', {}, h('h2', {}, title), note && h('p', { class: 'note' }, note), inside)
-const head = (title, lead) => [h('h1', {}, title), lead && h('p', { class: 'lead' }, lead)]
-const facts = (list) => h('dl', { class: 'facts' }, list.filter(Boolean).map(([name, value, small, big]) => h('div', {}, h('dt', {}, name), h('dd', { class: big ? 'big' : null }, value, small && h('small', {}, small)))))
-const pairs = (list) => h('dl', { class: 'pairs' }, list.filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, Array.isArray(v) ? h('ul', {}, v.map((x) => h('li', {}, x))) : v)]))
-const said = (list) => h('ul', { class: 'said' }, list.map((x) => h('li', {}, x)))
-const fold = (id, title, side, body) => h('details', { 'data-id': id }, h('summary', {}, h('span', { class: 'title' }, title), h('span', { class: 'side' }, side)), h('div', { class: 'body' }, body))
-const table = (heads, rows) => h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { class: x[0] === '#' ? 'num' : null, scope: 'col' }, x.replace('#', ''))))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((x, i) => h('td', { class: heads[i][0] === '#' ? 'num' : i === 0 ? 'wide' : null }, x ?? '–')))))))
-function command(text) {
-  const b = h('button', { type: 'button', onclick: async () => {
-    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied' } catch { getSelection().selectAllChildren(b.previousSibling); b.textContent = 'Selected' }
-    setTimeout(() => { b.textContent = 'Copy' }, 2000)
-  } }, 'Copy')
-  return h('div', { class: 'command' }, h('code', {}, text), b)
-}
-const empty = (text, line) => h('div', { class: 'empty' }, h('p', {}, text), line && command(line))
-/** A list with a search field and one choice, both of which survive a new drawing. */
-const chosen = {}
-function filtered(id, list, { by, pick, find, draw, none }) {
-  const now = chosen[id] ??= { pick: '', find: '' }
+const PAGES = { home: 'now', discoveries: 'discoveries', history: 'tasks', learning: 'memory', settings: 'now' }
+const link = (page, text) => h('a', { href: `#${at.project}/${page}` }, text)
+const title = (text, lead) => [h('h1', {}, text), lead && h('p', { class: 'lead' }, lead)]
+const block = (name, ...inside) => h('section', {}, h('h2', {}, name), inside)
+const labelled = (name, text) => text && [h('h3', {}, name), h('p', {}, text)]
+/** Something the page can only prepare: the words to paste, and why. */
+const paste = (why, line) => h('div', { class: 'paste' }, h('p', {}, why), command(line))
+/** Asks for a second part of the data and puts it into place when it is there. */
+function later(part, draw) {
   const holder = h('div', {})
-  const fill = () => {
-    const hits = list.filter((x) => (!now.pick || by(x) === now.pick) && (!now.find || find(x).toLowerCase().includes(now.find.toLowerCase())))
-    holder.replaceChildren(...(hits.length ? hits.map(draw) : [h('p', { class: 'note' }, none ?? 'Nothing fits this choice.')]))
-    count.textContent = hits.length === list.length ? `${list.length}` : `${hits.length} of ${list.length}`
-  }
-  const count = h('span', { class: 'quiet', role: 'status' })
-  const kinds = [...new Set(list.map(by).filter(Boolean))].sort()
-  if (now.pick && !kinds.includes(now.pick)) now.pick = ''
-  const bar = h('div', { class: 'filters' },
-    h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search in this list', value: now.find, 'data-id': `${id}-find`, oninput: (e) => { now.find = e.target.value; fill() } }),
-    h('select', { 'aria-label': pick, 'data-id': `${id}-pick`, value: now.pick, onchange: (e) => { now.pick = e.target.value; fill() } }, h('option', { value: '' }, pick), kinds.map((k) => h('option', { value: k, selected: k === now.pick }, k))), count)
-  fill()
-  return [bar, holder]
-}
-const go = (page, text) => h('a', { href: `#${at.project}/${page}` }, text)
-
-/* ---------- The sections ---------- */
-
-const taskFold = (t) => fold(t.id, t.title, [t.kind, t.minutes !== null ? span(t.minutes) : null, t.state === 'open' ? mark('busy', 'in work') : state(t.state)].filter(Boolean).map((x) => (typeof x === 'string' ? h('span', {}, x) : x)), pairs([
-  ['Reference', h('span', { class: 'id' }, t.id)], ['When', clock(t.at)], ['Done by', t.by === 'run' ? 'an autonomous session' : 'an ordinary session'], ['Risk', t.level], ['Took', t.minutes === null ? null : `${span(t.minutes)}${t.expected ? `; expected about ${span(t.expected)}` : ''}`], ['Lines changed', t.lines],
-  ['Why it ended', t.why], ['Waits for', t.needs], ['Attempts', t.tries.map((x) => `${x.did ?? 'an approach'}${x.failed ? `. Failed: ${x.failed}` : ''}`)], ['Criteria', t.criteria?.map((c) => `${c.text}: ${c.result ?? 'not checked yet'}`)],
-  ['Skills', t.skills?.join(', ')], ['Worth seen afterwards', t.useful ? `${t.useful.seen ? 'yes' : 'no'}${t.useful.text ? `, ${t.useful.text}` : ''}` : null], ['Missing in its text', t.missing && [t.missing].flat().map((m) => (typeof m === 'string' ? m : m.what ?? JSON.stringify(m)))], ['Files', t.files], ['Commits', t.commits.join(', ')],
-]))
-const RUNS = { discovery: 'Look only', assisted: 'Build what you accepted', autonomous: 'Choose and build' }
-const mean = { discovery: 'Finds and writes tasks, changes nothing', assisted: 'Builds only ideas you said yes to', autonomous: 'Chooses its tasks within the limits' }
-
-function overview(d) {
-  const { project: p, run, checks: k } = d
-  const bad = d.health.filter((x) => x.bad)
-  const title = run ? run.goal ?? 'A session is open' : bad.length ? `${plural(bad.length, 'thing')} to repair` : d.standing.length ? 'Work is open here' : 'Nothing is running'
-  const verified = k.result === null ? mark('warn', 'not checked') : k.result === 'nothing to check' ? mark('none', 'nothing to check') : state(k.result)
-  return [
-    head(title, run ? [state(run.state), ` on ${run.branch}. ${span(run.time.active)} worked, ${span(run.time.left)} left.`] : d.last ? `The last session ended ${clock(d.last.ended)}: ${d.last.stop ?? 'finished'}.` : 'No autonomous session has run in this project yet.'),
-    run && part('This session', null, rail(run), h('p', {}, go('session', 'Follow or control it'))),
-    part('Where the project stands', null, facts([
-      ['Branch', p.branch, `${plural(p.ahead, 'commit')} ahead of ${p.base}`], ['Not committed', plural(p.changed, 'file')], ['Checks for this content', verified, k.risk === 'none' ? 'no code changed' : `${k.risk} risk${k.reasons.length ? `: ${k.reasons.slice(0, 2).join(', ')}` : ''}`],
-      ['Independent review', k.audit === 'not needed' ? mark('none', 'not needed') : k.audit === 'needed' ? mark('warn', 'needed') : state(k.audit)],
-    ])),
-    d.standing.length > 0 && part('Open here', 'What a new session would go on with.', h('ul', { class: 'plain' }, d.standing.map((s) => h('li', {}, s.text, s.next.split(', then ').map((x) => command(x.startsWith('node ') ? x : `${s.next.split(/ (?=\w+, then )/)[0]} ${x}`)))))),
-    d.health.length > 0 && part('Installation', null, h('ul', { class: 'plain' }, d.health.map((x) => h('li', {}, mark(x.bad ? 'bad' : 'warn', x.what), x.fix && h('div', { class: 'note' }, x.fix))))),
-    part('Latest tasks', d.counts.tasks ? `${d.counts.done} of ${d.counts.tasks} recorded tasks were kept${d.counts.waiting ? `; ${d.counts.waiting} wait for you` : ''}.` : null, d.recent.length ? [d.recent.map(taskFold), h('p', { class: 'note' }, go('tasks', 'All tasks'))] : empty('No task was recorded yet. Every task that Claude Code begins with the kit appears here.')),
-    part('Installed', null, h('p', {}, p.version ? `Version ${p.version} with ${p.components.join(', ')}.` : 'This folder has the scripts of the kit, and no record of an installation.', ' ', go('capabilities', 'What it can do')), h('p', { class: 'note' }, h('code', {}, p.path))),
-  ]
+  const fill = (d) => holder.replaceChildren(...[draw(d)].flat(9).filter(Boolean))
+  if (had(part)) fill(had(part)); else holder.append(h('p', { class: 'quiet' }, say.loading))
+  get(part).then((a) => fill(a.data)).catch(() => { if (!had(part)) holder.replaceChildren(h('p', { class: 'quiet' }, say.error)) })
+  return holder
 }
 
-const form = { goal: 'Improve this project', hours: '3', focus: '', mode: '', tasks: '', lines: '', scope: '' }
-function starter(d) {
+/* ---------- Home ---------- */
+
+const wish = { goal: '', minutes: 60, far: null, folder: '', part: false, agreed: false, sent: false }
+function sentence(d) {
+  const goal = (wish.goal.trim() || say.askEmpty).replace(/[\s.]+$/, '').replace(/\s+/g, ' ')
+  const m = wish.minutes
+  const long = language.now === 'tr' ? `, ${m % 60 ? `${m} dakika` : `${m / 60} saat`}` : ` for ${m % 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}`
+  const limits = [wish.far !== d.start.mode && `mode ${wish.far}`, wish.part && wish.folder.trim() && `only in ${wish.folder.trim().replace(/\/+(\*\*)?$/, '')}/**`].filter(Boolean)
+  return `/autopilot ${goal}${long}${limits.length ? ` (limits: ${limits.join(', ')})` : ''}`
+}
+function begin(d) {
   const s = d.start
-  const order = Object.keys(RUNS)
-  const out = h('div', {})
-  form.mode = order.indexOf(form.mode) > order.indexOf(s.mode) || !form.mode ? s.mode : form.mode
-  const write = () => {
-    const minutes = Math.round(Number(form.hours) * 60)
-    const wrong = !form.goal.trim() ? 'Say what should get better.' : !(minutes >= 5) ? 'At least 5 minutes.' : minutes > s.longest ? `The longest session allowed here is ${span(s.longest)} (autonomy.maxSessionMinutes).` : null
-    const long = minutes % 60 ? `${minutes} minutes` : `${minutes / 60} ${minutes === 60 ? 'hour' : 'hours'}`
-    const extra = [form.mode !== s.mode && `mode ${form.mode}`, form.tasks && `at most ${form.tasks} tasks`, form.lines && `at most ${form.lines} lines`, form.scope.trim() && `only in ${form.scope.trim()}`].filter(Boolean)
-    const goal = `${form.goal.trim().replace(/[\s.]+$/, '').replace(/\s+/g, ' ')}${form.focus ? `, above all ${form.focus}` : ''}`
-    out.replaceChildren(...(wrong ? [mark('bad', wrong)] : [command(`/autopilot ${goal} for ${long}${extra.length ? `. Limits: ${extra.join(', ')}` : ''}`),
-      h('p', { class: 'note' }, 'Paste it into Claude Code in this project. It names the limits and asks for your yes before anything is built. This page cannot start a session by itself: a page could be reached by a program, your yes cannot.')]))
-  }
-  const field = (name, label, hint, el) => { el.addEventListener('input', () => { form[name] = el.value; write() }); el.dataset.id = `form-${name}`; return h('label', { class: name === 'goal' ? 'all' : null }, label, el, hint && h('span', {}, hint)) }
-  const pick = (now, list) => h('select', {}, list.map(([v, t, off]) => h('option', { value: v, selected: v === now, disabled: off }, t)))
-  write()
-  return [h('div', { class: 'form' },
-    field('goal', 'What should get better', null, h('input', { value: form.goal, maxlength: 300 })),
-    field('hours', 'Hours', `up to ${span(s.longest)}`, h('input', { type: 'number', min: 0.25, step: 0.25, max: s.longest / 60, value: form.hours })),
-    field('focus', 'Emphasis', 'where it looks first', pick(form.focus, [['', 'Whatever is worth most'], ...['new features', 'the user interface', 'performance', 'reliability', 'simplification'].map((x) => [x, x[0].toUpperCase() + x.slice(1)])])),
-    field('mode', 'How far it may go', mean[s.mode === 'autonomous' ? form.mode : s.mode] + (s.mode === 'autonomous' ? '' : '. More: autonomy.mode in the settings'), pick(form.mode, order.map((m) => [m, RUNS[m], order.indexOf(m) > order.indexOf(s.mode)]))),
-    field('tasks', 'At most this many tasks', 'empty: grows with the time', h('input', { type: 'number', min: 1, value: form.tasks })),
-    field('lines', 'At most this many lines', 'empty: grows with the time', h('input', { type: 'number', min: 1, value: form.lines })),
-    field('scope', 'Only in these files', s.scope.join(', ') === '**' ? 'such as src/**; empty: the whole project' : `allowed: ${s.scope.join(', ')}`, h('input', { value: form.scope }))), out]
-}
-function session(d) {
-  const { run, last } = d
-  const act = (action, text, name) => h('button', { type: 'button', onclick: async (e) => { if (action === 'halt' && !confirm('Stop this session? No further edit or task. What was kept stays in its commits.')) return; e.target.disabled = true; try { toast((await api(of('/api/control'), { action })).said); await load(true) } catch (error) { toast(error.message); e.target.disabled = false } } }, text ?? name)
-  const lastPart = last && part('The last session', `${last.goal ?? 'No goal was named'}. ${clock(last.started)} to ${clock(last.ended)}. Ended because: ${last.stop ?? 'finished'}.`, last.tasks.map(taskFold), last.report.length > 0 && fold('report', 'Its report', [], h('ul', { class: 'said' }, last.report.filter((l) => l.trim()).map((l) => h('li', {}, l.replace(/^[\s-]+/, ''))))))
-  if (!run) return [head('Autonomous session', 'Say what should get better and for how long. The rest is chosen, built, checked and kept or taken back by itself.'), part('A new session', null, starter(d)), part('What it may do', 'Set by you in .ai-kit/config.json.', h('p', {}, `${s1(d.start.words)}.`)), lastPart]
-  const b = run.budget
-  const waits = run.tasks.filter((t) => t.needs)
+  const may = s.mode === 'discovery' ? ['discovery'] : ['discovery', s.mode]
+  if (!may.includes(wish.far)) wish.far = s.mode
+  const again = () => door.reload(true, true)
+  if (wish.sent) return [title(say.pasteTitle), paste(wish.copied ? say.paste : say.pasteBy, sentence(d)), h('p', { class: 'waiting', role: 'status' }, say.waiting), h('p', { class: 'quiet' }, say.pasteWhy), h('button', { type: 'button', class: 'plain', onclick: () => { wish.sent = false; again() } }, say.change)]
+  const times = [...new Set([30, 60, 180, 300, s.longest].filter((m) => m <= s.longest))].sort((a, b) => a - b)
+  if (!times.includes(wish.minutes)) wish.minutes = times[Math.min(1, times.length - 1)]
+  const radio = (name, value, now, label, more, set) => h('label', { class: 'choice' }, h('input', { type: 'radio', name, checked: value === now, 'data-id': `${name}-${value}`, onchange: () => { set(value); wish.agreed = false; again() } }), h('span', {}, label, more && h('small', {}, more)))
+  const agree = say.agree({ discovery: say.agreeLook, autonomous: say.agreeBuild, assisted: say.agreeYes }[wish.far], wish.part && wish.folder.trim() ? (language.now === 'tr' ? `“${wish.folder.trim()}” içinde` : `in “${wish.folder.trim()}”`) : (language.now === 'tr' ? 'projenin tamamında' : 'in the whole project'))
+  const yes = h('span', {}, agree)
+  const why = h('p', { class: 'quiet', id: 'why-not', role: 'status' })
+  const go = h('button', { type: 'submit', class: 'main' }, say.start)
   return [
-    head(run.goal ?? 'A session without a named goal', null),
-    h('p', { class: 'lead' }, state(run.state), ` since ${clock(run.started)} on ${run.branch}. ${mean[run.mode]}.`),
-    part('Time', run.time.last !== null ? `The last sign of work was ${run.time.last < 1 ? 'less than a minute' : span(run.time.last)} ago.` : null, rail(run),
-      h('div', { class: 'actions' }, run.state !== 'paused' && run.state !== 'stopped' && act('pause', 'Pause'), run.state !== 'stopped' && act('halt', 'Stop')),
-      ['paused', 'stopped', 'too old'].includes(run.state) && [h('p', { class: 'note' }, run.state === 'paused' ? 'It goes on when you say so, in Claude Code:' : 'It can only be closed now, in Claude Code. The report says what was reached:'), command(run.state === 'paused' ? '/autopilot resume' : '/autopilot report')]),
-    part('What it used', 'Of what this session may use. A limit that is reached ends it.', facts([['Tasks kept', ...budget(b.tasks)], ['Lines changed', ...budget(b.lines)], ['Commands and edits', ...budget(b.steps)]])),
-    waits.length > 0 && part('Waits for you', null, h('ul', { class: 'plain' }, waits.map((t) => h('li', {}, h('h3', {}, t.title), h('p', {}, t.needs))))),
-    part('Tasks', run.open ? null : 'None is in work at this moment.', run.tasks.length ? run.tasks.slice().reverse().map(taskFold) : h('p', { class: 'note' }, 'It is still looking for what is worth doing.')),
-    part('What it may do', null, h('p', {}, `${s1(run.allowed)}.`)), lastPart,
+    h('form', { class: 'begin', onsubmit: async (e) => {
+      e.preventDefault()
+      if (wish.part && !wish.folder.trim()) { why.textContent = say.folderNeeds; return }
+      if (!wish.agreed) { why.textContent = say.startNeeds; return }
+      // The words go to the clipboard, nothing else happens here: only the owner begins work, where they are asked.
+      try { await navigator.clipboard.writeText(sentence(d)); wish.copied = true } catch { wish.copied = false }
+      wish.sent = true
+      again()
+      scrollTo(0, 0)
+    } },
+    h('h1', {}, h('label', { for: 'goal' }, say.ask)),
+    !d.last && h('p', { class: 'lead' }, say.what),
+    h('textarea', { id: 'goal', rows: 2, maxlength: 300, placeholder: say.askExample, 'data-id': 'goal', value: wish.goal, oninput: (e) => { wish.goal = e.target.value }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit() } } }),
+    h('fieldset', {}, h('legend', {}, say.howLong), h('div', { class: 'row' }, times.map((m) => h('label', { class: 'pill' }, h('input', { type: 'radio', name: 'time', checked: m === wish.minutes, 'data-id': `time-${m}`, onchange: () => { wish.minutes = m } }), h('span', {}, spoken(m)))))),
+    h('fieldset', {}, h('legend', {}, say.howFar),
+      radio('far', 'discovery', wish.far, say.lookOnly, say.lookOnlyMore, (v) => { wish.far = v }),
+      s.mode === 'assisted' && radio('far', 'assisted', wish.far, say.buildYes, say.buildYesMore, (v) => { wish.far = v }),
+      s.mode === 'autonomous' && radio('far', 'autonomous', wish.far, say.build, say.buildMore, (v) => { wish.far = v }),
+      s.mode === 'discovery' && h('details', { class: 'small', 'data-id': 'allow' }, h('summary', {}, say.build), paste(say.locked, say.lockedSay))),
+    h('fieldset', {}, h('legend', {}, say.where),
+      radio('where', 'all', wish.part ? 'some' : 'all', say.everywhere, null, () => { wish.part = false }), radio('where', 'some', wish.part ? 'some' : 'all', say.onlyIn, null, () => { wish.part = true }),
+      wish.part && h('input', { class: 'folder', 'aria-label': say.folder, placeholder: say.folder, 'data-id': 'folder', value: wish.folder, onchange: () => { wish.agreed = false; again() }, oninput: (e) => { wish.folder = e.target.value } })),
+    h('label', { class: 'choice agree' }, h('input', { type: 'checkbox', checked: wish.agreed, 'data-id': 'agree', onchange: (e) => { wish.agreed = e.target.checked; why.textContent = '' } }), yes),
+    h('div', { class: 'actions' }, go), why),
   ]
 }
-const s1 = (t) => { const x = String(Array.isArray(t) ? t.join(', ') : t).replace(/\.$/, ''); return x[0]?.toUpperCase() + x.slice(1) }
-const budget = ([n, max]) => [`${number(n)} of ${number(max)}`, h('span', { class: 'meter', 'aria-hidden': 'true', at: { display: 'block' } }, h('i', { at: { width: `${Math.min(100, 100 * n / Math.max(1, max))}%` } }))]
+function running(r) {
+  const now = r.tasks.find((t) => t.state === 'open')
+  const done = r.tasks.filter((t) => t.state === 'done')
+  const needs = r.tasks.filter((t) => t.needs)
+  const name = { working: say.working, paused: say.paused, stopped: say.stopped, silent: say.silent, 'too old': say.expired }[r.state]
+  const over = ['stopped', 'too old'].includes(r.state)
+  return [
+    h('p', { class: `now ${r.state === 'working' ? 'busy' : ''}` }, name, h('span', {}, r.time.left && !over ? say.left(spoken(r.time.left)) : say.worked(spoken(r.time.active)))),
+    h('h1', {}, r.goal ?? say.noGoal),
+    h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': r.time.max, 'aria-valuenow': Math.round(r.time.active), 'aria-label': say.worked(spoken(r.time.active)) }, h('i', { at: { width: `${Math.min(100, 100 * r.time.active / r.time.max)}%` } })),
+    r.state === 'paused' && paste(say.pausedSay, '/autopilot resume'), over && paste(say.endedSay, '/autopilot report'),
+    !over && h('div', { class: 'actions' }, r.state !== 'paused' && act('pause', say.pause), act('halt', say.stop)),
+    r.state !== 'paused' && !over && block(say.present, h('p', {}, now?.title ?? say.looking)),
+    needs.length > 0 && block(say.waitsForYou, h('ul', { class: 'lines' }, needs.map((t) => h('li', {}, h('strong', {}, t.title), h('p', {}, t.needs))))),
+    block(say.soFar, done.length ? h('ul', { class: 'lines' }, done.map((t) => h('li', {}, t.title))) : h('p', { class: 'quiet' }, say.nothingYet)),
+  ]
+}
+function home(d) {
+  if (d.run) wish.sent = false
+  const l = d.last
+  const count = (n, text) => (n ? text(n) : say.none)
+  return [
+    d.run ? running(d.run) : begin(d),
+    d.health.some((x) => x.bad) && h('p', { class: 'notice' }, say.repair, ' ', link('settings', say.repairLink)),
+    !d.run && !wish.sent && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
+    !wish.sent && block(say.soFarHere, h('ul', { class: 'doors' },
+      h('li', {}, link('discoveries', say.discoveries), later('discoveries', (x) => h('span', {}, count(x.list.filter((y) => y.about === 'product').length, say.foundN)))),
+      h('li', {}, link('history', say.history), h('span', {}, count(d.counts.done, say.doneN))),
+      h('li', {}, link('learning', say.learning), h('span', {}, count(d.counts.lessons, say.learnedN))))),
+  ]
+}
 
-function tasks(d) {
-  return [head('Tasks', d.total ? `${plural(d.total, 'task')} recorded in this project, from autonomous and ordinary sessions.` : null),
-    d.work && part('In work now', null, h('p', {}, h('strong', {}, d.work.title), ` since ${clock(d.work.started)}`)),
-    d.plan && part('The plan of this branch', d.plan.goal, h('ol', { class: 'steps' }, d.plan.steps.map((s) => h('li', { class: s.done ? 'done' : s.out ? 'here' : null }, h('h3', {}, s.do), h('div', { class: 'note' }, s.done ? 'done' : s.out ? 'with an agent' : s.after.length ? `after step ${s.after.join(', ')}` : 'open', s.check ? [', shown by ', h('code', {}, String(s.check))] : null))))),
-    d.pictures.length > 0 && part('Before and after', 'Pictures that tasks took of the running product.', d.pictures.slice(-4).map((v) => h('div', { class: 'pictures' }, [['before', v.before], ['after', v.after]].map(([w, name]) => h('figure', {}, picture(name, `${v.view}, ${v.width} pixels, ${w}`), h('figcaption', {}, `${v.view}, ${w}`)))))),
-    part('All of them', d.list.length < d.total ? `The latest ${d.list.length}.` : null, d.list.length ? filtered('tasks', d.list, { by: (t) => STATES[t.state]?.[1] ?? t.state, pick: 'All results', find: (t) => `${t.title} ${t.id} ${t.kind} ${t.files.join(' ')}`, draw: taskFold }) : empty('Nothing was recorded yet. In Claude Code just say what you want done; the kit begins the task and records its end.'))]
-}
-function picture(name, alt) { const img = h('img', { alt, loading: 'lazy' }); fetch(of(`/api/picture?name=${encodeURIComponent(name)}`), { headers: { 'x-kit-key': key } }).then(async (r) => { if (r.ok) img.src = URL.createObjectURL(await r.blob()); else img.replaceWith(h('p', { class: 'note' }, 'The picture is gone.')) }).catch(() => {}); return img }
+/* ---------- Discoveries ---------- */
 
-function agents(d) {
-  return [head('Agents', `At most ${d.limits.agents} at once, ${plural(d.limits.calls, 'call')} per plan and ${d.limits.minutes} minutes each. Most tasks are done without any.`),
-    part('At work', null, d.out.length ? h('ul', { class: 'plain' }, d.out.map((s) => h('li', {}, h('h3', {}, s.do), h('div', { class: 'note' }, `${s.role}, ${s.model}, since ${clock(s.at)}${s.files.length ? `; may change ${s.files.join(', ')}` : ''}`)))) : h('p', { class: 'note' }, 'No agent holds a step of a plan here.')),
-    part('How they did', 'Each did other steps, so the rows are no comparison.', d.record.length ? table(['Role and model', '#Pieces', '#Accepted', '#First try', '#Minutes', '#Tokens', 'Failures'], d.record.map((r) => [r.who, r.attempts, r.accepted, r.first, r.minutes, r.tokens === null ? 'not reported' : number(r.tokens), r.failures.join(', ') || 'none'])) : empty('No agent has done a piece of a plan yet.')),
-    d.pieces.length > 0 && part('The latest pieces', null, table(['Step', 'Role', 'Result', '#Minutes', 'When'], d.pieces.map((p) => [`${p.plan ?? ''} ${p.step ?? ''}`.trim(), p.role, state(p.result), p.minutes, clock(p.at)]))),
-    part('Independent reviews', null, d.reviews.length ? d.reviews.map((r, i) => fold(`review-${r.at ?? i}`, clock(r.at), [state(r.verdict)], r.findings.length ? said(r.findings) : h('p', { class: 'note' }, 'No finding was recorded.'))) : empty('No review was recorded yet. Changes of medium and high risk need one before a merge.')),
-    d.installed.length > 0 && part('Installed roles', null, h('ul', { class: 'plain' }, d.installed.map((a) => h('li', {}, h('h3', {}, a.name), h('div', { class: 'note' }, a.description)))))]
+const look = { about: 'product', find: '', show: 'open', area: '', proof: '', order: 'worth', most: 12 }
+const GROUP = { open: ['open', 'accepted', 'blocked', 'candidate', 'experimental', 'evaluated'], done: ['done', 'active'], no: ['dismissed', 'outdated', 'rejected', 'deprecated'], later: ['deferred'] }
+const REAL = ['reproduced', 'observed', 'code-supported']
+/** Scripts name their findings by kind; the page says them in the reader's words. */
+const naming = (x) => (x.about === 'kit' ? [say.own[x.kind] ?? x.title, x.text ?? x.title] : say.found[x.kind] ?? [x.title, x.text])
+const stateText = (x) => (x.state === 'deferred' && x.until ? say.untilDay(date(x.until)) : say.state[x.state] ?? x.state)
+function answer(x) {
+  const holder = h('div', { class: 'answer' })
+  const ask = (action) => {
+    const why = h('input', { 'aria-label': say.reason, placeholder: say.reason, maxlength: 300 })
+    const until = h('input', { type: 'date', 'aria-label': say.until })
+    const note = h('p', { class: 'quiet', role: 'status' })
+    holder.replaceChildren(h('form', { class: 'reason', onsubmit: async (e) => {
+      e.preventDefault()
+      if (!why.value.trim()) { note.textContent = say.needReason; why.focus(); return }
+      await decide(x, action, { why: why.value, ...(until.value && action === 'defer' ? { until: until.value } : {}) }, note)
+    } }, h('label', {}, say.reason, why), action === 'defer' && h('label', {}, say.until, until), h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.send), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)), note))
+    why.focus()
+  }
+  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, x.state !== 'accepted' && h('button', { type: 'button', class: 'main', onclick: () => { holder.replaceChildren(paste(say.yesSay, `node .ai-kit/discover.mjs accept ${x.id}`), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)) } }, say.yes), x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
+  buttons()
+  return holder
 }
-function opportunities(d) {
-  const one = (x) => fold(x.id, x.title, [h('span', {}, x.side), h('span', { title: 'worth against effort' }, `${number(x.score)} points`), x.state === 'open' ? null : state(x.state)], [pairs([
-    ['Reference', h('span', { class: 'id' }, x.id)], ['Rests on', x.basis === 'counted' ? 'counted in the code and its history' : x.basis], ['Risk', x.risk], ...(x.idea ? [['For', x.idea.who], ['Problem', x.idea.problem], ['Proposal', x.idea.solution], ['Instead', x.idea.instead], ['If nothing is done', x.idea.nothing], ['Shows its worth', x.idea.success], ['Must not happen', x.idea.mustNot], ['Not known', x.idea.unsure], ['Assumes', x.idea.assumes], ['Can be tested by', x.idea.test], ['Effort', x.idea.effort ? `${x.idea.effort} of 5` : null]] : []),
-    ['Evidence', x.found], ['Files', x.files], ['Decided because', x.because]]), h('p', { class: 'note' }, 'Its complete task text; a yes or no is given in Claude Code or in your terminal:'), command(`node .ai-kit/discover.mjs show ${x.id}`)])
-  return [head('Opportunities', 'What is worth building, simplifying or removing, by worth against effort. Found by counting and by looking; nothing here is built without a yes or a limit you set.'),
-    part('The list', d.more ? `${d.more} more of lower worth are not shown.` : null, d.list.length ? filtered('ideas', d.list, { by: (x) => x.side, pick: 'All sides', find: (x) => `${x.title} ${x.kind} ${x.files.join(' ')}`, draw: one }) : empty('Nothing was found yet. A look at the product, in Claude Code:', '/improve-codebase')),
-    part('What the product is', 'Ideas are measured by these answers.', h('ul', { class: 'plain' }, d.product.map((q) => h('li', {}, h('h3', {}, q.question), q.answer ? h('p', {}, q.answer) : h('div', { class: 'note' }, q.outdated ? 'The answer is outdated: its lines have changed.' : 'Not answered yet.'))))),
-    d.answered.length > 0 && part('Decided', 'These are not suggested again while their evidence stays the same.', d.answered.map((x) => fold(`a-${x.id}`, x.title ?? x.id, [state(x.state === 'done' ? 'done' : 'dismissed', x.state === 'done' ? 'done' : null)], pairs([['Why', x.why ?? 'no reason was given'], ['By', x.by === 'look' ? 'dropped while looking' : x.by], ['When', day(x.at)]])))),
-    d.outdated.length > 0 && part('No longer true', null, h('ul', { class: 'plain' }, d.outdated.map((x) => h('li', {}, x.title, h('div', { class: 'note' }, x.why)))))]
+async function decide(x, action, more, note) {
+  try { await api(of('/api/decide'), { id: x.id, action, ...more }); toast(say.copied && ({ dismiss: say.state.dismissed, defer: say.state.deferred, low: say.lastOne, normal: say.normal }[action])); await door.reload(true) } catch (error) { if (note) note.textContent = error.message; else toast(error.message) }
 }
-function project(d) {
-  const o = d.objective
-  return [head('Project', o ? o.text : 'No objective over several weeks is set.'),
-    o ? part('Milestones', o.started ? `Since ${day(o.started)}.` : null, h('ol', { class: 'steps' }, o.milestones.map((m) => h('li', { class: m.reached ? 'done' : m.current ? 'here' : null }, h('h3', {}, m.title ?? m.id), h('div', { class: 'note' }, m.reached ? 'reached' : m.current ? 'in work' : `after ${m.after.join(', ')}`), m.tasks.length > 0 && said(m.tasks.map((t) => [t.what ?? t.id, t.state && t.state !== 'open' ? ` (${t.state})` : ''].join('')))))))
-      : part('Objective', null, empty('An objective has milestones, a budget and conditions to stop. In Claude Code:', '/plan-work <what should be true in a few weeks>')),
-    part('Branches', null, table(['Branch', 'Last commit', 'When'], d.branches.map((b) => [h('code', {}, b.name), b.subject, clock(b.at)]))),
-    d.checkouts.length > 1 && part('Checkouts', null, table(['Folder', 'Branch'], d.checkouts.map((c) => [h('code', {}, c.path), `${c.branch ?? 'no branch'}${c.here ? ', this one' : ''}`]))),
-    part('Latest commits', null, table(['What', 'Commit', 'When'], d.commits.map((c) => [c.subject, h('code', {}, c.id), clock(c.at)])))]
+function outcome(x) {
+  const last = x.work.at(-1)
+  if (x.about === 'kit') return x.measured ? `${say.measure}: ${x.measured}` : say.noMeasure
+  if (x.state === 'blocked') return say.failed(x.why ?? '–')
+  if (x.state !== 'done' && !last) return ['dismissed', 'outdated'].includes(x.state) ? null : say.notDone
+  if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text)
+  return x.state === 'done' ? say.notMeasured : say.notDone
 }
-function improvement(d) {
-  const allowed = Object.entries(d.limits.allow ?? {})
-  const items = (list) => list.map((x) => fold(x.id, x.name ?? x.what, [h('span', {}, x.kind), state(x.state)], [pairs([
-    ['Reference', h('span', { class: 'id' }, x.id)], ['Weakness', x.what], ['Seen in', x.tasks ? plural(x.tasks, 'separate task') : null], ['Expected', x.why], ['Change', x.change], ['Changes', x.target], ['Versions', x.versions], ['Tried in', x.trials ? plural(x.trials, 'task') : null],
-    ['Result', x.result ? x.result.text : 'not measured'], ['Has to show', x.yardstick ? `after at least ${x.yardstick.minTrials} trials, chance at most ${x.yardstick.maxChance}` : null], ['Evidence', x.evidence], ['History', x.history.map((s) => `${day(s.at)}: ${STATES[s.to]?.[1] ?? s.to}${s.why ? `, ${s.why}` : ''}`)]]),
-    x.rollback && [h('p', { class: 'note' }, 'Can be taken back at any time:'), command(x.rollback)]]))
-  const live = d.items.filter((x) => ['candidate', 'experimental', 'evaluated', 'active'].includes(x.state))
-  const past = d.items.filter((x) => !live.includes(x))
-  return [head('Self-improvement', 'Weaknesses the kit found in its own way of working, what it tried against them, and what the records say about the result.'),
-    part('The engine', allowed.length ? null : 'evolution.allow is empty: it finds and proposes, and tries nothing by itself.', d.engine.length ? said([d.engine].flat()) : null, allowed.length > 0 && pairs(allowed.map(([k, v]) => [k, `may try ${JSON.stringify(v)}`]))),
-    part('Candidates, trials and changes in use', null, live.length ? items(live) : empty('No change is waiting, on trial or in use.')),
-    part('Weaknesses', 'Things that came back in separate tasks. One time is no pattern.', d.weaknesses.length ? d.weaknesses.map((w) => fold(w.id, w.what, [h('span', {}, w.kind)], pairs([['Concerns', w.target], ['Why this kind of change', w.why], ['Seen in', w.tasks ? plural(w.tasks, 'separate task') : null], ['Evidence', w.evidence]]))) : empty('Nothing came back often enough to count as one.')),
-    past.length > 0 && part('Ended', 'Rejected, retired and taken back. They stay on record so that nobody tries them again unknowingly.', items(past)),
-    d.judgement?.length > 0 && part('Were the ideas right?', null, said([d.judgement].flat())),
-    d.advice.length > 0 && part('Settings the records speak for', 'Yours to change.', table(['Setting', 'Now', 'Advice', 'Because'], d.advice.map((a) => [h('code', {}, a.setting), String(a.now), String(a.to), a.why])))]
+function discovery(x) {
+  const [name, more] = naming(x)
+  const kit = x.about === 'kit'
+  const text = x.spec && h('details', { class: 'small', 'data-id': `spec-${x.id}`, ontoggle: async (e) => { const el = e.target; if (!el.open || el.full) return; el.full = true; const pre = h('pre', {}, say.loading); el.append(pre); try { pre.textContent = (await get('spec', x.id)).data.text } catch (error) { pre.textContent = error.message; el.full = false } } }, h('summary', {}, say.readTask))
+  return h('li', {}, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], h('span', { class: `status ${x.state}` }, stateText(x)), () => [
+    x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
+    h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), x.pictures.map((p) => h('figure', {}, picture(p, name))),
+    labelled(say.after, outcome(x)), ['dismissed', 'deferred', 'rejected', 'outdated'].includes(x.state) && labelled(say.decidedWhy, x.gone ?? x.why),
+    x.spec && answer(x), x.command && command(x.command),
+    h('details', { class: 'small', 'data-id': `more-${x.id}` }, h('summary', {}, say.details), pairs([
+      [say.origin, [x.at ? date(x.at) : say.unknownDay, x.from?.run ? say.originRun(x.from.goal ?? say.noGoal) : x.from ? say.originTalk : kit ? null : say.originScript].filter(Boolean).join(', ')],
+      [say.topic, say.area[x.area]], ['', kit || !say.found[x.kind] ? null : x.title], [say.sources, x.evidence.map((e) => [e.ref && h('code', {}, e.ref), e.ref && ' ', e.text, e.says && ` (${e.says})`])], [say.external, x.outside.map((o) => `${o.is}: ${o.text}${o.source ? ` ${o.source}` : ''}`)],
+      [say.others, [x.instead, ...x.options].filter(Boolean)], [say.without, x.nothing], [say.worthIf, x.success], [say.mustNot, x.mustNot], [say.unknown, [x.unsure, ...x.assumes, x.test].filter(Boolean)],
+      [say.ratings, x.ratings?.value ? `${x.ratings.value} · ${x.ratings.impact} · ${x.ratings.innovation} · ${x.ratings.technical} · ${x.ratings.effort} / 5 (${language.now === 'tr' ? 'yarar, etki, yenilik, teknik, iş; tahmin' : 'use, reach, novelty, technical, work; estimates'})` : null], [say.risk, x.risk], [say.score, x.score],
+      [say.files, x.files.join(', ')], [say.commits, x.work.flatMap((w) => w.commits).join(', ')], [say.checks, x.work.at(-1)?.checked && String(x.work.at(-1).checked)],
+    ]), text, x.spec && h('div', { class: 'actions' }, x.wanted !== 'high' && h('button', { type: 'button', class: 'plain', onclick: (e) => e.target.replaceWith(paste(say.yesSay, `node .ai-kit/discover.mjs prefer ${x.id} high`)) }, say.first), h('button', { type: 'button', class: 'plain', onclick: () => decide(x, x.wanted ? 'normal' : 'low', {}) }, x.wanted ? say.normal : say.lastOne))),
+  ]))
 }
-function skills(d) {
-  return [head('Skills', d.said ? `${d.said} of ${d.tasks} recorded tasks name the skills they used.` : 'No recorded task names a skill yet, so their use is not measured.'),
-    d.list.length ? filtered('skills', d.list, { by: (s) => (s.kit ? 'of the kit' : 'of this project'), pick: 'All skills', find: (s) => `${s.name} ${s.description}`, draw: (s) => fold(s.name, h('strong', {}, `/${s.name}`), [h('span', {}, s.used ? `${plural(s.used, 'task')}, ${s.done} kept` : 'no use recorded'), s.manual && h('span', {}, 'only when you type it')], [h('p', {}, s.description), pairs([['Comes from', s.kit ? 'the kit' : 'this project'], ['Length', `${number(s.size)} characters`], ['First try', s.used ? share(s.first, s.used) : null], ['History', s.history.map((x) => `${day(x.at)}: ${STATES[x.to]?.[1] ?? x.to} (${x.by})${x.why ? `, ${x.why}` : ''}`)]])]) }) : empty('No skill is installed in this folder.')]
+const SORT = { worth: null, new: (x) => Date.parse(x.at ?? x.decided ?? 0) || 0, value: (x) => x.ratings?.value ?? 0, idea: (x) => x.ratings?.innovation ?? 0, effort: (x) => -(x.ratings?.effort ?? 9) }
+function discoveries(d) {
+  const list = h('ul', { class: 'found' })
+  const more = h('div', { class: 'actions' })
+  const fill = () => {
+    const words = look.find.toLocaleLowerCase(language.now).split(/\s+/).filter(Boolean)
+    let hits = d.list.filter((x) => x.about === look.about && (!look.show || GROUP[look.show].includes(x.state)) && (!look.area || x.area === look.area) && (!look.proof || (look.proof === 'real') === REAL.includes(x.grade ?? '')) && words.every((w) => [...naming(x), x.title, x.text, x.solution, x.id, ...x.files].join(' ').toLocaleLowerCase(language.now).includes(w)))
+    if (SORT[look.order]) hits = hits.slice().sort((a, b) => SORT[look.order](b) - SORT[look.order](a))
+    list.replaceChildren(...hits.slice(0, look.most).map(discovery))
+    if (!hits.length) list.append(h('li', { class: 'none' }, d.list.some((x) => x.about === look.about) ? say.nothingFits : [h('p', {}, say.foundNothing), look.about === 'product' && paste(say.foundHow, say.foundSay)]))
+    more.replaceChildren(...(hits.length > look.most ? [h('button', { type: 'button', onclick: () => { look.most += 30; fill() } }, say.moreN(hits.length - look.most))] : []))
+  }
+  const pick = (key, label, options) => h('label', {}, h('span', {}, label), h('select', { 'data-id': `look-${key}`, onchange: (e) => { look[key] = e.target.value; look.most = 12; fill() } }, options.map(([v, text]) => h('option', { value: v, selected: v === look[key] }, text))))
+  const tab = (about, text) => h('button', { type: 'button', 'aria-pressed': String(look.about === about), 'data-id': `about-${about}`, onclick: () => { look.about = about; look.area = ''; look.most = 12; door.reload(true, true) } }, text)
+  const areas = d.areas.map((a) => [a, d.list.filter((x) => x.area === a)]).filter(([, l]) => l.length)
+  fill()
+  return [
+    title(say.discoveries, look.about === 'kit' ? say.itselfLead : say.discoveriesLead),
+    h('div', { class: 'tabs' }, tab('product', say.product), tab('kit', say.itself)),
+    h('div', { class: 'finder' }, h('label', { class: 'grow' }, h('span', {}, say.search), h('input', { type: 'search', 'data-id': 'look-find', value: look.find, oninput: (e) => { look.find = e.target.value; look.most = 12; fill() } })), pick('show', say.show, [['open', say.openOnes], ['done', say.doneOnes], ['later', say.laterOnes], ['no', say.noOnes], ['', say.all]])),
+    h('details', { class: 'small', 'data-id': 'more-filters' }, h('summary', {}, say.moreFilters), h('div', { class: 'finder' }, look.about === 'product' && pick('area', say.topic, [['', say.allAreas], ...areas.filter(([a]) => a !== 'Self-improvement').map(([a, l]) => [a, `${say.area[a]} (${l.length})`])]), pick('proof', say.proof, [['', say.any], ['real', say.proven], ['guess', say.guesses]]), pick('order', say.order, [['worth', say.byWorth], ['new', say.byNew], ['value', say.byValue], ['idea', say.byIdea], ['effort', say.byEffort]]))),
+    list, more,
+    areas.length > 0 && h('details', { class: 'small', 'data-id': 'time' }, h('summary', {}, say.overTime), h('p', { class: 'quiet' }, say.overTimeLead), grid([say.topic, say.foundWord, say.doneWord, say.noWord, say.seenWord], areas.map(([a, l]) => [say.area[a], l.length, l.filter((x) => GROUP.done.includes(x.state)).length, l.filter((x) => ['dismissed', 'rejected'].includes(x.state)).length, l.filter((x) => x.work.at(-1)?.useful?.seen).length])),
+      d.months.length > 0 && grid(['', say.foundWord, say.doneWord, say.noWord, say.seenWord], d.months.map((m) => [new Date(`${m.from}-01`).toLocaleDateString(language.now, { month: 'long', year: 'numeric' }), m.found, m.kept, m.rejected, m.seen]))),
+  ]
 }
-function memory(d) {
-  return [head('Memory', d.list.length ? `${plural(d.list.length, 'lesson')}. A task gets at most ${d.limit} that fit it.` : 'What was learned here and applies again.'),
-    part('Lessons and preferences', null, d.list.length ? filtered('memory', d.list, { by: (l) => l.kind, pick: 'All kinds', find: (l) => `${l.lesson} ${l.why} ${l.when.join(' ')}`, draw: (l) => fold(l.id, l.lesson, [h('span', {}, l.kind), l.outdated && mark('warn', 'outdated')], [pairs([['Reference', h('span', { class: 'id' }, l.id)], ['Because', l.why], ['Applies to', l.when.join(', ')], ['Think again if', l.reconsider], ['No longer true', l.outdated], ['Added', `${day(l.added)}${l.auto ? ', by itself' : ''}`], ['Confidence', `${l.status ?? 'kept'}, ${Math.round(l.confidence * 100)} of 100 by its proof and use`], ['Use', `given ${l.usage.given ?? 0}, helped ${l.usage.helped ?? 0}, misled ${l.usage.misled ?? 0}`]])]) }) : empty('Nothing is kept yet. Say in Claude Code what should be remembered, for example:', '/remember Keep explanations short')),
-    d.answers.length > 0 && part('Answers about the code', 'Good as long as the lines they rest on stay the same.', d.answers.map((a) => fold(a.id, a.question, [a.state === 'holds' ? mark('good', 'holds') : mark('warn', a.state)], [h('p', {}, a.answer), h('p', { class: 'note' }, a.sources.join(', '))]))),
-    d.decisions.length > 0 && part('Decisions', null, d.decisions.map((x) => fold(x.key, x.question, [h('span', {}, x.level), x.settled ? mark('good', 'decided') : mark('none', 'open')], pairs([['Choice', x.choice], ['Because', x.because], ['Failed since', x.failures || null], ['When', day(x.at)]])))),
-    d.changes.length > 0 && part('Changes', null, table(['Lesson', 'What happened', 'When'], d.changes.map((c) => [c.lesson ?? c.id, [c.did, c.status].filter(Boolean).join(', ') || '–', clock(c.at)])))]
+const grid = (heads, rows) => h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x, i) => h('th', { scope: 'col', class: i ? 'num' : null }, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((x, i) => h('td', { class: i ? 'num' : null }, x)))))))
+
+/* ---------- Work history ---------- */
+
+const pictures = (t) => t.pictures.map((p) => h('div', { class: 'pictures' }, [[say.before, p.before], [say.afterwards, p.after]].map(([w, name]) => h('figure', {}, picture(name, `${w}: ${t.title}`), h('figcaption', {}, w)))))
+const inside = (t) => h('details', { class: 'small', 'data-id': `t-${t.id}` }, h('summary', {}, say.details), pairs([[say.origin, date(t.at)], [say.files, t.files.join(', ')], [say.commits, t.commits.join(', ')], [say.risk, t.level], [say.howLong, t.minutes === null ? null : spoken(t.minutes)], [say.others, t.tries.map((x) => `${x.did ?? ''}${x.failed ? ` – ${x.failed}` : ''}`)]]))
+function history(d) {
+  const done = d.list.filter((t) => t.state === 'done')
+  const aside = d.list.filter((t) => ['blocked', 'rejected'].includes(t.state))
+  const change = (t) => h('li', {}, h('p', { class: 'day' }, date(t.at)), h('h2', {}, t.title), t.idea && [h('p', {}, h('b', {}, `${say.wasBefore}: `), t.idea.problem), h('p', {}, h('b', {}, `${say.isNow}: `), t.idea.solution)], t.useful && h('p', {}, t.useful.seen ? say.gave(t.useful.text) : say.later(t.useful.text)), pictures(t), inside(t))
+  const shown = (n) => h('ol', { class: 'story' }, done.slice(0, n).map(change))
+  const holder = h('div', {}, shown(8))
+  return [
+    title(say.history, say.historyLead),
+    done.length ? holder : h('p', { class: 'quiet' }, say.historyNone),
+    done.length > 8 && h('div', { class: 'actions' }, h('button', { type: 'button', onclick: (e) => { holder.replaceChildren(shown(done.length)); e.target.remove() } }, say.moreN(done.length - 8))),
+    aside.length > 0 && block(say.aside, h('p', { class: 'quiet' }, say.asideLead), h('ul', { class: 'lines' }, aside.slice(0, 20).map((t) => h('li', {}, h('strong', {}, t.title), t.why && h('p', {}, t.why), t.needs && h('p', {}, h('b', {}, `${say.needs}: `), t.needs), inside(t))))),
+    d.sessions.length > 0 && h('details', { class: 'small', 'data-id': 'sessions' }, h('summary', {}, say.sessions), h('ul', { class: 'lines' }, d.sessions.map((r) => h('li', {}, `${date(r.at)}: ${say.sessionText(spoken(r.minutes), r.done)}`)))),
+  ]
 }
-function experiments(d) {
-  return [head('Experiments', 'Two ways of working on the same tasks, with a measure fixed beforehand. "Not settled" is a result: the numbers were too small.'),
-    d.open && part('Running', d.open.objective, h('p', {}, `${d.open.done} of ${d.open.jobs} jobs done, round ${d.open.round}, since ${clock(d.open.started)}.`)),
-    part('Results', null, d.list.length ? d.list.map((e) => fold(e.id, e.name ?? e.objective, [h('span', {}, e.kind), state(e.verdict)], [h('p', {}, e.objective), pairs([['Supposed', e.hypotheses], ['Because', e.why], ['Decision', e.decision && { keep: 'keep it', reject: 'leave it', open: 'none' }[e.decision]], ['When', clock(e.at)]]),
-      e.metrics.length > 0 && table(['Measure', '#With', '#Without', '#Pairs', 'Verdict', '#Chance'], e.metrics.map((m) => [m.name, number(m.with), number(m.without), m.n, state(m.word), m.chance])), e.metrics.length > 0 && h('p', { class: 'note' }, 'Chance: how often a difference this large would appear if both ways were equally good.')])) : empty('No experiment was made here. They cost real work, so they are only made when a question deserves it.', 'node .ai-kit/experiment.mjs form')),
-    d.trend.length > 0 && part('How the work has changed', null, said(d.trend)), d.methods.length > 0 && part('Ways that were compared', null, said(d.methods)),
-    d.loops.length > 0 && part('Measured improvements', null, table(['Goal', '#From', '#To', '#Rounds', 'When'], d.loops.map((l) => [l.goal, l.from, l.to, l.rounds, clock(l.at)])))]
+
+/* ---------- Learning ---------- */
+
+function learning(d) {
+  const lessons = d.list
+  return [
+    title(say.learning, say.learningLead),
+    block(say.keeps, lessons.length ? h('ul', { class: 'lines' }, lessons.slice(0, 40).map((l) => h('li', {}, h('strong', {}, l.lesson), h('p', { class: 'quiet' }, [l.kind === 'preference' ? say.wish : say.experience, l.outdated ? say.outdated : l.usage?.helped ? say.helped(l.usage.helped) : l.usage?.given ? null : say.notHelped].filter(Boolean).join(' · ')), l.why && l.kind !== 'preference' && h('details', { class: 'small', 'data-id': `l-${l.id}` }, h('summary', {}, say.why), h('p', {}, l.why))))) : paste(say.keepsNone, say.keepsSay)),
+    later('improvement', (x) => {
+      const used = x.items.filter((i) => ['active', 'experimental', 'evaluated', 'deprecated'].includes(i.state))
+      // One line for each kind: ten places with the same weakness are one thing to know.
+      const noticed = x.weaknesses.filter((w, i, all) => all.findIndex((y) => y.kind === w.kind) === i).map((w) => ({ ...w, tasks: Math.max(...x.weaknesses.filter((y) => y.kind === w.kind).map((y) => y.tasks || 0)) }))
+      return [
+        block(say.changed, used.length ? h('ul', { class: 'lines' }, used.map((i) => h('li', {}, h('strong', {}, say.own[i.kind] ?? i.kind), h('p', {}, i.what), h('p', { class: 'quiet' }, `${say.state[i.state] ?? i.state} · ${i.tasks ? `${say.inTasks(i.tasks)} · ` : ''}${i.result?.with && i.state !== 'experimental' ? `${say.measure}: ${i.result.text}` : say.noMeasure}`), i.rollback && h('details', { class: 'small', 'data-id': `r-${i.id}` }, h('summary', {}, say.details), h('p', {}, say.undo), command(i.rollback))))) : h('p', { class: 'quiet' }, say.changedNone)),
+        block(say.noticed, x.weaknesses.length ? [h('ul', { class: 'lines' }, noticed.slice(0, 5).map((w) => h('li', {}, h('strong', {}, say.own[w.kind] ?? w.kind), h('p', { class: 'quiet' }, w.tasks ? say.inTasks(w.tasks) : w.what)))), h('p', { class: 'quiet' }, say.trying)] : h('p', { class: 'quiet' }, say.noticedNone)),
+      ]
+    }),
+    block(say.efficiency, later('analytics', (x) => h('p', { class: x.totals.tasks ? null : 'quiet' }, x.totals.tasks ? say.firstTry(x.totals.first, x.totals.tasks) : say.noEfficiency))),
+  ]
 }
-function analytics(d) {
-  const t = d.totals
-  const u = d.used
-  const min = (ms) => span(ms / 60_000)
-  return [head('Analytics', 'Only what was recorded or measured. What nobody measured is said to be so.'),
-    part('Tasks', null, facts([['Kept', t.tasks ? share(t.done, t.tasks) : 'not measured', 'finished tasks', true], ['At the first try', t.tasks ? share(t.first, t.tasks) : 'not measured', 'finished tasks', true], ['Rejected by you', t.tasks || t.rejected ? t.rejected : 'not measured', null, true], ['Waited for you', t.tasks || t.waited ? t.waited : 'not measured', 'tasks that needed a decision', true]]),
-      d.weeks.length > 0 ? [h('h3', { at: { 'margin-top': '24px' } }, 'By week'), weekly(d.weeks), fold('weeks', 'The numbers', [], table(['Week from', '#Kept', '#First try', '#Given up', '#Minutes'], d.weeks.map((w) => [w.from, w.done, w.first, w.blocked, w.minutes])))] : h('p', { class: 'note' }, 'A chart by week appears with the first finished task.')),
-    d.sizes.length > 0 && part('Expected and real time', 'Each point is a task. Above the line it took longer than expected.', guesses(d.sizes), fold('sizes', 'The numbers', [], table(['Task', '#Expected', '#Took', 'Result'], d.sizes.map((x) => [x.title, x.expected, x.minutes, state(x.state)])))),
-    d.kinds.length > 0 && part('By kind', null, table(['Kind', '#Tasks', '#Kept', '#First try', '#Half within (min)'], d.kinds.map((k) => [k.kind, k.tasks, k.done, k.first, k.minutes]))),
-    part('Checks', null, d.checks.runs ? [h('p', {}, `${plural(d.checks.runs, 'run')} took ${span(d.checks.seconds / 60)}${d.checks.saved ? `; ${span(d.checks.saved / 60)} were not spent again on identical content` : ''}.`), table(['Check', '#Seconds, usually', '#Runs', '#Failed'], d.checks.list.map((x) => [x.name, x.seconds, x.runs, x.fails]))] : h('p', { class: 'note' }, 'Not measured: no check has run through the kit here.')),
-    part('Tokens and time in sessions', u ? `${plural(u.sessions, 'session')} of the last ${u.days} days, from the app's own records. Their format is not documented, so this is a sign and no bill.` : null, u ? [facts([['Tokens written', number(u.output), null, true], ['Tokens read anew', number(u.input), 'without what was cached', true], ['Written by agents', number(u.agents), null, true], ['Failed calls', share(u.failed, u.calls), null, true]]), split([{ name: 'the model', value: u.model, text: min(u.model) }, { name: 'commands', value: u.tools, text: min(u.tools) }]), h('p', { class: 'note' }, `Waiting for a person took ${min(u.person)} and is not in the bar.`), u.habits.length > 0 && said(u.habits.map((x) => `${x.text} (${x.sessions} of ${x.of} sessions)`))] : h('p', { class: 'note' }, 'Not measured: there are no session records for this folder.')),
-    part('Autonomous sessions', null, d.autopilot.length ? table(['Ended', 'Mode', '#Minutes', '#Kept', '#Given up', '#Rejected', '#Lines', 'Because'], d.autopilot.map((r) => [clock(r.at), RUNS[r.mode] ?? r.mode, r.minutes, r.done, r.blocked, r.rejected, r.lines, r.stop])) : h('p', { class: 'note' }, 'None has ended yet.'))]
-}
-function capabilities(d) {
-  const count = (s) => d.list.filter((x) => x.state === s).length
-  return [head('Capabilities', `${count('in use')} in use, ${count('ready')} ready, ${count('limited')} switched off in part, ${count('not installed')} not installed.`),
-    h('p', { class: 'note' }, '"In use" means there are records of its use in this project. "Experimental" means its benefit is not shown yet. An effect is only named where records show one.'),
-    d.list.map((c) => fold(c.id, [h('strong', {}, c.name), h('div', { class: 'note' }, c.purpose)], [c.experimental && h('span', {}, 'experimental'), state(c.state)], [pairs([
-      ['Phase', c.phase], ['Component', c.component ?? 'always installed'], ['Limited because', c.off], ['Needs', c.needs.map((n) => d.list.find((x) => x.id === n)?.name ?? n).join(', ')], ['Used', c.used === null ? 'not counted' : c.used ? `${plural(c.used, 'record')}${c.last ? `, the latest ${day(c.last)}` : ''}` : 'never in this project'],
-      ['Effect shown here', c.effect ?? 'none measured'], ['Not proven', c.uncertain]]), c.commands.map(command)]))]
-}
+
+/* ---------- Settings ---------- */
+
 function settings(d) {
-  const show = (v) => (v === null ? 'none' : Array.isArray(v) ? (v.length ? v.map((x) => (typeof x === 'string' ? x : x?.name ?? JSON.stringify(x))).join(', ') : 'empty') : typeof v === 'object' ? (Object.keys(v).length ? JSON.stringify(v) : 'empty') : String(v))
-  return [head('Settings and permissions', 'To read, not to change: a page must not be able to widen what the kit may do.'),
-    d.wrong.length > 0 && part('To repair', 'Until then the usual values are shown below.', said(d.wrong)),
-    part('Never done by itself', null, said(d.closed)),
-    part('Settings', null, h('p', { class: 'note' }, 'Yours are in ', h('code', {}, d.file), ', their meaning is in ', h('code', {}, '.ai-kit/README.md'), '.'),
-      filtered('settings', d.rows, { by: (r) => (r.own ? 'in your file' : 'usual value'), pick: 'All settings', find: (r) => `${r.name} ${show(r.value)}`, draw: (r) => fold(r.name, h('code', {}, r.name), [h('span', {}, show(r.value).length > 60 ? `${show(r.value).slice(0, 60)}…` : show(r.value)), r.own && h('span', {}, 'in your file')], pairs([['Now', show(r.value)], ['Usual', show(r.usual)]])) })),
-    part('Hooks', 'Scripts that Claude Code runs by itself; they hold the limits.', d.hooks.length ? table(['Event', 'For', '#Scripts'], d.hooks.map((x) => [x.event, x.matcher, x.count])) : empty('No hook is active here, so nothing is guarded.'))]
+  const s = d.start
+  const bad = d.health.filter((x) => x.bad)
+  return [
+    title(say.settings, say.settingsLead),
+    block(say.language, h('div', { class: 'row' }, Object.entries(LANGUAGES).map(([k, name]) => h('label', { class: 'pill' }, h('input', { type: 'radio', name: 'language', checked: k === language.now, onchange: () => { speak(k); shell(); door.reload(true, true) } }), h('span', { lang: k }, name))))),
+    block(say.mayDo, h('ul', { class: 'lines' }, [say.may[s.mode], s.mode !== 'discovery' && (s.risk === 'medium' ? say.riskyMore : say.risky), say.longest(spoken(s.longest)), s.web ? say.webYes : say.webNo, s.self ? say.selfYes : say.selfNo].filter(Boolean).map((x) => h('li', {}, x))), h('div', { class: 'gap' }, paste(say.change1, s.mode === 'discovery' ? say.lockedSay : say.changeSay))),
+    block(say.never, h('ul', { class: 'lines' }, say.neverList.map((x) => h('li', {}, x)))),
+    block(say.setup, bad.length ? [h('p', {}, say.setupBad), h('ul', { class: 'lines' }, bad.map((x) => h('li', {}, x.what, x.fix && h('p', { class: 'quiet' }, x.fix))))] : h('p', {}, say.setupGood)),
+    block(say.advanced, h('p', { class: 'quiet' }, say.advancedLead), h('ul', { class: 'doors' }, Object.entries(DETAILS).map(([k, [name]]) => h('li', {}, link(`settings/${k}`, name in words() ? words()[name] : name))))),
+  ]
 }
-const DRAW = { overview, session, tasks, agents, opportunities, project, improvement, skills, memory, experiments, analytics, capabilities, settings }
+let translated = {}
+const words = () => (language.now === 'tr' ? translated : {})
+import('/words.js').then((m) => { translated = m.DETAIL })
+const DRAW = { home, discoveries, history, learning, settings }
 
 /* ---------- Moving around ---------- */
 
-function navigation() {
-  $('nav').replaceChildren(...GROUPS.flatMap(([group, list]) => [h('h2', {}, group), ...list.map(([id, name]) => h('a', { href: `#${at.project}/${id}`, 'aria-current': id === at.page ? 'page' : null }, name))]))
+function shell() {
+  document.documentElement.lang = language.now
+  $('skip').textContent = say.skip
+  $('project').setAttribute('aria-label', say.project)
+  $('language').textContent = language.now === 'tr' ? 'English' : 'Türkçe'
+  $('language').setAttribute('lang', language.now === 'tr' ? 'en' : 'tr')
+  $('nav').setAttribute('aria-label', say.project)
+  $('nav').replaceChildren(...(at.project ? Object.keys(PAGES).map((id) => h('a', { href: `#${at.project}/${id}`, 'aria-current': id === at.page ? 'page' : null }, say[id])) : []))
 }
+const drawing = () => (at.detail ? [h('p', {}, link('settings', `‹ ${say.back}`)), DETAILS[at.detail][2](at.data)] : DRAW[at.page](at.data))
 /** A new drawing keeps what is unfolded, where the reader is, and the field they are in. */
 function draw(fresh) {
   const open = new Set([...document.querySelectorAll('details[open]')].map((x) => x.dataset.id))
   const [active, from, y] = [document.activeElement?.dataset?.id, document.activeElement?.selectionStart, scrollY]
-  $('content').replaceChildren(...[DRAW[at.page](at.data)].flat(9).filter(Boolean))
+  $('content').className = at.detail ? 'wide' : ''
+  $('content').replaceChildren(...[drawing()].flat(9).filter(Boolean))
+  document.title = `${at.detail ? words()[DETAILS[at.detail][0]] ?? DETAILS[at.detail][0] : say[at.page]} · ${$('project').selectedOptions[0]?.textContent ?? ''}`
   if (fresh) { scrollTo(0, 0); return }
-  for (const x of document.querySelectorAll('details')) if (open.has(x.dataset.id)) x.open = true
+  // Opening one can bring others inside of it.
+  for (let i = 0; i < 2; i++) for (const x of document.querySelectorAll('details:not([open])')) if (open.has(x.dataset.id)) { x.open = true; x.fill?.() }
   scrollTo(0, y)
   const el = active && document.querySelector(`[data-id="${CSS.escape(active)}"]`)
-  if (el) { el.focus({ preventScroll: true }); try { if (from !== null && from !== undefined) el.setSelectionRange(from, from) } catch { /* a number field */ } }
+  if (el) { el.focus({ preventScroll: true }); try { if (from !== null && from !== undefined) el.setSelectionRange(from, from) } catch { /* not a text field */ } }
 }
 let turn = 0
-const kept = new Map()
-async function load(quiet = false) {
+/** quiet: only when something changed. same: with the data that is there, after a choice on the page itself. */
+door.reload = async (quiet = false, same = false) => {
+  if (same) return draw(false)
   const mine = ++turn
-  const { name, part: what } = PAGES[at.page]
-  document.title = `${name} · ${$('project').selectedOptions[0]?.textContent ?? ''}`
-  const before = kept.get(`${at.project}/${what}`)
+  const part = at.detail ? DETAILS[at.detail][1] : PAGES[at.page]
+  const before = had(part)
   // What was read a moment ago stands there at once, and is replaced when the new answer differs.
-  if (!quiet && before) { at.data = before.data; at.drawn = before.text; draw(true); quiet = true }
-  if (!quiet) $('content').replaceChildren(h('p', { class: 'loading', role: 'status' }, `Reading ${name.toLowerCase()}…`))
+  if (!quiet && before) { at.data = before; at.drawn = JSON.stringify(before); draw(true); quiet = true }
+  if (!quiet) $('content').replaceChildren(h('p', { class: 'loading', role: 'status' }, say.loading))
   try {
-    const answer = await api(of(`/api/data?part=${what}`))
+    const { data } = await get(part)
     if (mine !== turn) return
-    $('live').textContent = `Read at ${new Date(answer.at).toLocaleTimeString('en-GB')}`
-    const text = JSON.stringify(answer.data)
-    kept.set(`${at.project}/${what}`, { data: answer.data, text })
-    if (quiet && text === at.drawn) return
-    at.data = answer.data
+    $('live').textContent = ''
+    const text = JSON.stringify(data)
+    // Somebody who writes an answer is not interrupted.
+    if (quiet && (text === at.drawn || document.activeElement?.closest?.('.reason'))) return
+    at.data = data
     at.drawn = text
     draw(!quiet)
   } catch (error) {
     if (mine !== turn) return
-    if (error.status === 401) return closed(error.message)
-    if (quiet) { $('live').textContent = 'No answer from the local server'; return }
-    $('content').replaceChildren(...head('This part could not be read', error.message), empty('What is wrong with the installation, in your terminal:', 'node .ai-kit/kit.mjs'))
+    if (error.status === 401) return closed()
+    if (quiet) { $('live').textContent = say.stale; return }
+    $('content').replaceChildren(...title(say.error, error.message).filter(Boolean), paste(say.errorSay, 'node .ai-kit/kit.mjs'))
   }
 }
-function closed(why) {
+function closed() {
   sessionStorage.removeItem('kit-key')
-  key = null
+  door.key = null
+  at.project = null
+  shell()
   $('live').textContent = ''
-  $('nav').replaceChildren()
-  $('content').replaceChildren(...head('Open this page from your project', `${why ? `${s1(why)}. ` : ''}Each start of the server has its own key, so an old tab or a copied address does not work.`), command('/dashboard'), h('p', { class: 'note' }, 'in Claude Code, or in a terminal in the project:'), command('node .ai-kit/dashboard.mjs open'))
+  $('content').replaceChildren(h('h1', {}, say.closedTitle), paste(say.closed, '/dashboard'))
 }
 function follow() {
-  const [project, page] = location.hash.slice(1).split('/')
+  if (location.hash.includes('.')) return
+  const [project, page, detail] = location.hash.slice(1).split('/')
   const list = [...$('project').options].map((x) => x.value)
   at.project = list.includes(project) ? project : list.at(-1)
-  at.page = Object.hasOwn(PAGES, page ?? '') ? page : 'overview'
+  at.page = Object.hasOwn(PAGES, page ?? '') ? page : 'home'
+  at.detail = at.page === 'settings' && Object.hasOwn(DETAILS, detail ?? '') ? detail : null
   at.stamp = ''
   $('project').value = at.project
-  $('nav').classList.remove('open')
-  $('menu').setAttribute('aria-expanded', 'false')
-  navigation()
-  load()
+  shell()
+  door.reload()
 }
-async function begin() {
+async function start() {
+  shell()
+  // A new opening in a tab that is still there comes with a new ticket.
+  addEventListener('hashchange', () => { if (location.hash.includes('.')) location.reload() })
+  $('language').addEventListener('click', () => { speak(language.now === 'tr' ? 'en' : 'tr'); shell(); if (at.data && at.project) draw(false); else if (!door.key) closed() })
   const [first, ticket] = location.hash.slice(1).split('.')
-  key = sessionStorage.getItem('kit-key')
+  door.key = sessionStorage.getItem('kit-key')
   if (ticket) {
-    history.replaceState(null, '', `#${first}/overview`)
-    try { key = (await api('/api/enter', { ticket })).key; sessionStorage.setItem('kit-key', key) } catch (error) { if (!key) return closed(error.message) }
+    history_(`#${first}/home`)
+    try { door.key = (await api('/api/enter', { ticket })).key; sessionStorage.setItem('kit-key', door.key) } catch { if (!door.key) return closed() }
   }
-  if (!key) return closed()
+  if (!door.key) return closed()
   let list
-  try { list = await api('/api/projects') } catch (error) { return closed(error.status === 401 ? 'the server was started again' : error.message) }
-  if (!list.length) return closed('no project is open here')
+  try { list = await api('/api/projects') } catch { return closed() }
+  if (!list.length) return closed()
   $('project').replaceChildren(...list.map((p) => h('option', { value: p.id }, p.name)))
+  $('project').disabled = list.length === 1
   addEventListener('hashchange', follow)
-  $('project').addEventListener('change', (e) => { location.hash = `${e.target.value}/${at.page}` })
-  $('menu').addEventListener('click', () => { const open = $('nav').classList.toggle('open'); $('menu').setAttribute('aria-expanded', String(open)) })
+  $('project').addEventListener('change', (e) => { Object.assign(wish, { sent: false, agreed: false }); location.hash = `${e.target.value}/${at.page}` })
   follow()
   // The records are looked at every few seconds, and read again only when one of them changed. A clock runs on in a session.
   let beat = 0
   setInterval(async () => {
-    if (document.hidden || !key) return
+    if (document.hidden || !door.key) return
     try {
       const { stamp } = await api(of('/api/stamp'))
       const changed = at.stamp && stamp !== at.stamp
       at.stamp = stamp
-      if (changed || (++beat % 6 === 0 && at.data?.run)) await load(true)
-    } catch (error) { if (error.status === 401) closed(error.message); else $('live').textContent = 'The local server has ended. Type /dashboard to start it' }
+      if (changed || (++beat % 6 === 0 && at.data?.run)) await door.reload(true)
+    } catch (error) { if (error.status === 401) closed(); else $('live').textContent = say.stale }
   }, 5000)
 }
-begin()
+const history_ = (hash) => window.history.replaceState(null, '', hash)
+start()

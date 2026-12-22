@@ -26,7 +26,11 @@ async function up(dirs, work) {
 test('every part answers in a project without any record, and invents nothing', () => using(APP, (r) => {
   r.kit('install', '--with', 'intelligence')
   r.merged()
-  for (const name of Object.keys(SECTIONS)) assert.equal(section(name, r.dir).part, name)
+  for (const name of Object.keys(SECTIONS).filter((x) => x !== 'spec')) assert.equal(section(name, r.dir).part, name)
+  assert.throws(() => section('spec', r.dir, 'a1b2c3d4'), /no open entry/)
+  const found = JSON.parse(r.node('.ai-kit/dashboard.mjs', ['data', 'discoveries']).stdout).data
+  assert.deepEqual(found.list.filter((x) => x.about === 'product').map((x) => [x.kind, x.state, x.measured, x.work.length]), [['unused file', 'open', null, 0]], 'only what can be counted, and nothing measured')
+  assert.deepEqual(section('tasks', r.dir).data.sessions, [])
   assert.throws(() => section('passwords', r.dir), /there is no part/)
   assert.throws(() => section('constructor', r.dir), /there is no part/)
   const a = section('analytics', r.dir).data
@@ -112,6 +116,50 @@ test('the page can pause and stop a run, and can neither start nor resume one no
     })
   } finally { r.done() }
 })
+test('the page can turn an idea down, put it off or put it last, and can neither accept nor prefer one', async () => {
+  const r = repo({ ...APP, 'src/orders.js': 'export function add(list, order) {\n  return [...list, order]\n}\n', 'src/view.js': "import { add } from './orders.js'\nexport const page = (l) => add(l, 1)\n", 'src/main.js': "import { page } from './view.js'\npage([])\n" })
+  try {
+    r.kit('install', '--with', 'intelligence')
+    r.merged()
+    const idea = { title: 'Cancel an order', type: 'new feature', who: 'shops', problem: 'a wrong order cannot be taken back', solution: 'an order can be cancelled with a reason', instead: 'delete it by hand', value: 4, impact: 4, technical: 2, innovation: 2, effort: 2, risk: 'low', nothing: 'people phone', success: 'orders are cancelled without a call', mustNot: ['a paid order disappears'], evidence: [{ at: 'src/orders.js:2', has: 'return [...list, order]', says: 'orders are only added' }, { absent: 'cancel|refund', in: 'src/**', says: 'no way back' }], files: ['src/orders.js'], requirements: ['a reason is asked for'], notDoing: ['money back'], criteria: [{ text: 'a cancelled order keeps its reason', check: 'node --test' }] }
+    const added = r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([idea]))
+    const entry = /added +(\w{8})/.exec(added.out)?.[1]
+    assert.ok(entry, added.out)
+    await up([r.dir], async (s, port, key) => {
+      const [{ id }] = (await ask(port, 'GET', '/api/projects', key)).json()
+      const decide = (body) => ask(port, 'POST', `/api/decide?project=${id}`, { ...key, body: { id: entry, ...body } })
+      const it = async () => (await ask(port, 'GET', `/api/data?part=discoveries&project=${id}`, key)).json().data.list.find((x) => x.id === entry)
+      const first = await it()
+      assert.deepEqual([first.state, first.about, first.grade, first.area, first.from.session, first.ratings.value], ['open', 'product', 'code-supported', 'Product opportunities', true, 4])
+      assert.equal(first.measured, null, 'nothing was measured, and nothing is claimed')
+      const spec = (await ask(port, 'GET', `/api/data?part=spec&id=${entry}&project=${id}`, key)).json().data.text
+      assert.match(spec, /Cancel an order[\s\S]*a cancelled order keeps its reason[\s\S]*a paid order disappears|Cancel an order[\s\S]*a paid order disappears[\s\S]*a cancelled order keeps its reason/)
+      for (const action of ['accept', 'prefer', 'high', 'done', 'constructor', undefined]) assert.equal((await decide({ action, why: 'x' })).code, 400, String(action))
+      assert.equal((await decide({ action: 'dismiss' })).code, 400, 'a no has a reason')
+      assert.equal((await decide({ action: 'dismiss', why: 'x', id: '--all' })).code, 400)
+      assert.equal((await decide({ action: 'defer', why: 'x', until: '--x' })).code, 400)
+      assert.equal((await it()).state, 'open')
+      assert.equal((await decide({ action: 'low' })).code, 200)
+      assert.equal((await it()).wanted, 'low')
+      assert.equal((await decide({ action: 'defer', why: '--all of it later', until: '2999-01-01' })).code, 200)
+      assert.deepEqual([(await it()).state, (await it()).until, (await it()).why], ['deferred', '2999-01-01', 'all of it later'])
+      assert.equal((await decide({ action: 'dismiss', why: 'shops want to be phoned' })).code, 200)
+      assert.deepEqual([(await it()).state, (await it()).why], ['dismissed', 'shops want to be phoned'], 'a rejected one stays in the list')
+    })
+    assert.match(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([{ ...idea, title: 'Order can be cancelled' }])).out, /said no: shops want/)
+  } finally { r.done() }
+})
+test('both languages say the same things, and the simple pages speak no jargon', async () => {
+  const { DETAIL, WORDS } = await import('../template/.ai-kit/dashboard/words.js')
+  const shape = (x, at = '') => Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? shape(v, `${at}${k}.`) : [`${at}${k}:${typeof v}${Array.isArray(v) ? v.length : ''}`]))
+  assert.deepEqual(shape(WORDS.tr), shape(WORDS.en))
+  const flat = (x) => Object.values(x).flatMap((v) => (typeof v === 'string' ? [v] : typeof v === 'function' ? [String(v)] : flat(v)))
+  const jargon = /\b(agents?|hooks?|skills?|orchestrat\w*|commits?|branch\w*|tokens?|repositor\w*|backlog|prompts?|ajan\w*|kanca\w*)\b/i
+  for (const l of Object.keys(WORDS)) for (const t of flat(WORDS[l])) assert.doesNotMatch(t, jargon, l)
+  const app = readFileSync(new URL('../template/.ai-kit/dashboard/app.js', import.meta.url), 'utf8')
+  for (const [, k] of app.matchAll(/\bsay\.(\w+)/g)) assert.ok(k in WORDS.en, `say.${k} has no words`)
+  assert.ok(Object.values(DETAIL).every((v) => typeof v === 'string' && v))
+})
 test('one server serves two projects, each through its own scripts, and ends when nobody looks', async () => {
   const [a, b] = [repo(APP), repo(APP)]
   const place = mkdtempSync(join(tmpdir(), 'ai-kit-dash-'))
@@ -159,7 +207,7 @@ test('the skill comes with every install, can be left out, and leaves nothing be
 }))
 test('the page loads nothing from elsewhere and builds no markup from text', () => {
   const dir = new URL('../template/.ai-kit/dashboard/', import.meta.url)
-  for (const f of ['index.html', 'app.js', 'charts.js', 'style.css']) {
+  for (const f of ['index.html', 'app.js', 'advanced.js', 'data.js', 'ui.js', 'words.js', 'charts.js', 'style.css']) {
     const text = readFileSync(new URL(f, dir), 'utf8')
     assert.doesNotMatch(text.replace("'http://www.w3.org/2000/svg'", ''), /https?:\/\/|innerHTML|insertAdjacentHTML|document\.write|\beval\(/, f)
   }

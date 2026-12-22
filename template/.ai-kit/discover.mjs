@@ -8,12 +8,14 @@
 //   node .ai-kit/discover.mjs next              the prompt for the best entry (--count n, --max-risk low, --json)
 //   node .ai-kit/discover.mjs brief|prompt <id> the task; the task with how to work on it (--json)
 //   node .ai-kit/discover.mjs accept <id ...> | done <id> | dismiss <id> --why "..."
+//   node .ai-kit/discover.mjs defer <id> --why "..." [--until 2030-01-31] | prefer <id> high|normal|low
+//                                               not now; first or last among what is allowed
 //   node .ai-kit/discover.mjs backlog           everything, also what was answered or is no longer true
 //   node .ai-kit/discover.mjs export | import <file|->  the backlog for another clone; a yes stays where it was given
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, RISK, TYPES, admit, backlog, badDrop, basisOf, isLarge, locate, proof, untrue, worth } from './backlog.mjs'
+import { BASES, FACTORS, RISK, TYPES, admit, backlog, badDrop, basisOf, isLarge, locate, proof, untrue, worth, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -25,7 +27,7 @@ import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
 import { skillLines, wording } from './skills.mjs'
-import { cli, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
+import { cli, load, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
 const KINDS = {
@@ -85,7 +87,7 @@ export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
   items: idea.evidence.map((e) => `${e.absent ? `not found in ${e.in ?? 'the code'}: ${e.absent}` : `${e.seen ? `seen in ${e.seen}` : e.at}: "${e.has}"`}${e.says ? `  [${e.says}]` : ''}`),
 }))
 /** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
-export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
+export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => x.state !== 'deferred').filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
 // What a run finished without being asked to is its own work and nobody's approval.
 // "done" alone says that something was built, and any agent can say it.
 const agreed = (list) => { const said = (d) => d.agreed || d.state === 'accepted'; const all = list.filter((d) => (d.state === 'dismissed' && d.by !== 'look') || said(d)); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
@@ -94,7 +96,8 @@ export const trust = (kind, decisions) => agreed(Object.values(decisions).filter
 export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))
 /** plain: without what the owner said about more or less of it. That moves the order, and lifts nothing over a limit. */
 const scores = (x, how, lean) => ({ score: worth(x, { ...how, trust: how.trust * lean }), plain: worth(x, how) })
-export function rank(list, { q, decisions = {}, known = [], c = config() }) {
+const WANTED = { high: 1, low: -1 }
+export function rank(list, { q, decisions = {}, known = [], c = config(), wanted = {} }) {
   const place = new Map(q.hot.map((x, i) => [x.path, i]))
   const ranked = list.filter((x) => !['dismissed', 'done'].includes(decisions[x.id]?.state)).map((x) => {
     const k = KINDS[x.kind]
@@ -106,8 +109,9 @@ export function rank(list, { q, decisions = {}, known = [], c = config() }) {
     const risk = x.idea && RISK[x.idea.risk] > RISK[found] ? x.idea.risk : found
     const type = TYPES[x.kind]
     const factors = x.idea ? { ...x.idea, sure: proof(x.idea) * (basisOf(x.idea) === 'speculative' ? 0.5 : 1), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
-    return { ...x, side: sideOf(x.kind), risk, state: decisions[x.id]?.state, because: decisions[x.id]?.why, ...scores({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }, leaning(known, x)) }
-  }).sort((a, b) => b.score - a.score || RISK[a.risk] - RISK[b.risk])
+    return { ...x, side: sideOf(x.kind), risk, state: stateOf(decisions[x.id]), because: stateOf(decisions[x.id]) && decisions[x.id].why, ...(WANTED[wanted[x.id]] ? { wanted: wanted[x.id] } : {}), ...(factors.sure !== undefined ? { sure: factors.sure } : {}), ...scores({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }, leaning(known, x)) }
+    // What the owner wants first or last. It moves the order and lifts nothing over a limit.
+  }).sort((a, b) => (WANTED[b.wanted] ?? 0) - (WANTED[a.wanted] ?? 0) || b.score - a.score || RISK[a.risk] - RISK[b.risk])
   // Building on something that should go first is work done twice.
   for (const x of ranked) if (TYPES[x.kind]?.adds) x.first = ranked.find((y) => y.side === 'simplification' && y.files.some((f) => x.files.includes(f)))?.id
   return ranked
@@ -249,7 +253,7 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
   const current = open.filter((x) => !outdated.some((y) => y.id === x.id))
   // The kit's own documents name files that a project can do without. docs.mjs, the gate, still reads them.
   const found = candidates({ findings, q, repeated: proposals(data), stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
-  return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c }), q, known, repo, c, findings, outdated, ...kept }
+  return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c, wanted: kept.wanted }), q, known, repo, c, findings, outdated, ...kept }
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */
 const everything = (s) => {
@@ -258,20 +262,30 @@ const everything = (s) => {
   return [...now.map((x) => ({ ...x, ...said(x.id) })), ...Object.entries(s.decisions).filter(([id, d]) => d.title && !now.some((x) => x.id === id)).map(([id, d]) => ({ id, files: [], ...d }))]
 }
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
-export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => x.state !== 'blocked' && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
+export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => !['blocked', 'deferred'].includes(x.state) && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
 export const decide = (...args) => locked('opportunities', ROOT, () => decideNow(...args))
-function decideNow(id, state, why, list, by) {
+function decideNow(id, state, why, list, by, until) {
   const kept = backlog()
   const x = list.find((y) => y.id === id)
   const before = kept.decisions[id]
   const kind = x?.kind ?? kept.ideas[id]?.type ?? before?.kind
   if (!kind) throw new Error(`no entry ${id ?? ''}`)
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
-  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
+  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(until ? { until } : {}), ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
+  if (['dismissed', 'done'].includes(state)) delete kept.wanted[id]
   save('opportunities', kept)
   log('opportunities', { id, kind, state, why })
 }
+/** The owner's order: first, last, or as it is worth. */
+const prefer = (id, level, list) => locked('opportunities', ROOT, () => {
+  if (!list.some((x) => x.id === id)) throw new Error(`no open entry ${id ?? ''}`)
+  const kept = backlog()
+  if (level === 'normal') delete kept.wanted[id]; else kept.wanted[id] = level
+  save('opportunities', kept)
+  log('opportunities', { id, wanted: level })
+  return { high: `${id} goes first among what is allowed`, normal: `${id} goes by its worth`, low: `${id} goes last` }[level]
+})
 const isText = (v) => typeof v === 'string' && v.trim().length > 0
 const maybe = (v, right) => v === undefined || v === null || right(v)
 const listed = (v, right) => Array.isArray(v) && v.every(right)
@@ -281,7 +295,8 @@ const readable = (x) => isRecord(x) && Object.hasOwn(TYPES, x.type) && Object.ha
   ['instead', 'inspiredBy', 'goal', 'test', 'nothing', 'success', 'unsure'].every((k) => maybe(x[k], isText)) && maybe(x.mustNot, (v) => listed(v, isText)) && maybe(x.outside, (v) => listed(v, (k) => isText(k?.text) && isText(k.is) && maybe(k.source, isText))) && maybe(x.basis, (b) => BASES.includes(b)) && FACTORS.every((k) => Number.isInteger(x[k]) && x[k] >= 1 && x[k] <= 5) &&
   ['files', 'requirements'].every((k) => listed(x[k], isText)) && ['notDoing', 'assumes'].every((k) => maybe(x[k], (v) => listed(v, isText))) &&
   listed(x.evidence, (e) => (isText(e?.absent) || (isText(e?.at) && isText(e.has))) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
-const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked'].includes(d.state) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked', 'deferred'].includes(d.state) && maybe(d.until, (v) => DAY.test(v)) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
 /** Adds an export of another clone to kept. All of it is read before anything is changed. */
 export function carry(text, kept) {
   const refuse = (why) => { throw new Error(`no export of version 1: ${why}. Nothing was changed`) }
@@ -350,7 +365,7 @@ export function look(s, only = []) {
     `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project. Take the principle, not the product. What you found goes into "outside": [{"text", "is": "verified | inferred | idea | market guess", "source": "https://..."}].' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
 }
-const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.idea && basisOf(x.idea) !== 'supported' ? `  (${basisOf(x.idea)})` : ''}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
+const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.wanted ? ` (wanted ${x.wanted === 'high' ? 'first' : 'last'})` : ''}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.idea && basisOf(x.idea) !== 'supported' ? `  (${basisOf(x.idea)})` : ''}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
 const sides = (text) => (text ?? '').split(',').map((t) => t.trim()).filter(Boolean)
 
 if (isMain(import.meta.url)) cli((argv) => {
@@ -359,11 +374,18 @@ if (isMain(import.meta.url)) cli((argv) => {
   try { absorb() } catch (error) { console.error(`nothing was learned: ${error.message}`) }
   const s = survey()
   const one = () => { const x = s.list.find((y) => y.id === id) ?? s.outdated.find((y) => y.id === id); if (!x) throw new Error(`no open entry ${id ?? ''}`); if (x.outdated) throw new Error(`${id} is no longer true: ${x.outdated.join('; ')}. Mark it done or dismiss it, or propose it again as it is now.`); return x }
-  if (['accept', 'done', 'dismiss'].includes(command)) {
-    if (command === 'dismiss' && !o.why) throw new Error('--why: the next survey learns from it')
+  if (command === 'prefer') {
+    const level = o._[2]
+    if (!['high', 'normal', 'low'].includes(level)) throw new Error('prefer <id> high | normal | low')
+    if (level === 'high') ownersYes('discover', 'prefer', id)
+    return prefer(id, level, s.list)
+  }
+  if (['accept', 'done', 'dismiss', 'defer'].includes(command)) {
+    if (o.until !== undefined && (command !== 'defer' || !DAY.test(o.until) || Number.isNaN(Date.parse(o.until)))) throw new Error('--until: a day such as 2030-01-31, for defer')
+    if (['dismiss', 'defer'].includes(command) && !o.why) throw new Error('--why: the next survey learns from it')
     const ids = command === 'accept' && o._.length > 2 ? o._.slice(1) : [id]
     if (command === 'accept') for (const x of ids) ownersYes('discover', 'accept', x)
-    for (const x of ids) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed' }[command], o.why, [...s.list, ...s.outdated])
+    for (const x of ids) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed', defer: 'deferred' }[command], o.why, [...s.list, ...s.outdated], undefined, o.until)
     return `${o._.slice(1).join(', ')}: ${command}`
   }
   if (command === 'look') return look(s, sides(o.sides))
@@ -373,10 +395,13 @@ if (isMain(import.meta.url)) cli((argv) => {
     const looked = sides(o.looked)
     for (const side of looked) if (!SIDES[side]) throw new Error(`--looked: no perspective "${side}"`)
     const commit = git(['rev-parse', 'HEAD']).trim()
+    const run = load('autopilot', null)
     const dropped = entries.filter((x) => x?.dropped !== undefined)
     const { added, refused, kept } = locked('opportunities', ROOT, () => {
       const kept = backlog()
-      const said = admit(entries.filter((x) => !dropped.includes(x)), { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c })
+      const said = admit(entries.filter((x) => !dropped.includes(x)), { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c, from: run ? { run: run.started, ...(run.goal ? { goal: run.goal } : {}) } : { session: true } })
+      // What scripts find has no day of its own; from now on the first one is kept, as long as it is found.
+      kept.first = Object.fromEntries(s.list.filter((x) => !x.idea).slice(0, 200).map((x) => [x.id, kept.first[x.id] ?? new Date().toISOString()]))
       for (const x of dropped) {
         const because = badDrop(x)
         if (because) { said.refused.push({ title: x.title ?? '(no title)', because: [because] }); continue }
@@ -411,10 +436,10 @@ if (isMain(import.meta.url)) cli((argv) => {
     ...s.list.map(row), ...s.outdated.map((x) => `${x.id}    -  NO LONGER TRUE  ${x.title}: ${x.outdated[0]}`),
     ...Object.entries(s.decisions).filter(([, d]) => ['dismissed', 'done'].includes(d.state)).map(([key, d]) => `${key}    -  ${d.state} ${d.at?.slice(0, 10) ?? ''}  ${d.title ?? d.kind}${d.why ? ` - ${d.why}` : ''}`),
   ].join('\n') || 'empty'
-  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, backlog, export, import')
+  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, defer, prefer, backlog, export, import')
   if (o.json) return JSON.stringify(s.list, null, 1)
   const shown = o.all ? s.list : top(s.list)
-  const answered = Object.values(s.decisions).filter((d) => !['run', 'look'].includes(d.by) && d.state !== 'blocked')
+  const answered = Object.values(s.decisions).filter((d) => !['run', 'look'].includes(d.by) && !['blocked', 'deferred'].includes(d.state))
   return [
     ...shown.map(row),
     s.list.length > shown.length ? `... ${s.list.length - shown.length} more with --all` : '',

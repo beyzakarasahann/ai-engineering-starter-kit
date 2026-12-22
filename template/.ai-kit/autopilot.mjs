@@ -68,6 +68,7 @@ export function brake(run, now = Date.now(), steps = stepsOf()) {
 export function ineligible(x, run, c = config(), attempts = readLog('attempts')) {
   const l = run.limits
   if (run.tasks.some((t) => t.id === x.id)) return 'was already worked on in this run'
+  if (x.state === 'deferred') return `was put off by the owner${x.because ? `: ${x.because}` : ''}`
   if (x.state === 'blocked') return `is blocked: ${x.because ?? 'no reason given'}`
   const yes = run.accepted.includes(x.id)
   if (l.mode === 'discovery') return 'the mode is discovery'
@@ -104,6 +105,7 @@ export function pick(list, run, c = config()) {
     // What the owner's words are about goes first; a much better entry of another side still wins.
     * (sides.includes(sideOf(x.kind)) ? 1.8 : 1)
     * (needed.includes(x.id) ? 3 : 1)
+    * ({ high: 4, low: 0.25 }[x.wanted] ?? 1)
     * (run.accepted.includes(x.id) ? 1000 : 1)
   const best = open.sort((a, b) => weight(b) - weight(a))[0] ?? null
   return (best?.first && open.find((x) => x.id === best.first)) || best
@@ -276,7 +278,7 @@ function finish(run, stop, code = 1) {
   const l = run.limits
   const open = run.tasks.find((t) => t.id === run.open)
   const unproved = finished(run, 'done').flatMap((t) => t.criteria.filter((k) => k.result !== 'proved').map((k) => `${t.id} "${k.text}": ${k.result}${k.how ? `, ${k.how}` : ''}`))
-  const rest = s.list.filter((x) => !run.tasks.some((t) => t.id === x.id) && x.state !== 'blocked')
+  const rest = s.list.filter((x) => !run.tasks.some((t) => t.id === x.id) && !['blocked', 'deferred'].includes(x.state))
   const next = rest[0]
   const within = rest.find((x) => !ineligible(x, run))
   const now = snapshot()

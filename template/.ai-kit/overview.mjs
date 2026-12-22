@@ -4,9 +4,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { backlog, basisOf } from './backlog.mjs'
+import { backlog, gradeOf, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
-import { survey } from './discover.mjs'
+import { brief, effortOf, fromIdeas, sideOf, specification, survey } from './discover.mjs'
 import { checkCost, sessions, sessionsDir } from './efficiency.mjs'
 import { main as evaluate } from './evaluate.mjs'
 import { behaviour, engine, look, told } from './evolve.mjs'
@@ -22,17 +22,17 @@ import { confidence, lessons } from './memory.mjs'
 import { worktrees } from './parallel.mjs'
 import { current, roadmap, states } from './roadmap.mjs'
 import { KIT_SKILLS, installed } from './skills.mjs'
-import { currentBranch, load, readLog, slug } from './state.mjs'
+import { currentBranch, load, readLog, slug, views } from './state.mjs'
 import { performance } from './team.mjs'
 import { reserve } from './time.mjs'
 
 const LONG = 600
 const parse = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
 /** No secrets, no home folder, no endless texts. Applied to everything, also to names. */
-export function clean(v) {
-  if (typeof v === 'string') { const t = redact(v).replaceAll(homedir(), '~'); return t.length > LONG ? `${t.slice(0, LONG - 3)}...` : t }
-  if (Array.isArray(v)) return v.map(clean)
-  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v
+export function clean(v, long = LONG) {
+  if (typeof v === 'string') { const t = redact(v).replaceAll(homedir(), '~'); return t.length > long ? `${t.slice(0, long - 3)}...` : t }
+  if (Array.isArray(v)) return v.map((x) => clean(x, long))
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, long)])) : v
 }
 const lastOf = (attempts) => [...new Map(attempts.map((a) => [a.id, a])).values()]
 const tried = (a) => ({ failed: (a.tries ?? []).filter((t) => t.failed).length, first: a.state === 'done' && a.tries?.length === 1 })
@@ -43,7 +43,7 @@ const tried = (a) => ({ failed: (a.tries ?? []).filter((t) => t.failed).length, 
 const taskOf = (a) => ({
   id: a.id, title: a.title, kind: a.kind, state: a.state, by: a.by === 'session' ? 'session' : 'run', at: a.at ?? a.ended ?? a.started, minutes: a.minutes ?? null, expected: a.expected ?? null, effort: a.effort ?? null,
   lines: a.lines ?? null, files: (a.files ?? []).slice(0, 8), why: a.why ?? null, needs: a.needs ?? null, tries: (a.tries ?? a.attempts ?? []).map((t) => ({ did: t.did, failed: t.failed ?? null, type: t.type ?? null })), ...tried({ ...a, tries: a.tries ?? a.attempts }),
-  level: a.level ?? null, skills: a.skills ?? [], checked: a.checked ?? null, commits: (a.commits ?? []).map((c) => String(c).slice(0, 8)), useful: a.useful ?? null, missing: a.missing ?? null,
+  level: a.level ?? null, skills: a.skills ?? [], checked: a.checked ?? null, measured: a.measured ?? null, commits: (a.commits ?? []).map((c) => String(c).slice(0, 8)), useful: a.useful ?? null, missing: a.missing ?? null,
 })
 function runNow(cwd) {
   const run = load('autopilot', null, cwd)
@@ -75,9 +75,9 @@ export function now(cwd = ROOT, c = config()) {
   return {
     project: { name: basename(cwd), path: cwd, branch: currentBranch(cwd), base: c.base, ahead: Number(git(['rev-list', '--count', `${c.base}..HEAD`], { cwd, allowFail: true }).trim() || 0), changed, commit: git(['log', '-1', '--format=%h %s'], { cwd, allowFail: true }).trim(), version: manifest?.version ?? null, components: manifest?.components ?? [] },
     health: diagnose(cwd), checks: checks(cwd, c), standing: standing(cwd), run: runNow(cwd),
-    last: last && { goal: last.goal, stop: last.stop, started: last.started, ended: last.ended, mode: last.limits?.mode, tasks: last.tasks.map(taskOf), report: last.report?.split('\n') ?? [] },
+    last: last && { goal: last.goal, stop: last.stop, started: last.started, ended: last.ended, mode: last.limits?.mode, minutes: Math.max(0, Math.round(clock(last, { cwd }).active)), tasks: last.tasks.map(taskOf), report: last.report?.split('\n') ?? [] },
     // What a start asks for is decided there and by the owner; the page only writes the sentence.
-    start: { mode: c.autonomy.mode, minutes: c.autonomy.maxMinutes, longest: c.autonomy.maxSessionMinutes, kinds: c.autonomy.kinds, scope: c.autonomy.scope, protect: c.autonomy.protect, risk: c.autonomy.maxRisk, words: (() => { try { return describe(limitsOf(c.autonomy, {})) } catch (error) { return error.message } })() },
+    start: { mode: c.autonomy.mode, minutes: c.autonomy.maxMinutes, longest: c.autonomy.maxSessionMinutes, kinds: c.autonomy.kinds, scope: c.autonomy.scope, protect: c.autonomy.protect, risk: c.autonomy.maxRisk, web: !!c.discovery.web, self: Object.keys(c.evolution.allow).length > 0, words: (() => { try { return describe(limitsOf(c.autonomy, {})) } catch (error) { return error.message } })() },
     counts: { done: attempts.filter((a) => a.state === 'done').length, tasks: attempts.length, lessons: lessons(cwd, c).length, waiting: attempts.filter((a) => a.state === 'blocked' && a.needs).length },
     recent: attempts.slice(-6).reverse().map(taskOf),
   }
@@ -85,25 +85,83 @@ export function now(cwd = ROOT, c = config()) {
 
 /* ---------- Direction ---------- */
 
-export function opportunities(cwd = ROOT, c = config()) {
+/** Ten headings for a reader. The kinds behind them are those of the backlog. */
+export const AREAS = { 'Product opportunities': ['new feature'], Innovation: ['innovation'], 'Interface and experience': ['user experience', 'accessibility'], 'Functional gaps': ['missing functionality', 'incomplete workflow'], Architecture: ['architecture', 'maintainability'], Performance: ['performance'], Reliability: ['reliability', 'bug'], Simplification: ['simplification'], Automation: ['automation'] }
+const SIDE = { product: 'Functional gaps', innovation: 'Innovation', experience: 'Interface and experience', architecture: 'Architecture', performance: 'Performance', reliability: 'Reliability', simplification: 'Simplification' }
+const OWN = 'Self-improvement'
+export const areaOf = (kind) => Object.keys(AREAS).find((a) => AREAS[a].includes(kind)) ?? SIDE[sideOf(kind)] ?? 'Reliability'
+const month = (at) => String(at).slice(0, 7)
+/**
+ * Everything that was found, open or answered, from the backlog and the records of the work. about: the product or the
+ * kit itself. What nobody rated or measured stays null.
+ */
+export function discoveries(cwd = ROOT, c = config()) {
   const s = survey({ c })
-  const { decisions, ideas, looked } = backlog(cwd)
+  const attempts = readLog('attempts', cwd)
+  const seen = views(cwd)
+  const thought = load('reasoning', { items: {} }, cwd).items ?? {}
+  const live = new Map([...s.list, ...s.outdated.map((x) => ({ ...x, gone: x.outdated[0] }))].map((x) => [x.id, x]))
+  const ended = fromIdeas(s.ideas).filter((x) => !live.has(x.id))
+  // Counted by a script and answered: only the answer is left of it.
+  const answered = Object.entries(s.decisions).filter(([id, d]) => !live.has(id) && !s.ideas[id] && d.title).map(([id, d]) => ({ id, kind: d.kind, title: d.title, files: d.files ?? [], items: [], bare: true }))
+  const list = [...live.values(), ...ended, ...answered].map((x) => {
+    const d = s.decisions[x.id]
+    const i = x.idea
+    const mine = attempts.filter((a) => a.id === x.id)
+    const choice = thought[x.id]?.rounds?.at(-1)?.draft
+    const measured = mine.at(-1)?.measured ?? null
+    return {
+      id: x.id, about: 'product', title: x.title, area: areaOf(x.kind), kind: x.kind, text: i ? i.problem : x.items[0] ?? null, solution: i?.solution ?? null, who: i?.who ?? null,
+      grade: x.bare ? null : gradeOf(x), at: i?.at ?? s.first[x.id] ?? null, from: i?.from ?? null, state: x.gone ? 'outdated' : stateOf(d) ?? 'open', gone: x.gone ?? null, why: d?.why ?? null, by: d ? d.by ?? 'owner' : null, decided: d?.at ?? null, until: d?.until ?? null, agreed: !!d?.agreed,
+      evidence: i ? i.evidence.map((e) => ({ ref: e.at ?? e.seen ?? e.run ?? `not found in ${e.in ?? 'the code'}`, text: e.has ?? e.absent, says: e.says ?? null })) : x.items.slice(0, 6).map((t) => ({ ref: null, text: t, says: null })), outside: i?.outside ?? [],
+      pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
+      ratings: i ? { value: i.value, impact: i.impact, innovation: i.innovation, technical: i.technical, effort: i.effort } : x.bare ? null : { effort: effortOf(x) }, risk: x.risk ?? i?.risk ?? null, sure: x.sure ?? null, score: x.score ?? null, wanted: x.wanted ?? null, first: x.first ?? null,
+      instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null,
+      files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone,
+    }
+  })
+  const own = selfFound(cwd, c, attempts)
   const u = understanding(answers(cwd, '', c))
+  const all = [...list, ...own]
+  const months = {}
+  const add = (at, k) => { if (at) (months[month(at)] ??= { found: 0, kept: 0, rejected: 0, givenUp: 0, seen: 0 })[k]++ }
+  for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.work.at(-1)?.useful?.seen) add(x.work.at(-1).at, 'seen') }
+  const rank = (x) => (x.score ?? -1) + (['done', 'dismissed'].includes(x.state) ? -1000 : 0) + ({ high: 500, low: -500 }[x.wanted] ?? 0)
   return {
-    list: s.list.slice(0, 60).map((x) => ({ id: x.id, title: x.title, kind: x.kind, side: x.side, score: x.score, risk: x.risk, state: x.state ?? 'open', because: x.because ?? null, files: x.files.slice(0, 6), found: x.items.slice(0, 5), basis: x.idea ? basisOf(x.idea) : 'counted', idea: x.idea ? Object.fromEntries(['who', 'problem', 'solution', 'instead', 'nothing', 'success', 'mustNot', 'unsure', 'value', 'impact', 'effort', 'assumes', 'test'].map((k) => [k, x.idea[k] ?? null])) : null })),
-    more: Math.max(0, s.list.length - 60), outdated: s.outdated.map((x) => ({ id: x.id, title: x.title, why: x.outdated[0] })),
-    answered: Object.entries(decisions).filter(([, d]) => ['done', 'dismissed'].includes(d.state)).map(([id, d]) => ({ id, title: d.title ?? d.kind, state: d.state, by: d.by ?? 'owner', why: d.why ?? null, at: d.at })).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 60),
-    looked: Object.entries(looked).map(([side, l]) => ({ side, at: l.at })), ideas: Object.keys(ideas).length,
+    list: all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at))).slice(0, 300), total: all.length, areas: [...Object.keys(AREAS), OWN],
+    months: Object.entries(months).sort().slice(-12).map(([from, m]) => ({ from, ...m })), looked: Object.entries(s.looked).map(([side, l]) => ({ side, at: l.at })),
     product: [...u.known.map((x) => ({ question: QUESTIONS[x.key], answer: x.answer })), ...u.open.map((x) => ({ question: QUESTIONS[x.key], answer: null, outdated: x.outdated }))],
   }
+}
+/** What the kit found about its own way of working, from the store of evolve.mjs. */
+function selfFound(cwd, c, attempts) {
+  const items = Object.values(load('evolution', {}, cwd).items ?? {})
+  const base = { about: 'kit', area: OWN, solution: null, who: null, from: null, gone: null, by: null, until: null, agreed: false, outside: [], pictures: [], ratings: null, risk: null, sure: null, score: null, wanted: null, first: null, instead: null, options: [], nothing: null, success: null, mustNot: [], unsure: null, assumes: [], test: null, despite: null, files: [], measured: null, spec: false }
+  const proof = (list) => (list ?? []).slice(0, 8).map((text) => ({ ref: null, text, says: null }))
+  const tried = (x) => { try { return x.trials?.length || x.state === 'active' ? told(behaviour({ trials: [], history: [], versions: [], ...x }, attempts, c)) : null } catch { return null } }
+  return [
+    ...look(cwd, c).map((o) => ({ ...base, id: o.id, kind: o.kind, title: o.what, text: o.why ?? null, grade: 'observed', at: null, state: 'open', why: null, decided: null, evidence: proof(o.evidence), work: [], command: null })),
+    ...items.map((x) => ({ ...base, id: x.id, kind: x.kind, title: x.name ?? x.what, text: x.what, grade: 'observed', at: x.history?.[0]?.at ?? null, state: x.state, why: x.history?.at(-1)?.why ?? null, decided: x.history?.at(-1)?.at ?? null, solution: x.versions?.at(-1)?.why ?? null, evidence: proof(x.evidence), work: [], measured: tried(x), command: x.state === 'active' ? `node .ai-kit/evolve.mjs rollback ${x.id} --why "..."` : ['candidate', 'evaluated'].includes(x.state) ? `node .ai-kit/evolve.mjs show ${x.id}` : null })),
+  ].filter((x, i, l) => l.findIndex((y) => y.id === x.id) === i)
+}
+/** The complete task text of one entry, as an agent gets it. */
+export function spec(cwd = ROOT, c = config(), id = '') {
+  const s = survey({ c })
+  const x = s.list.find((y) => y.id === id)
+  if (!x) throw new Error('there is no open entry of this name')
+  return { id, text: brief(x, s), thinking: specification(x, s).thinking }
 }
 export function tasks(cwd = ROOT) {
   const all = lastOf(readLog('attempts', cwd))
   const branch = slug(currentBranch(cwd))
   const plan = load(`plans/${branch}`, null, cwd)
   const work = load(`work/${branch}`, null, cwd)
+  const { ideas } = backlog(cwd)
+  const pairs = Object.values(load('views', {}, cwd).work ?? {}).flatMap((w) => Object.values(w)).filter((v) => v.before?.shot && v.after?.shot)
+  // A picture belongs to the task that was in work when it was taken.
+  const shots = (a) => pairs.filter((v) => { const end = Date.parse(a.at); const t = Date.parse(v.after.at); return t <= end && t >= end - ((a.minutes ?? 0) + 5) * 60_000 }).slice(0, 2).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path) }))
   return {
-    list: all.slice(-150).reverse().map(taskOf), total: all.length, work: work?.id ? { id: work.id, title: work.title, kind: work.kind, started: work.started } : null,
+    list: all.slice(-150).reverse().map((a) => ({ ...taskOf(a), pictures: shots(a), idea: ideas[a.id] ? { problem: ideas[a.id].problem, solution: ideas[a.id].solution, who: ideas[a.id].who } : null })), total: all.length, sessions: readLog('autopilot', cwd).slice(-20).reverse().map((r) => ({ at: r.at, minutes: r.minutes, done: r.done, blocked: r.blocked, mode: r.mode, stop: r.stop })), work: work?.id ? { id: work.id, title: work.title, kind: work.kind, started: work.started } : null,
     pictures: Object.values(Object.assign({}, ...Object.values(load('views', {}, cwd).work ?? {}))).filter((v) => v.before?.shot && v.after?.shot).slice(-12).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path), at: v.after.at })),
     plan: plan ? { goal: plan.goal, steps: plan.steps.map((s) => ({ id: s.id, do: s.do, done: !!s.finished, out: s.work?.state === 'out', after: s.after ?? [], check: s.check ?? s.manual ?? null })) } : null,
   }
@@ -273,13 +331,13 @@ export function capabilities(cwd = ROOT, c = config()) {
 }
 
 /** Every part the page can ask for. */
-export const SECTIONS = { now, opportunities, tasks, agents, project, memory, improvement, experiments, skills, analytics, settings, capabilities }
-export function section(name, cwd = ROOT) {
+export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, improvement, experiments, skills, analytics, settings, capabilities }
+export function section(name, cwd = ROOT, id = undefined) {
   if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
   // Damaged settings must not take the page away: it is the place where one sees that they are damaged.
   let c = DEFAULTS
   try { c = config(cwd) } catch { /* shown under settings and health */ }
-  return clean({ part: name, at: new Date().toISOString(), data: SECTIONS[name](cwd, c) })
+  return clean({ part: name, at: new Date().toISOString(), data: SECTIONS[name](cwd, c, id) }, name === 'spec' ? 20_000 : LONG)
 }
 /** Changes when a record of the kit does. Cheap enough to ask for every few seconds. */
 export function stamp(dir) { try { return ['', '/autopilot.json', '/autopilot-steps', '/attempts.jsonl', '/evolution.json', '/opportunities.json'].map((f) => { try { return Math.round(statSync(`${dir}${f}`).mtimeMs) } catch { return 0 } }).join('-') } catch { return '' } }

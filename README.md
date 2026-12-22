@@ -209,9 +209,15 @@ Run history, plans, decisions, cases and what was learned are inside `.git`, on 
 `node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints them for another clone, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
 
 ### See it: `/dashboard`
-Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/dashboard.mjs open` in a terminal. A page opens in your browser for the project you are in: what is running and how much time is left, tasks, agents, opportunities, the objective, skills, memory, experiments, self-improvement, measurements, every capability with its state, settings and permissions. One small server on your computer serves all projects; the page has a list to change between them.
+Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/dashboard.mjs open` in a terminal. A page opens in your browser for the project you are in, in English or Turkish:
 
-It shows only what is recorded, and says "not measured" for the rest. It can pause and stop an autonomous session. To start one, it writes the sentence for you to paste: your yes stays in Claude Code. How it is protected and what it cannot do: [the README in your project](template/.ai-kit/README.md#a-page-that-shows-it).
+- **Home**: write what should get better, choose how long, say how far it may go, press Start. While it works: what it does now, how much time is left, what is finished; Pause and Stop.
+- **Discoveries**: what is worth improving, why, how sure that is, and what became of it. Say no or "not now" on the page; for a yes you copy one line.
+- **Work history**: what changed in the product, with pictures from before and after where there are some.
+- **Learning**: what it keeps in mind, and how it changed its own way of working.
+- **Settings**: what it may do and what it never does. Everything technical is one step further, under "Advanced".
+
+One small server on your computer serves all projects; choose the project at the top. The page shows only what is recorded. Your yes stays in Claude Code: to start work, the page writes the sentence and you paste it. How it is protected and what it cannot do: [the README in your project](template/.ai-kit/README.md#a-page-that-shows-it).
 
 ### Let it develop
 1. Say once what it may do, in `.ai-kit/config.json`, and commit that:

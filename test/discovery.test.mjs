@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
-import { admit, refusals, twin, untrue, worth } from '../template/.ai-kit/backlog.mjs'
+import { admit, gradeOf, refusals, stateOf, twin, untrue, worth } from '../template/.ai-kit/backlog.mjs'
 import { choose, fromIdeas, prompt, rank, specification } from '../template/.ai-kit/discover.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
 import { leads, profile, select } from '../template/.ai-kit/perspectives.mjs'
@@ -170,6 +171,39 @@ test('installed: look, propose, answer, do; the project stays untouched and noth
   assert.match(hand([{ ...IDEA, title: 'Order can be cancelled' }]).out, /refused[\s\S]*said no: shops want/)
   assert.match(d('next', '--count', '0').out, /--count/)
 }))
+test('installed: put off until a day, first and last; a place at the front needs the owner', () => using(SHOP, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const d = (...args) => r.node('.ai-kit/discover.mjs', args)
+  const id = /added +(\w{8})/.exec(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([IDEA])).out)[1]
+  assert.equal(d('defer', id).code, 2, 'a reason')
+  assert.equal(d('defer', id, '--why', 'x', '--until', 'soon').code, 2)
+  assert.equal(d('dismiss', id, '--why', 'x', '--until', '2999-01-01').code, 2)
+  d('defer', id, '--why', 'after the season', '--until', '2999-01-01')
+  assert.doesNotMatch(d('next').out, /# Cancel an order/)
+  assert.match(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([{ ...IDEA, title: 'Order can be cancelled' }])).out, /put off/)
+  d('defer', id, '--why', 'after the season', '--until', '2020-01-01')
+  assert.match(d('next').out, /# Cancel an order/, 'its day has come')
+  assert.equal(d('prefer', id, 'highest').code, 2)
+  const asAgent = spawnSync('node', ['.ai-kit/discover.mjs', 'prefer', id, 'high'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CLAUDECODE: '1' } })
+  assert.notEqual(asAgent.status, 0)
+  assert.equal(d('prefer', id, 'high').code, 0)
+  assert.match(d().out, /wanted first/)
+}))
+test('order: what the owner wants first or last moves the list; what was put off is not taken', () => {
+  const x = (id, more = {}) => ({ id, kind: 'new feature', title: id, files: [], items: [], idea: { ...IDEA, basis: 'evidence', ...more } })
+  const order = (wanted, decisions = {}) => rank([x('a'), x('b', { value: 1, impact: 1 })], { q: NONE, c: DEFAULTS, wanted, decisions })
+  assert.deepEqual(order({}).map((y) => y.id), ['a', 'b'])
+  assert.deepEqual(order({ b: 'high' }).map((y) => y.id), ['b', 'a'])
+  assert.deepEqual(order({ a: 'low' }).map((y) => y.id), ['b', 'a'])
+  const off = { a: { state: 'deferred' } }
+  assert.deepEqual(choose(order({}, off), { count: 5 }).map((y) => y.id), ['b'])
+  assert.equal(stateOf({ state: 'deferred', until: '2030-01-02' }, '2030-01-01'), 'deferred')
+  assert.equal(stateOf({ state: 'deferred', until: '2030-01-02' }, '2030-01-02'), undefined)
+  assert.equal(stateOf({ state: 'deferred' }, '2030-01-02'), 'deferred')
+  assert.equal(gradeOf({ kind: 'duplicate' }), 'code-supported')
+  assert.equal(gradeOf({ idea: { basis: 'speculative', evidence: [{ seen: 'x' }] } }), 'speculative')
+})
 test('installed: a false statement of the project is found, one of the kit itself is not its owner\'s work', () => using({ 'README.md': 'See `src/gone.js` for details.\n', 'src/a.js': 'export const a = 1\n' }, (r) => {
   // Without hooks there is no .claude/settings.json, which the kit's README names.
   r.kit('install', '--without', 'guard,session,auditor')

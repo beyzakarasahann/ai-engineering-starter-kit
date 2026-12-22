@@ -4,18 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Engineering control center</title>
+<title>Dashboard</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<a class="skip" href="#content">Skip to the content</a>
-<header class="bar">
-  <button id="menu" class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-  <label class="project"><span class="quiet">Project</span><select id="project" aria-label="Project"></select></label>
-  <p id="live" class="live" role="status"></p>
+<a class="skip" id="skip" href="#content" >Skip to the content</a>
+<header>
+  <div class="bar"><select id="project" aria-label="Project"></select><button id="language" type="button" class="plain"></button></div>
+  <nav id="nav" aria-label="Pages"></nav>
 </header>
-<nav id="nav" aria-label="Sections"></nav>
+<p id="live" class="live" role="status"></p>
 <main id="content" tabindex="-1"></main>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
