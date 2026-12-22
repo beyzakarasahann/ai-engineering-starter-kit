@@ -227,3 +227,9 @@ test('end: records what helped and what did not, drops the other states and free
   run('end')
   assert.equal(readLog('loops', r.dir)[1].met, false)
 }))
+
+test('verdict: a target that is reached by less than the noise is not reached', () => {
+  const rounds = (score) => ({ score: 's', better: 'lower', target: 100, gain: 5, max: 5, rounds: [101, score].map((x, n) => ({ n, score: x, passed: true, weakened: [], at: new Date().toISOString() })) })
+  assert.deepEqual([verdict(rounds(100)).stop, decision(rounds(100)).startsWith('REJECT')], [false, true])
+  assert.deepEqual([verdict(rounds(95)).why, decision(rounds(95))], ['the criteria are met', 'KEEP'])
+})

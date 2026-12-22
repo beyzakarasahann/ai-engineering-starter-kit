@@ -58,7 +58,7 @@ export function verdict(loop) {
   const now = loop.rounds.at(-1)
   const top = best(loop)
   const unread = loop.review && now.n > 0 && !now.findings
-  const reached = !unread && !(loop.review && !now.n) && counts(now) && (!loop.score || (loop.target !== null && now.score !== null && (loop.better === 'lower' ? now.score <= loop.target : now.score >= loop.target)))
+  const reached = !unread && !(loop.review && !now.n) && counts(now) && (!loop.score || (top === now && loop.target !== null && now.score !== null && (loop.better === 'lower' ? now.score <= loop.target : now.score >= loop.target)))
   if (reached) return { stop: true, why: 'the criteria are met' }
   if (unread && counts(now)) return { stop: false, why: 'somebody who did not write it has to look at this round first (findings)' }
   if (loop.minutes && Date.now() - Date.parse(loop.rounds[0].at) >= loop.minutes * 60_000) return { stop: true, why: `the ${loop.minutes} minutes are used` }

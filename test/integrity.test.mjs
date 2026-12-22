@@ -279,3 +279,18 @@ test('command: exit codes, and a declared reason of ten characters that only CI 
     assert.match(out, /^BLOCKED {3}src\/a\.js: looks like a AWS key$/m)
   }
 }))
+
+test('redact: the body of a private key, a Turkish password and an @ in a password do not stay', () => {
+  const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'
+  const [begin, end] = ['BEGIN', 'END'].map((w) => `-----${w} RSA PRIVATE ` + 'KEY-----')
+  for (const [text, clean] of [[`a\n${begin}\n${body}\n${body}\nAb==\n${end}\nb`, 'a\n***\nb'], [`${begin}\n${body}\n${body}`, '***'], [`${begin} is the first line`, '*** is the first line']]) assert.equal(redact(text), clean)
+  assert.deepEqual(['şifre: gizli', 'Şifre=gizli', 'ŞİFRE=gizli', 'db_şifre=gizli'].filter((t) => redact(t).includes('gizli')), [])
+  assert.equal(redact('postgres://u:p@ss@host/x and https://host/a@b'), 'postgres://***@host/x and https://host/a@b')
+})
+test('inspect: a limit that stays high hides none that sinks, and testTimeout is a timeout', () => {
+  const weak = (path, removed, added) => inspect([], { [path]: { removed, added } }).weakened
+  assert.deepEqual(weak('vitest.config.ts', ['{ branches: 80, lines: 90 }'], ['{ branches: 10, lines: 90 }']), ['vitest.config.ts: coverage threshold 80 -> 10'])
+  assert.deepEqual(weak('vitest.config.ts', ['branches: 80,', 'lines: 90,'], ['branches: 80,']), ['vitest.config.ts: coverage threshold 90 -> removed'])
+  assert.deepEqual(weak('vitest.config.ts', ['{ branches: 80, lines: 90 }'], ['{ lines: 90, branches: 81 }']), [])
+  assert.equal(weak('jest.config.js', ['testTimeout: 5'], ['testTimeout: 50']).length, 1)
+})

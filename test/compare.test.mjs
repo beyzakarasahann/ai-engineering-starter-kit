@@ -255,3 +255,10 @@ test('judgement: twelve findings count, and a bad one after them is refused all 
   assert.ok(many.findings.every((f) => f.what === 'adds twice'))
   assert.throws(() => judged({ findings: [...times(12, finding()), finding({ at: '' })] }), /needs "at" and "what"/)
 })
+
+test('weigh: a gain and a loss of the same weight are no equality, and 0.05 is none wherever it lies', () => {
+  const five = (o) => Array.from({ length: 5 }, () => ({ correct: 1, accepted: 1, ...o }))
+  const r = weigh(five({ first: 1, quality: 0, minutes: 1 }), five({ first: 0, quality: 1, minutes: 9 }), { paired: true })
+  assert.deepEqual([r.verdict, /first got better and quality worse/.test(r.why)], ['inconclusive', true])
+  for (const [a, b] of [[0.95, 1], [0.85, 0.9], [0.45, 0.5]]) assert.notEqual(weigh(five({ correct: a }), five({ correct: b }), { paired: true }).verdict, 'worse')
+})

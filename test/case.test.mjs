@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { badSource, gaps, main, show } from '../template/.ai-kit/case.mjs'
-import { load, readLog, save } from '../template/.ai-kit/state.mjs'
+import { load, readLog, save, shortId } from '../template/.ai-kit/state.mjs'
 import { using } from './helpers.mjs'
 
 const claim = (n, more = {}) => ({ n, text: `text ${n}`, predicts: `sign ${n}`, ...more })
@@ -159,4 +159,20 @@ test('case main: fifty cases are kept, and the oldest makes room', (t) => using(
   assert.deepEqual([full.length, full[0]], [50, 'old0'])
   const over = ids(50)
   assert.deepEqual([over.length, over[0], over.at(-1)], [50, 'old1', full.at(-1)])
+}))
+
+test('case: a source names lines that exist, from the first to the last', () => using({ 'a.txt': 'one\ntwo\n' }, (r) => {
+  assert.deepEqual(['a.txt:1', 'a.txt:2', 'a.txt:1-2'].map((s) => badSource(s, r.dir)), [null, null, null])
+  for (const s of ['a.txt:0', 'a.txt:3', 'a.txt:1-9', 'a.txt:2-1']) assert.match(badSource(s, r.dir) ?? 'accepted', /^a\.txt has no line/, s)
+}))
+test('case: the oldest is dropped, also when the new id has only digits', () => using({ 'a.txt': '1\n' }, (r) => {
+  const cases = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`a${String(i).padStart(7, '0')}`, { id: `a${String(i).padStart(7, '0')}`, question: 'q', at: new Date(1e12 + (50 - i) * 1000).toISOString(), claims: [], evidence: [], views: [] }]))
+  save('cases', { current: null, cases }, r.dir)
+  let n = 0
+  while (!/^[1-9]\d{7}$/.test(shortId(`q${2e12 + n}`))) n++
+  const now = Date.now
+  Date.now = () => 2e12 + n
+  try { assert.match(main(['open', 'q'], r.dir), /^case [1-9]\d{7}: q/) } finally { Date.now = now }
+  const left = load('cases', null, r.dir).cases
+  assert.deepEqual([Object.keys(left).length, !!left.a0000049, !!left.a0000048], [50, false, true])
 }))

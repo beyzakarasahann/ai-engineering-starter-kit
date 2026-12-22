@@ -63,7 +63,7 @@ function one(name, a, b, o) {
   if (!n) return null
   const [p, q] = [x.map((r) => r[name]), y.map((r) => r[name])]
   const gain = (mean(p) - mean(q)) * (m.up ? 1 : -1)
-  const small = Math.abs(gain) <= (m.rate ? 0.05 : 0.1 * Math.max(Math.abs(mean(q)), 1e-9))
+  const small = Math.abs(gain) <= (m.rate ? 0.05 : 0.1 * Math.max(Math.abs(mean(q)), 1e-9)) + 1e-9
   const by = chance(p, q, o.paired)
   // Equal on average and different in every second task is no equality.
   const split = o.paired && m.rate && p.filter((x, i) => x !== q[i]).length > 0.2 * n
@@ -92,6 +92,8 @@ export function weigh(a, b, { paired = false, priorities = {}, maxChance = 0.1, 
   if (won < 0) return say('worse', `${names(outcome.filter((m) => m.word === 'worse'))} got worse`)
   if (won > 0 && doubt.length) return say('inconclusive', `${names(outcome.filter((m) => m.word === 'better'))} got better, but ${names(doubt)} may have got worse`)
   if (won > 0) return won + cost > 0 ? say('improved', `${names(outcome.filter((m) => m.word === 'better'))} got better${cost < 0 ? `, for more ${names(all.filter((m) => METRICS[m.name].cost && m.word === 'worse'))}` : ''}`) : say('equivalent', 'what was won is not worth what it costs')
+  const [up, down] = ['better', 'worse'].map((w) => outcome.filter((m) => m.word === w))
+  if (up.length && down.length) return say('inconclusive', `${names(up)} got better and ${names(down)} worse, with the same weight: a priority has to say which counts more`)
   const open = outcome.filter((m) => m.word === 'unclear')
   if (open.length) return say('inconclusive', `${Math.min(a.length, b.length)} tasks on each side do not settle ${names(open)}`)
   const full = hard.filter((m) => ['correct', 'accepted'].includes(m.name)).every((m) => m.with === 1 && m.without === 1)

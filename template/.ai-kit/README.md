@@ -13,7 +13,7 @@ Installed by the AI Engineering Starter Kit. `config.json` is yours. The other f
 | Merge | `guard.mjs` lets `gh pr merge <number>` through only with green checks and an approval of exactly this content |
 | Context | start summary from git and the progress file; `node .ai-kit/where.mjs <term or file path>`; the `investigate` skill reads in a separate context; rules load with their `paths:` |
 | Long output | `node .ai-kit/run.mjs <command>` keeps everything in a file only you can read and prints the exit code, the failing lines and the end. The guard judges the command behind it. `verify.mjs` does the same for a failed check |
-| Worktrees | hooks judge the checkout named in their input; a verdict counts while some checkout holds exactly the reviewed content; `node .ai-kit/parallel.mjs [paths]` shows shared files and merge conflicts |
+| Worktrees | hooks judge the checkout named in their input; a verdict counts while some checkout holds exactly the reviewed content; `node .ai-kit/parallel.mjs [paths]` shows shared files and merge conflicts; `--json` for programs |
 
 **Fingerprint**: a hash of every changed code file against `base`. Committing does not change it; editing one line does, and that voids the checks and the review. Receipts are inside `.git`, on this machine only.
 
@@ -63,7 +63,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.maxSteps` | commands and edits of one run | 500 |
 | `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
 | `reasoning.maxSkills`, `reasoning.maxSkillChars` | skills named for one task, and the room they may take together | 3, 7000 |
-| `team.maxAgents`, `team.minGain` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved by the plan's own estimates | 2; 0.25 |
+| `team.maxAgents`, `team.minGain` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved by the plan's own estimates. A lower `minGain` buys time with tokens: in the one comparison made, two agents took about 40% less time and 50% more tokens, with the same result | 2; 0.25 |
 | `team.maxCalls`, `team.maxRetries`, `team.maxMinutes` | agents started for one plan or run; further agents for a step that failed; minutes after which a step is reported as late | 8; 1; 30 |
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
@@ -80,7 +80,7 @@ Each script explains its commands in its first lines.
 
 | Script | Use |
 |---|---|
-| `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`; `backlog`. `perspectives.mjs` and `backlog.mjs` are its parts |
+| `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`; `backlog`; `export` and `import <file>` carry it to another clone, without its yes. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
