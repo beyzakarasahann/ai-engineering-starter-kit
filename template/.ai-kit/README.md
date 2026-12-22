@@ -89,6 +89,7 @@ Each script explains its commands in its first lines.
 
 | Script | Use |
 |---|---|
+| `intent.mjs` | what a short sentence is about: `"<the owner's words>"`; `was <id>` with `right`, `partly` or `wrong`; `measure` |
 | `flow.mjs` | the way through all of these for one piece of work: `begin`, `draft`, `failed`, `done`, `drop`; without a command, what is open here and the one next step |
 | `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`, `defer`, `prefer`; `backlog`; `export` and `import <file>` carry it to another clone, without its yes. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
@@ -127,6 +128,18 @@ Scripts find what can be counted. An agent finds the rest, with the skill `impro
 The rank grows with the square of the gain and falls gently with effort, so a large improvement beats several trifles. Proof is counted by the script. An equal gain ranks higher when it comes from less code. An entry whose proof is no longer true leaves the list by itself.
 
 Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `version`, `id`, `risk`, `needsOwner`, `acceptance` (`check` is a command), `constraints`, `verification` and the finished `prompt`. `needsOwner` is true for high risk and for everything that adds a function, until the entry is accepted. Reading a task changes nothing; `done` and `dismiss` report the result back.
+
+### What a short sentence means
+`intent.mjs "<the owner's words>"` reads English and Turkish, also Turkish typed without its own letters. The session understands the language and knows the conversation; the script adds what only the records know:
+
+- **Which wishes** the sentence holds, in order, and for each the way that exists already: `flow.mjs begin`, a skill, or going on with open work. It plans nothing itself.
+- **What "it" is**: open work of this and other branches, ideas of the backlog, what was finished in the last two weeks.
+- **Whether to ask**: only if nothing or more than one thing fits. Who has said that they want fewer questions gets the latest thing that fits, named; never for deleting, undoing or finishing.
+- **What was not allowed.** Only an order names a push, a merge, publishing, deleting, sending or paying: "merge it" does, "finish the merge dialog" does not. Neither a guess nor anything learned adds one, and a named one still passes the guard and the checks.
+
+A wrong guess: `was <id> wrong --meant simplify` counts it. It changes later answers only as a wish in `memory.mjs feedback '"nicer" means simplify' --said "..."`, and only if the guard heard the owner say it. `measure` counts messages per finished piece of work, questions, wrong guesses and repeated messages, from the records and from the sessions Claude Code keeps of this folder. The words of a sentence are not kept.
+
+It knows words, not meaning: what it does not recognise it calls a guess.
 
 ### One way through
 Everyday work and the tasks of a run take the same way. `flow.mjs begin "<the task>" --files a,b`, or the id of a backlog entry, answers in one go what the other scripts know:
@@ -232,7 +245,7 @@ State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.
 
 - **One server for all projects**, on 127.0.0.1 only. `open` starts it if none runs and adds the project. Each project answers through its own scripts, so different versions of the kit live side by side, and the page keeps no data of its own. It ends an hour after the last look; a visible page counts as looking.
 - **Who may look**: the browser that was opened by the command. The address carries a ticket that works once; the key it is exchanged for stays in that tab, and in a file only your user can read. Pages on the internet and other names for this address are refused. A program that runs as you can read that file, as it can read the records themselves.
-- **Five pages, in English and Turkish.** Home: say what should get better, for how long and how far it may go, and see what it is doing. Discoveries: what it found, why it matters, how sure that is, and what became of it; one view for the product, one for the way the AI works. Work history: what changed, with pictures from before and after where they were taken. Learning: what it keeps in mind, and what it changed in its own way of working. Settings: what it may do, the language, and under "Advanced" every detailed page: tasks, agents, experiments, skills, memory, measurements, capabilities, all settings. The page starts in the language of the browser. What the AI wrote down stays in the language it was written in.
+- **Five pages, in English and Turkish.** Home: say in a sentence what you want, and see what it is taken for and what that does not allow; or let it work by itself, for how long and how far; and see what it is doing. Discoveries: what it found, why it matters, how sure that is, and what became of it; one view for the product, one for the way the AI works. Work history: what changed, with pictures from before and after where they were taken. Learning: what it keeps in mind, and what it changed in its own way of working. Settings: what it may do, the language, and under "Advanced" every detailed page: tasks, agents, experiments, skills, memory, measurements, capabilities, all settings. The page starts in the language of the browser. What the AI wrote down stays in the language it was written in.
 - **What it can do**: pause and stop an autonomous session, and turn a discovery down, put it off, or put it last, through `autopilot.mjs` and `discover.mjs`. All of that holds work back. It cannot start or resume a session, say yes to a discovery, put one first, activate a skill or change a setting: it prints the sentence for that, and the usual question comes where you type it.
 - **What it shows**: records of the kit, without what looks like a secret and without your home folder. No log and no file content. Tokens and times of sessions come from the app's own records, whose format is not documented.
 - "In use" for a capability means that this project has records of it. An effect is named only where records show one.

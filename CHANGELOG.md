@@ -4,6 +4,7 @@ Shown by the installer when an older installation is updated. One section per ve
 
 ## 0.5.0
 In development.
+- `intent.mjs`: what a short sentence is about, in English and Turkish: its wishes, the work "it" can mean, the way that fits, whether a question is needed, and what was not allowed. The first page of `/dashboard` asks for one sentence and shows what it is taken for; time, place and freedom of a longer run are one step further.
 - **`/improve 3h`** is the one way to let it work: say how long, and what matters if you like. It takes the place of `/autopilot`, which the update removes; settings, records and `autopilot.mjs` keep their names. The first time it asks whether it may build or only suggest.
 - `/dashboard`: a local page for the project you are in, in English and Turkish, made for somebody who knows nothing about how the kit works: Home, Discoveries, Work history, Learning, Settings, and every detail under "Advanced". One server for all projects, only on this computer. It can pause and stop a session, turn a discovery down or put it off, and writes the sentence for everything that needs a yes. New component `dashboard`, part of a new installation; an existing one adds it with `update --with dashboard`.
 - `discover.mjs defer <id> --why "..." [--until day]` puts an entry off, `prefer <id> high|normal|low` puts it first or last; `high` asks you. An entry says where it was found and since when.

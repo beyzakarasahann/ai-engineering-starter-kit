@@ -23,6 +23,7 @@ const HOOKS = { guard: [['PreToolUse', 'guard.mjs']], session: [['SessionStart',
 /** What each entry is for, in the words of somebody who does not know the scripts. part: null is always there. */
 export const CAN = [
   ['See what is open and what comes next', 'node .ai-kit/flow.mjs', null, 'flow.mjs'],
+  ['Say in your own words what you want, also short: "go on", "make it faster"', 'node .ai-kit/intent.mjs "<your words>"', null, 'intent.mjs'],
   ['See everything on a page in the browser', '/dashboard', 'dashboard', 'dashboard'],
   ['Find what is worth building, improving or removing', '"what should we improve?"', 'intelligence', 'improve-codebase'],
   ['Design or improve a screen, and look at it', '"improve this page"', 'intelligence', 'design-interface'],
