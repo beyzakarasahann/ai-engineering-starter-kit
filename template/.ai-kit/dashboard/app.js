@@ -25,7 +25,7 @@ function later(part, draw) {
 
 /* ---------- Home ---------- */
 
-const wish = { goal: '', minutes: 60, far: null, folder: '', part: false, agreed: false, sent: false }
+const wish = { meant: null, goal: '', minutes: 60, far: null, folder: '', part: false, agreed: false, sent: false }
 function sentence(d) {
   const goal = (wish.goal.trim() || say.askEmpty).replace(/[\s.]+$/, '').replace(/\s+/g, ' ')
   const m = wish.minutes
@@ -33,21 +33,49 @@ function sentence(d) {
   const limits = [wish.far !== d.start.mode && `mode ${wish.far}`, wish.part && wish.folder.trim() && `only in ${wish.folder.trim().replace(/\/+(\*\*)?$/, '')}/**`].filter(Boolean)
   return `/improve ${goal}${long}${limits.length ? ` (limits: ${limits.join(', ')})` : ''}`
 }
+/** The words go to Claude Code as they were written. Only a run by itself needs its command, because only the owner can start one. */
+const asTyped = () => { const text = wish.goal.trim().replace(/\s+/g, ' '); return wish.meant.wishes.some((w) => w.act === 'run') ? `/improve ${text}` : text }
+async function understand(goal, note) {
+  wish.goal = goal
+  if (!goal.trim()) { note.textContent = say.sayFirst; return }
+  note.textContent = say.loading
+  try { wish.meant = await api(of('/api/intent'), { text: goal }); door.reload(true, true); scrollTo(0, 0) } catch { note.textContent = say.error }
+}
+function meant() {
+  const m = wish.meant
+  const note = h('p', { class: 'quiet', role: 'status' })
+  const heavy = (list) => list.map((x) => say.heavy[x]).join(', ')
+  const change = h('button', { type: 'button', class: 'plain', onclick: () => { wish.meant = null; door.reload(true, true) } }, say.change)
+  return [
+    title(say.understood),
+    h('ul', { class: 'lines' }, m.wishes.map((w) => h('li', {}, h('strong', {}, say.acts[w.act] ?? w.say), m.wishes.length > 1 && h('p', {}, `“${w.say}”`), w.about && h('p', {}, say.about(w.about)), !w.sure && h('p', { class: 'quiet' }, say.unsure)))),
+    h('p', {}, m.wishes.some((w) => w.changes) ? say.mayChange : say.mayRead, ' ', m.yes.length ? say.named(heavy(m.yes)) : say.notNamed, ' ', m.not.length > 0 && say.forbidden(heavy(m.not))),
+    m.known.length > 0 && labelled(say.keepsInMind, m.known.join(' · ')),
+    m.ask ? block(m.ask.why === 'which' ? say.askWhich : say.askWhat, m.ask.choice.length > 0 && h('div', { class: 'actions' }, m.ask.choice.map((x) => h('button', { type: 'button', onclick: () => understand(`${wish.goal.trim().replace(/[\s.!?]+$/, '')}: ${x}`, note) }, x))), h('div', { class: 'actions' }, change), note)
+      : [paste(say.pasteThis, asTyped()), h('p', { class: 'quiet' }, say.pasteWhy), change],
+  ]
+}
 function begin(d) {
   const s = d.start
   const may = s.mode === 'discovery' ? ['discovery'] : ['discovery', s.mode]
   if (!may.includes(wish.far)) wish.far = s.mode
   const again = () => door.reload(true, true)
   if (wish.sent) return [title(say.pasteTitle), paste(wish.copied ? say.paste : say.pasteBy, sentence(d)), h('p', { class: 'waiting', role: 'status' }, say.waiting), h('p', { class: 'quiet' }, say.pasteWhy), h('button', { type: 'button', class: 'plain', onclick: () => { wish.sent = false; again() } }, say.change)]
+  if (wish.meant) return meant()
   const times = [...new Set([30, 60, 180, 300, s.longest].filter((m) => m <= s.longest))].sort((a, b) => a - b)
   if (!times.includes(wish.minutes)) wish.minutes = times[Math.min(1, times.length - 1)]
   const radio = (name, value, now, label, more, set) => h('label', { class: 'choice' }, h('input', { type: 'radio', name, checked: value === now, 'data-id': `${name}-${value}`, onchange: () => { set(value); wish.agreed = false; again() } }), h('span', {}, label, more && h('small', {}, more)))
   const agree = say.agree({ discovery: say.agreeLook, autonomous: say.agreeBuild, assisted: say.agreeYes }[wish.far], wish.part && wish.folder.trim() ? (language.now === 'tr' ? `“${wish.folder.trim()}” içinde` : `in “${wish.folder.trim()}”`) : (language.now === 'tr' ? 'projenin tamamında' : 'in the whole project'))
   const yes = h('span', {}, agree)
   const why = h('p', { class: 'quiet', id: 'why-not', role: 'status' })
-  const go = h('button', { type: 'submit', class: 'main' }, say.start)
+  const note = h('p', { class: 'quiet', role: 'status' })
   return [
-    h('form', { class: 'begin', onsubmit: async (e) => {
+    h('form', { class: 'begin', onsubmit: (e) => { e.preventDefault(); understand(wish.goal, note) } },
+      h('h1', {}, h('label', { for: 'goal' }, say.ask)),
+      !d.last && h('p', { class: 'lead' }, say.what),
+      h('textarea', { id: 'goal', rows: 2, maxlength: 600, placeholder: say.askExample, 'data-id': 'goal', value: wish.goal, oninput: (e) => { wish.goal = e.target.value }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit() } } }),
+      h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.goAhead)), note),
+    h('details', { class: 'small', 'data-id': 'alone' }, h('summary', {}, say.alone), h('form', { class: 'begin', onsubmit: async (e) => {
       e.preventDefault()
       if (wish.part && !wish.folder.trim()) { why.textContent = say.folderNeeds; return }
       if (!wish.agreed) { why.textContent = say.startNeeds; return }
@@ -57,9 +85,7 @@ function begin(d) {
       again()
       scrollTo(0, 0)
     } },
-    h('h1', {}, h('label', { for: 'goal' }, say.ask)),
-    !d.last && h('p', { class: 'lead' }, say.what),
-    h('textarea', { id: 'goal', rows: 2, maxlength: 300, placeholder: say.askExample, 'data-id': 'goal', value: wish.goal, oninput: (e) => { wish.goal = e.target.value }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit() } } }),
+    h('p', { class: 'quiet' }, say.aloneMore),
     h('fieldset', {}, h('legend', {}, say.howLong), h('div', { class: 'row' }, times.map((m) => h('label', { class: 'pill' }, h('input', { type: 'radio', name: 'time', checked: m === wish.minutes, 'data-id': `time-${m}`, onchange: () => { wish.minutes = m } }), h('span', {}, spoken(m)))))),
     h('fieldset', {}, h('legend', {}, say.howFar),
       radio('far', 'discovery', wish.far, say.lookOnly, say.lookOnlyMore, (v) => { wish.far = v }),
@@ -70,7 +96,7 @@ function begin(d) {
       radio('where', 'all', wish.part ? 'some' : 'all', say.everywhere, null, () => { wish.part = false }), radio('where', 'some', wish.part ? 'some' : 'all', say.onlyIn, null, () => { wish.part = true }),
       wish.part && h('input', { class: 'folder', 'aria-label': say.folder, placeholder: say.folder, 'data-id': 'folder', value: wish.folder, onchange: () => { wish.agreed = false; again() }, oninput: (e) => { wish.folder = e.target.value } })),
     h('label', { class: 'choice agree' }, h('input', { type: 'checkbox', checked: wish.agreed, 'data-id': 'agree', onchange: (e) => { wish.agreed = e.target.checked; why.textContent = '' } }), yes),
-    h('div', { class: 'actions' }, go), why),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.start)), why)),
   ]
 }
 function running(r) {
@@ -91,14 +117,14 @@ function running(r) {
   ]
 }
 function home(d) {
-  if (d.run) wish.sent = false
+  if (d.run) { wish.sent = false; wish.meant = null }
   const l = d.last
   const count = (n, text) => (n ? text(n) : say.none)
   return [
     d.run ? running(d.run) : begin(d),
     d.health.some((x) => x.bad) && h('p', { class: 'notice' }, say.repair, ' ', link('settings', say.repairLink)),
-    !d.run && !wish.sent && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
-    !wish.sent && block(say.soFarHere, h('ul', { class: 'doors' },
+    !d.run && !wish.sent && !wish.meant && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
+    !wish.sent && !wish.meant && block(say.soFarHere, h('ul', { class: 'doors' },
       h('li', {}, link('discoveries', say.discoveries), later('discoveries', (x) => h('span', {}, count(x.list.filter((y) => y.about === 'product').length, say.foundN)))),
       h('li', {}, link('history', say.history), h('span', {}, count(d.counts.done, say.doneN))),
       h('li', {}, link('learning', say.learning), h('span', {}, count(d.counts.lessons, say.learnedN))))),

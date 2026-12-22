@@ -15,11 +15,11 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROOT, commonDir, isMain } from './lib.mjs'
-import { SECTIONS, section, stamp } from './overview.mjs'
+import { SECTIONS, clean, section, stamp } from './overview.mjs'
 import { cli } from './state.mjs'
 
 /** Raised when the page or its questions change: a newer kit then replaces a server of an older one. */
-export const EDITION = 1
+export const EDITION = 2
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/advanced.js': 'advanced.js', '/data.js': 'data.js', '/ui.js': 'ui.js', '/words.js': 'words.js', '/charts.js': 'charts.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg' }
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
@@ -132,6 +132,13 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
         const said = await ask(path, ['.ai-kit/autopilot.mjs', action])
         answers.delete(`${path}\0now\0`)
         return send(res, 200, { said: said.trim().slice(0, 300) })
+      }
+      if (route === 'POST /api/intent') {
+        // Only reads: what the words are taken for. Beginning it stays with whoever types them into Claude Code.
+        const text = String((await read(req)).text ?? '').replace(/\s+/g, ' ').trim()
+        if (!text || text.length > 600) return send(res, 400, { error: 'one or two sentences' })
+        const u = JSON.parse(await ask(path, ['.ai-kit/intent.mjs', '--json', '--look', '--text', text]))
+        return send(res, 200, clean({ wishes: u.objectives.map((o) => ({ say: o.say, act: o.act, sure: o.sure, about: o.refers?.title ?? null, changes: o.changes })), yes: u.yes, not: u.not, ask: u.ask && { why: u.ask.why, choice: u.ask.choice.map((x) => x.title) }, known: u.known.map((x) => x.lesson) }))
       }
       if (route === 'POST /api/decide') {
         // A no and a "not now" hold work back. A yes, and a place at the front, are asked for where they are typed.

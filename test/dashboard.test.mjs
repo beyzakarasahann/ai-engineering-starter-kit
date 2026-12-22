@@ -149,6 +149,28 @@ test('the page can turn an idea down, put it off or put it last, and can neither
     assert.match(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([{ ...idea, title: 'Order can be cancelled' }])).out, /said no: shops want/)
   } finally { r.done() }
 })
+test('the page shows what a sentence is taken for, and that begins nothing and leaves no record', async () => {
+  const { ACTS } = await import('../template/.ai-kit/intent.mjs')
+  const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
+  for (const l of Object.keys(WORDS)) assert.deepEqual(Object.keys(WORDS[l].acts).sort(), [...ACTS].sort(), l)
+  const r = repo(APP)
+  try {
+    r.kit('install')
+    r.merged()
+    await up([r.dir], async (s, port, key) => {
+      const [{ id }] = (await ask(port, 'GET', '/api/projects', key)).json()
+      const say = (text, head = key) => ask(port, 'POST', `/api/intent?project=${id}`, { ...head, body: { text } })
+      assert.equal((await say('go on', {})).code, 401)
+      for (const bad of ['', '  ', 'x'.repeat(601), undefined]) assert.equal((await say(bad)).code, 400)
+      const m = (await say('fix the total and add a filter, but do not push')).json()
+      assert.deepEqual([m.wishes.map((w) => w.act), m.yes, m.not, m.ask], [['bug', 'build'], [], ['push'], null])
+      assert.equal((await say('--days')).code, 200, 'words are no options')
+      assert.equal((await say('measure')).json().wishes.length, 1, 'words are no commands')
+      assert.equal((await say('continue')).json().ask.why, 'what')
+    })
+    for (const f of ['intents.jsonl', 'work/main.json']) assert.equal(r.read(`.git/ai-kit-learning/${f}`), null)
+  } finally { r.done() }
+})
 test('both languages say the same things, and the simple pages speak no jargon', async () => {
   const { DETAIL, WORDS } = await import('../template/.ai-kit/dashboard/words.js')
   const shape = (x, at = '') => Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? shape(v, `${at}${k}.`) : [`${at}${k}:${typeof v}${Array.isArray(v) ? v.length : ''}`]))
