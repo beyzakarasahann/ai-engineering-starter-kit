@@ -151,6 +151,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
 | Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |
 | Improve what people see, by looking at the running page before and after | `design-interface` | `interface.mjs` | work on the interface as "done" before somebody looked at this content; a new serious fault as an improvement; a judgement by whoever made it |
+| Know what to read for a task, and what was found out before | all | `context.mjs` | an answer whose sources have changed; more than the budget; private files |
 | Ask how good the evidence itself is | all | `evaluate.mjs` | to call something measured that is only believed; evidence that belongs to other content |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check, changed the measure or left its scope; a gain within the noise; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |

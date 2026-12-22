@@ -6,6 +6,7 @@
 //   node .ai-kit/where.mjs src/orders.py       what is in a file, with line ranges
 //   node .ai-kit/where.mjs DATABASE_URL         anything else: the lines that mention it
 import { config, isCode, isMain, isPrivate, isTest, matches } from './lib.mjs'
+import { answers, knownText } from './context.mjs'
 import { isLivingDoc, tree } from './docs.mjs'
 
 const LIMIT = 8
@@ -106,5 +107,5 @@ export function report(term, repo, c = config()) {
 if (isMain(import.meta.url)) {
   const term = process.argv.slice(2).join(' ').trim()
   if (term.length < 3) { console.error('usage: node .ai-kit/where.mjs <name | endpoint | setting | screen text | file path>'); process.exit(2) }
-  console.log(report(term, tree()))
+  console.log([report(term, tree()), knownText(answers(undefined, term).slice(0, 2))].filter(Boolean).join('\n'))
 }

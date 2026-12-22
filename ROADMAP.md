@@ -101,6 +101,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
 | Advanced Evaluation (phase 9) | `evaluate.mjs`, `hollow` in `state.mjs` | a mistake in a product that `probe` showed and a review had missed; whether people act on what it names; `trust` on a reader |
 | Product and Visual Intelligence (phase 10) | `interface.mjs`, `browser.mjs`, skill `design-interface`, more questions and leads in `perspectives.mjs` | a screen of a product that its owner finds better afterwards; whether the blind reader agrees with people |
+| Context and Knowledge (phase 11) | `context.mjs`, used by `flow.mjs` and `where.mjs` | the share of files its lists named in twenty real tasks of a product; fewer tokens for the same result |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -250,6 +251,11 @@ Not tried: `trust` with a real reader, `trend` and `hold` over weeks. The mistak
 A page with eleven faults put in on purpose: all are named in a real browser, the sound parts beside them are not. The first version measured a phone by letting the browser behave like one. It zoomed out until the page fitted, and a page four times too wide counted as 16 pixels too wide. Now a narrow window is used.
 
 Not tried: the whole loop of the skill on a product, a blind reader with real pictures, a page behind a sign-in, Windows and Linux. Contrast on pictures and gradients is counted and not judged. Movement, focus order and what happens after a click are for whoever looks.
+
+### Phase 11, what was tried
+29 past commits of this repository, lists of 8 out of 28 files: of the files each commit changed, the list held 67%, and the 8 files that change most would have held 41%. The first run already looked like this, and nothing was tuned afterwards. It takes a second. That is a small repository whose commit subjects were written by whoever knew the answer, so a real task in a large product will be harder; `context.mjs check` says how it is there.
+
+Not tried: whether a session that gets the list reads less or works better. Claude Code itself notices when an unchanged file is read a second time in one session; the kit does not track reading.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

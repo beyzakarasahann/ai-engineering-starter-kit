@@ -182,7 +182,8 @@ const LOOKS = /^(status|show|list|find|check|brief|record|methods|form|measure|i
 /** Why a delegated agent must not run this command (given as words), or null. */
 export function barredHelper(words, l) {
   const at = words.findIndex((w) => COORDINATES.test(w))
-  if (at >= 0 && !LOOKS.test(words[at + 1] ?? '')) return 'the records have one writer, the session that gave you this work. Put it into your answer'
+  const note = words.findIndex((w) => /(^|\/)context\.mjs$/i.test(w))
+  if ((at >= 0 && !LOOKS.test(words[at + 1] ?? '')) || (note >= 0 && ['keep', 'forget'].includes(words[note + 1]))) return 'the records have one writer, the session that gave you this work. Put it into your answer'
   return barredCommand(words, l)
 }
 const countFile = (cwd, what) => path(learningDir(cwd), `team-${what}`)

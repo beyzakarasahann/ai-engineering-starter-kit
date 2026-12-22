@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `context.maxChars`, `context.maxFiles`, `context.maxAnswers` | size of one reading list in characters and files, and how many answers are kept for later | 40000, 8, 100 |
 | `interface.browser`, `interface.widths` | path of a Chrome, Chromium or Edge (`null` looks for an installed one), and the widths a page is looked at | `null`, `[375, 1280]` |
 | `evaluation.maxMistakes`, `evaluation.maxMinutes` | deliberate mistakes tried by one `evaluate.mjs probe`, and how long it may take | 12, 3 |
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
@@ -89,6 +90,7 @@ Each script explains its commands in its first lines.
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
+| `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
 | `browser.mjs` | opens a page of this machine in an installed browser, for `interface.mjs look`; no command of its own |
@@ -132,6 +134,13 @@ Most work gets one line: do it. `done` refuses while a decision, plan, loop or a
 A session start and `flow.mjs` without a command name what is open, the innermost first, and one next step.
 
 What the script cannot see: work that nobody begins with it, whether the named files are all of them, and how long somebody was away: minutes are from beginning to end. It judges and permits nothing.
+
+### What to read, and what is known already
+`context.mjs "<the task>"` ranks the files by the words of the task, by who imports whom and by what changed together, names the lines worth opening, the tests, the documents and who else relies on them, and stops at a budget. What did not fit is named. `flow.mjs begin` prints it. It compares words and understands nothing: a file that is not named after what it does is missed. No service and no model; what is kept about each file is stored by content, so only new contents are read.
+
+`keep` stores the conclusion of a longer search with the lines it rests on. It comes back in `where.mjs`, in the reading list and in `known`. When a cited line changes, the answer is outdated and no longer handed on; when only the rest of the file changed, it says so. Two answers that say the opposite are both shown as contradicted. This is for how the code works; rules and experience belong into `memory.mjs`.
+
+`check` measures the list: each past commit is a task, its subject the question, the files it changed the answer, and the tree is the one before it. Beside it stands the simplest guess, the files that change most. `flow.mjs done` adds how many of the files a real task changed had been on its list. `map` shows the parts of the repository, what most depends on and which files import each other.
 
 ### How good the evidence is
 A green check says little until it was seen to turn red for wrong code. `evaluate.mjs` looks at the evidence itself:

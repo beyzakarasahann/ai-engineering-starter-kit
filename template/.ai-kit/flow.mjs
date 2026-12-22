@@ -14,6 +14,7 @@ import { KIND_NAMES, choose, decide, factsOf, methodOf, prompt, specification, s
 import { evidence, kept, openIn, probeText } from './evaluate.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
 import { SOURCE } from './hygiene.mjs'
+import { reading, readingText } from './context.mjs'
 import { redact } from './integrity.mjs'
 import { unlooked } from './interface.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
@@ -128,6 +129,11 @@ function changes(w, cwd) {
   const rows = git(['diff', '--numstat', '--no-renames', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean).map((l) => l.split('\t'))
   return { commits, files: rows.map((r) => r[2]), lines: rows.filter(([, , f]) => !isTest(f)).reduce((n, [a, b]) => n + (Number(a) || 0) + (Number(b) || 0), 0) }
 }
+/** How many of the files that existed and were changed the reading list had named; files named by hand do not count. */
+function listed(w, files) {
+  const code = files.filter((f) => SOURCE.test(f) && !isTest(f) && !bare(w.files ?? []).includes(f))
+  return { listed: w.reading.length, changed: code.length, hit: code.filter((f) => w.reading.includes(f)).length, missed: code.filter((f) => !w.reading.includes(f)).slice(0, 8) }
+}
 /** A plan to be filled in. Files that belong together are one step; whoever writes it knows better and may cut otherwise. */
 function draft(w, cwd, c) {
   const f = teamFacts(cwd, c)
@@ -174,11 +180,15 @@ function begin(o, cwd, c) {
   const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c })
   const item = deliberate({ key: x.id, question: x.title, files: x.files, ...thinking }, cwd)
   const spec = entry ? specification(x, s) : null
-  save(workOf(cwd), { id: x.id, title: x.title, kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  // For the words of the task and the files it names. A list that cannot be made stops nobody.
+  let list = null
+  try { list = reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c, seeds: bare(x.files) }) } catch { /* no history, or nothing to read yet */ }
+  save(workOf(cwd), { id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
     ...(entry ? [prompt(x, { ...s, begun: true })] : [`${x.title} (${x.id}), ${x.risk} risk${x.files.length ? '' : '. No --files: what history and lessons say about places is missing'}`, ...known.map((l) => `lesson ${line(l, c)}`), ...past, ...skillLines(f, thinking.level)]),
+    ...(list?.read.length ? [readingText(list)] : []),
     instructions(item, c), ...route(f, item.level),
     `At the end: node .ai-kit/flow.mjs done --did "<the approach in one sentence>"${known.length ? '; a lesson that helped or led you astray: --helped <id>, --misled <id>' : ''}. An approach that failed: node .ai-kit/flow.mjs failed`,
   ].join('\n')
@@ -204,7 +214,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const close = (state, why, more = {}) => {
     const { commits, files, lines } = changes(w, cwd)
     if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
-    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
     if (state !== 'done') putAside(w.id, cwd)
     save(workOf(cwd), null, cwd)
     return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
