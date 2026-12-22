@@ -12,7 +12,8 @@ Goal: version 0.3 - the kit finds, plans, checks and learns by itself, within li
 - Done: Phase 5, the way of working improves itself: opportunities from records, candidates with evidence, trial on every other task, activation and rollback by the owner, fewer skills per task. One genuine candidate, `test-text-patterns`, is written from six repairs of this repository and is still a candidate.
 - Done: Phase 6, experiments: measured loops with a fixed scope and noise, the same tasks with and without a change, verdicts by several measures, results as lessons and in the lifecycle. First comparison, `test-text-patterns` with ten agents: inconclusive.
 - Waits for the owner: a trial of `test-text-patterns` in real tasks.
-- On hold: Phase 7, several agents at once, until the owner starts it. Its input is `experiment.mjs jobs --json` and `methods --json`.
+- Done: Phase 7, several agents where they help: a plan says alone or together, steps get an owner, a checkout, their words and a model, results are judged and joined, failures go to the right place. One live plan with two agents. Reviewed independently and repaired.
+- On hold: Phase 8, integrated autonomous engineering, until the owner starts it. Its input is `team.mjs status --json`.
 - Tried: discovery read-only on a large real project (631 commits, under two seconds); findings checked by hand there led to better rules for decorators, prose and test files.
 - Left for the release: a live batch with a task that fails, the independent review of everything but the hooks, the pull request to `main`.
 - Decided: continuous work on `develop`, review per release. New skills are in an optional component until they have proved themselves.

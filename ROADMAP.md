@@ -66,6 +66,13 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
 | Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
 
+| Adaptive Orchestration, Task Scheduling, Parallel Execution (phase 7) | `size`, `schedule` in `team.mjs` | whether the estimate is right: plans done alone and together, with time and tokens. The costs of reading in and joining are a guess |
+| Dynamic Specialization, Context Isolation (phase 7) | `roles.mjs` | whether a role changes a result; a step whose agent lacked something it was not told |
+| Model and Skill Routing (phase 7) | `modelFor`, the guard | a step done by the light model. The guard sees to the model of the call; nothing changes the model of a session |
+| Result Integration, Failure Recovery (phase 7) | `collect` in `team.mjs` | a live result that is refused, and a second agent that succeeds |
+| Collaborative Reasoning (phase 7) | `reason.mjs ask`, `view` | a live decision in which an independent proposal won by its evidence |
+| Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps; an experiment, alone against together |
+
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; the backlog does not leave its clone; commit subjects decide what counts as a repair.
 
 Phase 1, proactive engineering intelligence, is the five rows from Proactive Opportunity Discovery to Task and Prompt Generation. Tried so far, by the session that wrote it: one look at this kit and one at a large foreign repository; four hand-written ideas for the kit, of which two were refused for the right reason.
@@ -142,9 +149,28 @@ Limits that do not block:
 - Many measures are compared at once, without a correction for it.
 - `methods` compares tasks that were not comparable. It finds questions, not answers.
 
-Open for phase 7, which is not begun: `experiment.mjs jobs --json` (independent jobs, each with its command and its end) and `methods --json`. Nothing hands out jobs by itself.
+### Phase 7, what was tried
+**One live plan** on a clone of this kit, coordinated by the session that wrote phase 7: tests for three modules that had none. The plan was judged worth two agents; they worked at the same time in their own checkouts while the coordinator did the third step. Both results were accepted at the first try and joined, and the check of the whole plan passed. No checkout or branch was left. The agents needed 44 and 46 seconds and 62,520 and 66,556 tokens, as the app reports them. One of them found a real bug in `where.mjs`, which is repaired. The tests are part of this repository now.
+
+What this does not show: that it was faster or better than one session alone, which nobody measured; the light model; the rules of the guard, because the session was not started in the clone and its hooks were not active; a failed step; a run of `autopilot` with agents.
+
+Seen only in tests, with real checkouts, commits and hook input but stand-ins for the agents: refused results of every kind, a second attempt, combinations that do not fit, two commands at the same moment, interrupted commands, limits for agents, an `autopilot` task shared out and taken back, independent proposals.
+
+An independent agent attacked it with real commands and refused it four times. First round, nine serious findings, among them: a branch of the same name was deleted, work was lost when a checkout had been deleted by hand, an agent that left out `cd` was held by no rule, a step on a folder hid the risky files in it, two commands at once overwrote each other's plan. The later rounds were about joining: it brought back commits the coordinator had undone, and touched work that was not committed. It was rebuilt so that results are joined in a checkout of their own. The fifth round approved it (`deeff81`); its four small notes were closed afterwards without another look, one of them with a test of its own.
+
+Limits that do not block:
+- Efforts, files and `uses` are what the agent wrote into the plan. A wrong list of files is found when the result comes in, not before.
+- Dependencies are seen in import lines that name the file, and in the history. Two steps can still rest on different ideas; decisions are compared by words.
+- No script can stop an agent or see its tokens. `team.maxMinutes` only reports; `team.maxTokens` counts what was entered.
+- An agent can still commit through the shell in the checkout of another step; its edits there are refused, and a result with foreign files is refused.
+- An agent's command that reaches its checkout through a shell variable is refused, because the guard cannot read it. The words it gets use the plain path.
+- A plan is worked on by one session. A second session on the same branch would coordinate the same plan.
+- `record` and `methods` compare steps that were not alike. Only an experiment can say that working together is better, and none was made.
+
+Phase 8 is not begun. For it: `team.mjs status --json` (steps, dependencies, owners, results, limits) and `record --json`, beside `discover.mjs next --json` and `experiment.mjs jobs --json`.
 
 ## Next
+0. **Alone against together.** The same three or four plans done both ways, with time, tokens and fixed checks (`experiment.mjs`, kind `workflow`). Until then, agents stay the exception.
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
 3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
