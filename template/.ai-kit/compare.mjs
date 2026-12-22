@@ -22,6 +22,7 @@ export const METRICS = {
   minutes: { up: false, cost: true, weight: 1, what: 'time' },
   tokens: { up: false, cost: true, weight: 1, what: 'tokens, where the runtime shows them' },
   lines: { up: false, cost: true, weight: 1, what: 'changed lines' },
+  given: { up: false, cost: true, weight: 1, what: 'files and lessons handed to a task' },
   context: { up: false, cost: true, weight: 1, what: 'characters of instructions that have to be read' },
 }
 

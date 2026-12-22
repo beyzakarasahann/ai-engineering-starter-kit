@@ -69,8 +69,10 @@ export const DEFAULTS = {
   // evaluate.mjs: deliberate mistakes tried by one probe, and how long it may take.
   evaluation: { maxMistakes: 12, maxMinutes: 3 },
   // evolve.mjs: separate tasks before something is proposed, proposals per run, tasks under trial before a
-  // version counts as evaluated, characters of a skill, proposals kept.
-  evolution: { minTasks: 3, perRun: 2, minTrials: 3, maxChars: 3000, max: 60 },
+  // version counts as evaluated, characters of a skill, proposals kept. open: candidates that wait or are tried at the
+  // same time. rest: tasks without a new attempt after three in a row brought nothing. allow: what may be tried, kept and
+  // taken back without asking, once it is merged: {"context.maxFiles": [4, 14], "memory.limit": [2, 8], "lessons": true}.
+  evolution: { minTasks: 3, perRun: 2, minTrials: 3, maxChars: 3000, max: 60, open: 3, rest: 10, allow: {} },
   // What a run of autopilot.mjs may do. mode: discovery (changes nothing), assisted (entries the owner
   // accepted) or autonomous. kinds: types of discover.mjs, "*" for all; the ones that add functions are not
   // in the default. scope and protect are patterns; gates, private files and high risk are closed in any case.
@@ -89,7 +91,8 @@ export function merge(defaults, own, path = '') {
     const name = path ? `${path}.${key}` : key
     if (!(key in defaults)) { if (key.startsWith('$')) continue; throw new Error(`${CONFIG_PATH}: unknown setting "${name}"`) }
     if (defaults[key] !== null && value !== null && (plainObject(defaults[key]) !== plainObject(value) || Array.isArray(defaults[key]) !== Array.isArray(value))) throw new Error(`${CONFIG_PATH}: "${name}" has the wrong type`)
-    out[key] = plainObject(defaults[key]) ? merge(defaults[key], value, name) : value
+    // An empty one has names that the project chooses.
+    out[key] = plainObject(defaults[key]) && Object.keys(defaults[key]).length ? merge(defaults[key], value, name) : value
   }
   return out
 }

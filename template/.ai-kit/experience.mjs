@@ -10,6 +10,7 @@ import { backlog } from './backlog.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
 import { proposals, repeated } from './learn.mjs'
 import { confidence, lessons, put, replace } from './memory.mjs'
+import { depth } from './improve.mjs'
 import { alike, chosenOf, doubts } from './reason.mjs'
 import { wording } from './skills.mjs'
 import { cli, load, locked, options, readLog, save } from './state.mjs'
@@ -69,7 +70,8 @@ export function experienceWith(x, attempts = readLog('attempts')) {
   const recurring = patterns(attempts).filter((p) => p.word === 'recurring' && (p.kind === x.kind || places.includes(p.place)))
   const same = attempts.filter((a) => a.kind === x.kind && ['done', 'blocked'].includes(a.state)).slice(-10)
   const easy = same.filter((a) => a.state === 'done' && a.tries?.length === 1 && a.level && a.level !== 'direct' && a.lines <= 20)
-  return { recurring: recurring.map((p) => p.type).filter((t, i, all) => all.indexOf(t) === i), calm: easy.length >= 3 && easy.length === same.length }
+  const d = depth(x.kind, attempts)
+  return { recurring: recurring.map((p) => p.type).filter((t, i, all) => all.indexOf(t) === i), calm: (easy.length >= 3 && easy.length === same.length) || d?.say === 'less', ...(d?.say === 'more' ? { deeper: d.why } : {}) }
 }
 
 /** Records out of one finished task. Success at the first try and a plain refusal leave none. */

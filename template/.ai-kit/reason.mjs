@@ -49,7 +49,8 @@ export function assess(f, c = config()) {
   if (f.unproved) add(1, 'no command can tell whether it worked')
   if (f.failures === 1) add(2, 'an approach failed here already')
   if (f.recurring?.length) add(1, `this kind of failure comes back here: ${f.recurring.join(', ')}`)
-  if (f.calm && points) add(-1, 'the last tasks of this kind were small and worked at the first try')
+  if (f.deeper) add(2, `work of this kind goes better when it is thought through: ${f.deeper}`)
+  else if (f.calm && points) add(-1, 'the last tasks of this kind were small and worked at the first try')
   // These alone are enough: a mistake would be expensive, or the way of thinking has failed and not the code.
   const hard = []
   if (f.risk === 'high') hard.push('high risk')

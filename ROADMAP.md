@@ -279,6 +279,20 @@ The life of a change was there since phase 6; read again, five gaps were closed:
 ### Phase 16, what was tried
 Throwaway projects: each fault is made and has to be named, an update with other components is taken back and git sees no difference, a first installation as well. What a session pays was measured there and is in the README. Only Claude Code is supported; no other environment was tried, so none is named. No setting has been renamed yet, so the move of settings is tested with an invented one. Windows is still not tested.
 
+### Phase 17, what was tried
+Built into `evolve.mjs`, with the counting in `improve.mjs`: no second memory, queue or experiment. Tested with invented records in throwaway projects: a too long reading list is found, a shorter one tried on every other task, kept, and taken back when later tasks fail; one that does harm is dropped; without a merged permission nothing is tried. Replayed on this kit's own records: no recorded task, one experiment without an answer that cost 539k tokens, and two sessions, too few for a pattern. So the engine found nothing here and rightly changed nothing.
+
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| Looking back, finding weaknesses | three tasks and a third of those that could show it | using the skills' names in `--skills`, saying which lesson helped | this kit's few records | whether the signs name what an owner would name; the limits are a guess |
+| Trying by itself | the fixed list of settings, merged permission, one at a time, back when worse | - | tests only | one value that was kept in a real project |
+| Depth of thinking | never less for high risk | writing the decision | tests only | whether fewer tasks fail first |
+| Lessons | dropped only if a script wrote them and it is allowed | - | tests only | whether lessons help at all: tasks with and without them differ |
+| Skills together | proposed only if better than one alone, where that is known | following the hand-over | tests only | any combination that is better |
+| Ending | open candidates, repeated ideas, rest after three | reading `engine` | one experiment | whether improving costs less than it brings |
+
+That the kit improves itself is therefore a mechanism and no result.
+
 ### The review of phases 9 to 16
 Two readers who had not built it tried to break one half each, in throwaway projects. They rejected both: 20 serious findings and 14 smaller ones. The heaviest: a check counted as passed although built output, a local file, the environment or a document had changed; the budget of an objective could be won back by taking tasks out of the plan; taking an update back could write outside of the repository; names the text called refused could leave the project; an endless loop made by `probe` went on after it. The same two looked at the repairs once more and rejected again: five serious gaps were left or new, such as a folder nobody may read stopping every check, and tasks of the same words counted once. These are repaired with tests as well; nobody else has looked at this last round. Known and left: a `probe` that is stopped from outside leaves its temporary checkout, and `judged` belongs to the content at the time it is entered, not to what the reader had read.
 

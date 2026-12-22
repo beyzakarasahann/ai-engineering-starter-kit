@@ -41,6 +41,7 @@ export function clashes(a, b, what = 'opposite') {
 
 /** Whether a skill with these conditions is for this task: its kind, its place, or what it speaks of. */
 export function applies(when, task) {
+  if (when.all) return 'every task'
   const about = wordsOf(`${task.title ?? ''} ${task.problem ?? ''}`)
   const kinds = when.kinds ?? []
   const globs = when.files ?? []

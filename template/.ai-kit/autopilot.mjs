@@ -22,7 +22,8 @@ import { run as integrity } from './integrity.mjs'
 import { LEVEL, barred, describe, dismiss, limitsOf, sessions, stepsOf } from './limits.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
-import { assign, report as evolution } from './evolve.mjs'
+import { assign, report as evolution, tend, tuned } from './evolve.mjs'
+import { lookBack, lookBackText } from './improve.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
 import { lessons, used, wordsOf } from './memory.mjs'
 import { skillsFor } from './skills.mjs'
@@ -204,8 +205,12 @@ function close(run, t, state, why) {
   if (state !== 'done') putAside(t.id)
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) })
+  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
+  const [was, known] = [readLog('attempts'), lessons()]
+  log('attempts', record)
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
+  // Looking back and what follows from it is a help, so a fault in it must not cost the result.
+  try { t.learned = [...t.learned, ...lookBackText(lookBack(record, was, known)).map((l) => `${t.title}: ${l}`), ...tend()] } catch (error) { t.learned.push(`the way of working was not looked at: ${error.message}`) }
 }
 /**
  * What Claude Code wrote down about this session's answers. Its format is not documented and helpers are not in
@@ -280,7 +285,8 @@ export function nameOf(failure) {
   return signature('judged', /\bnot ok\b|✖|\w+Error\b/.test(inner) ? inner : failure).replace(/^judged: /, '')
 }
 const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, tried: failuresAt(x).filter((y) => y.id !== t.id).flatMap((y) => y.tries.filter((z) => z.failed)).slice(-6), ...a }) }
-function handOut(run, t, x, s) {
+function handOut(run, t, x, given) {
+  const s = { ...given, c: tuned(t, ROOT, given.c).c }
   const l = run.limits
   const known = lessons().filter((y) => t.lessons?.includes(y.id))
   const believed = beliefs(t.files, t.id).filter((a) => !known.some((y) => y.lesson.endsWith(a.text))).slice(-5)
@@ -314,7 +320,7 @@ function advance(run) {
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
-    t.lessons = specification(x, s).context.lessonIds
+    t.lessons = specification(x, { ...s, c: tuned(t, ROOT, s.c).c }).context.lessonIds
     used(t.lessons)
     consider(t, x, s)
     const facts = factsOf(x, s)

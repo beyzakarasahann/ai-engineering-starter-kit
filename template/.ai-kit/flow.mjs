@@ -21,6 +21,8 @@ import { unlooked } from './interface.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot, untracked } from './lib.mjs'
 import { lstatSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { lookBack, lookBackText } from './improve.mjs'
+import { tend, tuned } from './evolve.mjs'
 import { lessons, line, relevant, used } from './memory.mjs'
 import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside, unsettled } from './reason.mjs'
 import { barredTask, beginLine, headline, roadmap, states } from './roadmap.mjs'
@@ -196,13 +198,15 @@ function begin(o, cwd, c) {
   }
   const f = factsOf(x, s)
   const thinking = assess(f, c)
-  const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c })
+  // How much is handed out may be on trial; everything else is as the owner set it.
+  const { c: own, tried } = tuned({ id: x.id, kind: x.kind, title: x.title, files: x.files }, cwd, c)
+  const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c: own })
   const item = deliberate({ key: x.id, question: x.title, files: x.files, ...thinking }, cwd)
   const spec = entry ? specification(x, s) : null
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
-  try { list = reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c, seeds: bare(x.files) }) } catch { /* no history, or nothing to read yet */ }
-  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  try { list = reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c: own, seeds: bare(x.files) }) } catch { /* no history, or nothing to read yet */ }
+  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
@@ -233,10 +237,17 @@ export function main(argv, cwd = ROOT, c = config()) {
   const close = (state, why, more = {}) => {
     const { commits, files, lines } = changes(w, cwd)
     if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
-    log('attempts', { by: 'session', ...(w.roadmap ? { roadmap: w.roadmap, objective: w.objective } : {}), id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    const record = { by: 'session', ...(w.roadmap ? { roadmap: w.roadmap, objective: w.objective } : {}), id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }
+    const was = readLog('attempts', cwd)
+    log('attempts', record, cwd)
     if (state !== 'done') putAside(w.id, cwd)
     save(workOf(cwd), null, cwd)
-    return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
+    // What was known when it was done, not what it has just taught. A fault in here must not cost the result.
+    const known = lessons(cwd, c)
+    const learned = absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
+    let changed = []
+    try { changed = tend(cwd, c).map((t) => `way of working: ${t}`) } catch (error) { changed = [`the way of working was not looked at: ${error.message}`] }
+    return [...lookBackText(lookBack({ at: new Date().toISOString(), ...record }, was, known)), ...learned, ...changed]
   }
   if (command === 'drop') {
     if (!o.why) throw new Error('--why: the next attempt learns from it')

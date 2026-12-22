@@ -156,8 +156,10 @@ export function sessions(cwd = ROOT, days = 14, dir = sessionsDir(cwd), now = Da
   if (!list.length) return null
   const add = (k) => sum(list.map((s) => s[k]))
   const join2 = (pick) => list.reduce((n, s) => { for (const [k, v] of Object.entries(pick(s))) n[k] = (n[k] ?? 0) + v; return n }, {})
+  const kept = {}
+  for (const s of list) for (const h of habitsOf(s)) kept[h.key] = { sessions: (kept[h.key]?.sessions ?? 0) + 1, of: list.length, text: h.text }
   return {
-    sessions: list.length, ...Object.fromEntries(['wall', 'person', 'tools', 'model', 'idle', 'calls', 'failed', 'read', 'polls', 'agents', 'twin', 'summaries', 'output', 'input', 'agentTokens'].map((k) => [k, add(k)])),
+    sessions: list.length, habits: kept, ...Object.fromEntries(['wall', 'person', 'tools', 'model', 'idle', 'calls', 'failed', 'read', 'polls', 'agents', 'twin', 'summaries', 'output', 'input', 'agentTokens'].map((k) => [k, add(k)])),
     again: { times: sum(list.map((s) => s.again.times)), chars: sum(list.map((s) => s.again.chars)), files: join2((s) => s.again.files) },
     repeated: { times: sum(list.map((s) => s.repeated.times)), commands: join2((s) => s.repeated.commands) },
     large: list.flatMap((s) => s.large).sort((a, b) => b[0] - a[0]), slow: list.flatMap((s) => s.slow).sort((a, b) => b[0] - a[0]),
@@ -165,18 +167,19 @@ export function sessions(cwd = ROOT, days = 14, dir = sessionsDir(cwd), now = Da
 }
 const most = (counts, n = 3) => Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} (${v})`).join(', ')
 /** What to do about it, heaviest first, each with the part of the kit that already does it. */
-export function habits(s) {
+export const habits = (s) => habitsOf(s).map((h) => h.text)
+function habitsOf(s) {
   const out = []
-  const add = (weight, text) => out.push([weight, text])
+  const add = (weight, key, text) => out.push([weight, key, text])
   const big = sum(s.large.map(([n]) => n))
-  if (big / s.read > 0.15 && s.large.length > 2) add(big / s.read, `${s.large.length} answers of more than 20,000 characters are ${percent(big / s.read)} of everything read: ${s.large.slice(0, 3).map(([, l]) => l).join(', ')}. Outline first with where.mjs, long commands with run.mjs`)
-  if (s.again.times > 2 && s.again.chars / s.read > 0.03) add(s.again.chars / s.read, `${s.again.times} files were read again unchanged, ${percent(s.again.chars / s.read)} of the reading: ${most(s.again.files)}`)
-  if (s.repeated.times > 4) add(0.05 * s.repeated.times / 5, `${s.repeated.times} commands were run again and gave the same answer: ${most(s.repeated.commands)}`)
-  if (s.polls > 4) add(0.1, `${s.polls} times somebody looked whether something was finished. In the background it reports by itself`)
-  if (s.failed / s.calls > 0.12) add(s.failed / s.calls, `${percent(s.failed / s.calls)} of the calls failed: a rule in CLAUDE.md or an allowed command may be missing`)
-  if (s.twin) add(Math.min(0.3, 0.05 * s.twin), `${s.twin} agents were asked nearly what another one had been asked. Right for an experiment or for independent opinions; otherwise keep answers with context.mjs keep`)
-  if (s.slow.length > 2 && sum(s.slow.map(([ms]) => ms)) > 0.2 * s.tools) add(0.15, `${s.slow.length} commands of more than two minutes were waited for: ${s.slow.slice(0, 2).map(([ms, l]) => `${l} (${minutes(ms)})`).join(', ')}. In the background other work can go on`)
-  return out.sort((a, b) => b[0] - a[0]).map(([, t]) => t)
+  if (big / s.read > 0.15 && s.large.length > 2) add(big / s.read, 'large answers', `${s.large.length} answers of more than 20,000 characters are ${percent(big / s.read)} of everything read: ${s.large.slice(0, 3).map(([, l]) => l).join(', ')}. Outline first with where.mjs, long commands with run.mjs`)
+  if (s.again.times > 2 && s.again.chars / s.read > 0.03) add(s.again.chars / s.read, 'read again', `${s.again.times} files were read again unchanged, ${percent(s.again.chars / s.read)} of the reading: ${most(s.again.files)}`)
+  if (s.repeated.times > 4) add(0.05 * s.repeated.times / 5, 'run again', `${s.repeated.times} commands were run again and gave the same answer: ${most(s.repeated.commands)}`)
+  if (s.polls > 4) add(0.1, 'polling', `${s.polls} times somebody looked whether something was finished. In the background it reports by itself`)
+  if (s.failed / s.calls > 0.12) add(s.failed / s.calls, 'failed calls', `${percent(s.failed / s.calls)} of the calls failed: a rule in CLAUDE.md or an allowed command may be missing`)
+  if (s.twin) add(Math.min(0.3, 0.05 * s.twin), 'twin agents', `${s.twin} agents were asked nearly what another one had been asked. Right for an experiment or for independent opinions; otherwise keep answers with context.mjs keep`)
+  if (s.slow.length > 2 && sum(s.slow.map(([ms]) => ms)) > 0.2 * s.tools) add(0.15, 'waiting', `${s.slow.length} commands of more than two minutes were waited for: ${s.slow.slice(0, 2).map(([ms, l]) => `${l} (${minutes(ms)})`).join(', ')}. In the background other work can go on`)
+  return out.sort((a, b) => b[0] - a[0]).map(([, key, text]) => ({ key, text }))
 }
 function sessionsText(s, days) {
   const active = s.wall - s.person - s.idle

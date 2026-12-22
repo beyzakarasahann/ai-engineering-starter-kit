@@ -13,7 +13,7 @@ const word = (r, name) => measure(r, name)?.word
 const good = (m) => (METRICS[m].up ? 1 : 0)
 const bad = (m) => 1 - good(m)
 const HARD = ['correct', 'accepted', 'asked']
-const COSTS = ['minutes', 'tokens', 'lines', 'context']
+const COSTS = ['minutes', 'tokens', 'lines', 'given', 'context']
 
 test('median: the middle by size, the mean of two, and the list stays as it was', () => {
   const list = [10, 9, 2]

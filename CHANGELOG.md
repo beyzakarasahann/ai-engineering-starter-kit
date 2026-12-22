@@ -4,6 +4,9 @@ Shown by the installer when an older installation is updated. One section per ve
 
 ## 0.5.0
 In development.
+- `evolve.mjs` finds weaknesses of the way of working by itself: every closed task is looked back on, and what separate tasks have in common becomes an entry of one list (`backlog`). What you name in `evolution.allow` - how much a task is given to read, lessons that do not help - is tried, kept and taken back by the numbers; nothing is allowed by default. `engine` says whether improving pays; after three attempts without a gain it rests.
+- The depth of thinking follows from how earlier tasks of the same kind went.
+- Repaired: `experiments.priorities` could not be set at all, and `kit.mjs advise` looked for its records under names that do not exist, so it never had advice.
 - `evaluate.mjs`: what got better, how that was measured, how reliable the measurement is and what nobody knows. `probe` puts deliberate mistakes into the changed lines and names those the checks miss; `trust` counts false alarms and misses of a check; `criteria`, `hold` and `trend` look at criteria, earlier gains and the last tasks.
 - `kit.mjs`: what is broken in this installation and how to repair it, what you can ask for, and settings the records speak for. The installer has `rollback` for the last install or update and `uninstall --records`; it says what it recognised, and moves renamed settings along.
 - `evolve.mjs`: the measure of a trial is fixed when it begins, harm in one kind of work stops an activation, changes that meet the same tasks come one after the other, and after three failed changes the owner is asked for an idea. New: `ways` and `history`.
