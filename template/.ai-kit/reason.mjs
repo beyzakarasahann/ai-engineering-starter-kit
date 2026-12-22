@@ -6,6 +6,8 @@
 // case.mjs is for "what is true?", this is for "what do we do?".
 //   node .ai-kit/reason.mjs open "<what is to be decided>" [--for <task>] [--files a,b] [--effort 1-5] [--impact 1-5]
 //                                [--risk low|medium|high] [--level direct|structured|advanced --why "..."]
+//   node .ai-kit/reason.mjs ask                 for an expensive choice: words for advisers who answer before there is a draft
+//   node .ai-kit/reason.mjs view <file|->       what one of them proposes
 //   node .ai-kit/reason.mjs decide <file|->     the draft; "decide" alone prints its form
 //   node .ai-kit/reason.mjs critique <file|->   what speaks against it: {"by", "looked": [...], "findings": [{"aspect", "finding", "serious", "source"}]}
 //   node .ai-kit/reason.mjs settle --why "..."  goes on although an objection stands; not where it cannot be undone
@@ -101,6 +103,13 @@ export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } 
   }
   if (d.assumptions !== undefined && !Array.isArray(d.assumptions)) out.push('assumptions: a list, also an empty one')
   if (d.assumptions === undefined) out.push('assumptions: what has to be true for this to work; an empty list if nothing is open')
+  // Every independent proposal is answered. How many agree is no answer: they read the same code.
+  for (const v of item.views ?? []) {
+    if (options.some((o) => alike(o.how ?? '', v.how, 0.6) || o.from === v.by)) continue
+    const said = (Array.isArray(d.answers) ? d.answers : []).find((a) => a?.to === v.by)
+    if (!text(said?.because)) out.push(`${v.by} proposes "${v.how}". Make it an option ("from": "${v.by}"), or "answers": [{"to": "${v.by}", "because", "source"}]`)
+    else { const why = badSource(said.source, root); if (why) out.push(`answer to ${v.by}: ${why}. An experiment or a criterion counts, a majority does not`) }
+  }
   if (item.failures.length) {
     if (!text(d.cause)) out.push('cause: why the last approach failed, as far as it was seen')
     for (const f of item.failures) if (chosen && f.how && alike(f.how, chosen.how, 0.9)) out.push(`this is the approach that failed: ${f.failed}. Name what is different in "how", or take another way`)
@@ -144,6 +153,7 @@ export function failed(key, failure, root = ROOT) {
   // A new approach is a new thought: it gets its own rounds of criticism.
   if (item.rounds.length) item.earlier = [...(item.earlier ?? []), ...item.rounds].slice(-4)
   item.rounds = []
+  item.views = []
   item.tried = [...(item.tried ?? []), ...(failure.before?.tried ?? [])].slice(-12)
   const recurring = failure.before?.pattern.word === 'recurring'
   const level = item.failures.length >= 2 || recurring ? 'advanced' : 'structured'
@@ -181,7 +191,22 @@ export function instructions(item, c = config()) {
     failure ? `The last approach failed: ${failure.failed}. Find the cause in what was printed before you choose again. Consider doing less.` : '',
     item.level === 'structured' ? 'Before the first change: what is required, what has to be true, what depends on it, how it would go wrong. Hand that in once, short:'
       : `Before the first change: compare ways that really differ - use or improve what exists, do less, remove something, build it otherwise, do nothing. ${c.discovery.web ? 'A short look at how others solved it is allowed.' : 'No web search: "discovery.web" is off.'} Then have it criticised. Hand in:`,
+    item.level === 'advanced' && item.hard && c.reasoning.maxAdvisers > 0 && !item.views?.length ? 'A mistake is expensive here: get independent proposals before you write your own, `node .ai-kit/reason.mjs ask`.' : '',
     `\`node .ai-kit/reason.mjs decide <file>\`\n${FORM(item.level)}`].filter(Boolean).join('\n')
+}
+/** Different questions, because the same one brings the same answer several times. */
+const ASSIGNMENTS = [
+  'Propose the way that needs the least: use what exists, do less, or remove something.',
+  'Assume the obvious way is wrong. Find the case in which it breaks, and propose what survives that case.',
+  'Propose from the side of those who use it and those who keep it running, in a year.',
+]
+export function ask(item, c = config()) {
+  if (item.rounds.length) throw new Error('there is a draft already, so nobody would answer independently any more. It is criticised instead: "critique"')
+  if (item.level !== 'advanced') throw new Error(`this is ${item.level}: one mind is enough`)
+  const n = c.reasoning.maxAdvisers - (item.views?.length ?? 0)
+  if (n <= 0) throw new Error(`reasoning.maxAdvisers is ${c.reasoning.maxAdvisers}`)
+  const used = (item.views ?? []).length
+  return `Start ${n} \`advisor\` agent(s) at once, in the background, each with one of these prompts and nothing of your own opinion. Enter each answer with "view" before you write a draft. One round: what they leave open is settled by an experiment, a place in the code or a criterion.\n\n${ASSIGNMENTS.slice(used, used + n).map((a, i) => `--- adviser-${used + i + 1}\nQuestion: ${item.question}\n${item.files.length ? `Places: ${item.files.join(', ')}\n` : ''}${item.failures.map((f) => `Failed already: ${f.how} -> ${f.failed}\n`).join('')}Your assignment: ${a}\nRead the places before you form an opinion. Change nothing. Answer only with JSON: {"by": "adviser-${used + i + 1}", "how": "what you would do", "because": "...", "source": "src/file:12 or the command that shows it", "breaks": "the case in which it would be wrong", "settles": "the cheapest observation that would decide between this and the obvious way"}`).join('\n\n')}`
 }
 const critic = (item, c) => {
   const d = last(item).draft
@@ -197,6 +222,7 @@ export function show(item) {
   return [
     `decision ${item.key}: ${item.question}`, `level: ${item.level}${item.why.length ? ` (${item.why.join('; ')})` : ''}`,
     ...item.failures.map((f) => `failed: ${f.how ?? '?'} -> ${f.failed}`),
+    ...(item.views ?? []).map((v) => `${v.by} proposes: ${v.how}  [${v.source}]  Breaks: ${v.breaks}`),
     ...(r ? [
       ...r.draft.options.map((o) => `${o.name === r.draft.choice ? '*' : '-'} ${o.name}${o.value ? ` (${merit(o)}; value ${o.value}, effort ${o.effort}, risk ${o.risk}, upkeep ${o.upkeep})` : ''}: ${o.how}${o.against ? `  Against: ${o.against}` : ''}`),
       `because: ${r.draft.because}`, `would fail: ${r.draft.fails}`,
@@ -240,6 +266,20 @@ export function main(argv, root = ROOT) {
     const better = item.level === 'advanced' ? d.options.filter((p) => merit(p) > merit(o) * 1.25) : []
     return `DECIDED: ${d.choice}. ${o.how}${better.length ? `\nBy your own ratings "${better[0].name}" is worth more (${merit(better[0])} to ${merit(o)}). Either a rating is wrong or the choice is: look once more, and say in the commit why it stays.` : ''}${doubts(item).length ? `\nStill not proved: ${doubts(item).map((a) => a.text).join('; ')}. Do not write it down anywhere as a fact.` : ''}`
   }
+  if (command === 'ask') return ask(item, c)
+  if (command === 'view') {
+    if (item.rounds.length) throw new Error('there is a draft already: this would not be independent. Use "critique"')
+    if ((item.views?.length ?? 0) >= c.reasoning.maxAdvisers) throw new Error(`reasoning.maxAdvisers is ${c.reasoning.maxAdvisers}`)
+    const v = read()
+    for (const k of ['by', 'how', 'because', 'breaks']) if (!text(v?.[k])) throw new Error(`a proposal needs "${k}"`)
+    const why = badSource(v.source, root)
+    if (why) throw new Error(`${why}. A proposal without a place is an opinion`)
+    if ((item.views ?? []).some((x) => x.by === v.by)) throw new Error(`${v.by} has answered`)
+    item.views = [...(item.views ?? []), Object.fromEntries(['by', 'how', 'because', 'source', 'breaks', 'settles'].map((k) => [k, v[k]]))]
+    keep(s, root)
+    const same = item.views.filter((x) => x !== item.views.at(-1) && alike(x.how, v.how, 0.6))
+    return `${item.views.length} proposal(s).${same.length ? ` ${same.map((x) => x.by).join(', ')} says the same; that counts once unless it rests on another source.` : ''}${v.settles ? ` Would decide it: ${v.settles}` : ''}`
+  }
   if (command === 'decide') {
     if (!o._[0]) return FORM(item.level)
     if (item.settled) throw new Error(`${item.key} is settled. Something new: "open" with another question; a higher level: "open --for ${item.key} --level"`)
@@ -280,6 +320,6 @@ export function main(argv, root = ROOT) {
     if (item.hard && last(item).critique.findings.some((f) => f.serious)) throw new Error(`a serious objection stands and this is ${item.why[0]}: the owner decides. In a run: autopilot.mjs block`)
     return settle(o.why)
   }
-  throw new Error('commands: open, decide, critique, settle, show, list')
+  throw new Error('commands: open, ask, view, decide, critique, settle, show, list')
 }
 if (isMain(import.meta.url)) cli(main)
