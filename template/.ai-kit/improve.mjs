@@ -1,6 +1,7 @@
 // What the finished tasks say about the way of working itself: looked back on one by one, added up over separate
 // tasks, and turned into the smallest change that could help. A part of evolve.mjs, which keeps the one list of
 // changes and moves them; nothing here writes. All of it is counted from records, none of it is an opinion.
+import { PARTS } from './judgement.mjs'
 import { median } from './compare.mjs'
 import { DEFAULTS, ROOT, config, git, globPattern, merge } from './lib.mjs'
 import { alike } from './reason.mjs'
@@ -189,6 +190,14 @@ export function weaknesses({ attempts = [], known = [], habits = {}, skills = []
   const probed = all.filter((a) => a.probe?.tried >= 3)
   const blind = probed.filter((a) => a.probe.caught / a.probe.tried < 0.6)
   if (often(blind, probed)) out.push({ kind: 'add check', key: 'probe', what: `in ${blind.length} of ${probed.length} tasks the checks missed more than four in ten deliberate mistakes`, evidence: ids(blind), tasks: blind.length, applies: { files: [...new Set(blind.flatMap((a) => a.files ?? []))].slice(0, 6) }, why: 'a green check says little there', side: 'verification' })
+  // The judgement itself: texts that lacked the same, and ideas that were not true when somebody began.
+  const ideas = lastOf(attempts).filter((a) => a.idea)
+  for (const part of PARTS) {
+    const some = ideas.filter((a) => a.missing?.part === part)
+    if (often(some, ideas)) improve('improve-codebase', some, `${some.length} of ${ideas.length} task texts lacked the ${part}: ${some.slice(-2).map((a) => short(a.missing.what, 80)).join(' | ')}`, 'the idea was written down before this was known', `task texts, ${part}`)
+  }
+  const untrue = ideas.filter((a) => a.state === 'rejected')
+  if (often(untrue, ideas)) improve('improve-codebase', untrue, `${untrue.length} of ${ideas.length} ideas turned out wrong or not worth it when the work began: ${untrue.slice(-2).map((a) => short(a.why, 80)).join(' | ')}`, 'the evidence was quoted and not followed to its cause', 'discovery')
   for (const [key, h] of Object.entries(habits)) if (h.sessions >= min && h.sessions / h.of >= 1 / 3) out.push({ kind: 'simplify workflow', key: `habit ${key}`, what: `in ${h.sessions} of ${h.of} sessions: ${h.text}`, evidence: [`${h.sessions} sessions`], tasks: h.sessions, why: 'counted in the records of the sessions', owner: 'the kit has the part that avoids it; if it is not used, a line in CLAUDE.md is yours to add', side: 'tool selection' })
   return out
 }

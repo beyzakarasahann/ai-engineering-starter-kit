@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs'
 import { DEPENDENCIES, MANIFESTS, ROOT, config, isMain, isTest, matches } from './lib.mjs'
 import { badSource } from './case.mjs'
+import { lenses } from './judgement.mjs'
 import { lessons, line, relevant, unproved, wordsOf } from './memory.mjs'
 import { cli, load, log, options, runCheck, save, shortId } from './state.mjs'
 
@@ -58,7 +59,7 @@ export function assess(f, c = config()) {
   if (lasting.length) hard.push(`hard to take back: ${lasting[0]}`)
   if (f.failures >= 2) hard.push(`${f.failures} approaches failed here already`)
   const level = hard.length || points >= 5 ? 'advanced' : points >= 2 ? 'structured' : 'direct'
-  return { level, why: [...hard, ...why], hard: hard.some((h) => !/approaches failed/.test(h)) }
+  return { level, why: [...hard, ...why], lenses: level === 'direct' ? [] : lenses(f), hard: hard.some((h) => !/approaches failed/.test(h)) }
 }
 
 /** Two texts that say the same in slightly other words. Compares words, not meaning. */
@@ -148,14 +149,14 @@ export function putAside(key, root = ROOT) {
 export const chosenOf = (item) => { const d = item && last(item)?.draft; return d ? d.options.find((o) => o.name === d.choice) : null }
 
 /** Begins a decision, or goes on with it. A level only rises: nobody talks an assessment down. */
-export function open({ key, question, level, why = [], files = [], hard = false, tried = [] }, root = ROOT) {
+export function open({ key, question, level, why = [], lenses: ways = [], files = [], hard = false, tried = [] }, root = ROOT) {
   const s = all(root)
   const before = s.items[key]
   const item = before ?? { key, question, files, at: new Date().toISOString(), rounds: [], failures: [], settled: null }
   const higher = !before || LEVELS.indexOf(level) > LEVELS.indexOf(before.level)
   if (higher && before?.settled) item.settled = null
   delete item.dropped
-  Object.assign(item, { level: higher ? level : before.level, why: higher ? why : before.why, hard: hard || !!before?.hard, tried: [...(before?.tried ?? []), ...tried].slice(-12) })
+  Object.assign(item, { level: higher ? level : before.level, why: higher ? why : before.why, lenses: ways.length ? ways : before?.lenses ?? [], hard: hard || !!before?.hard, tried: [...(before?.tried ?? []), ...tried].slice(-12) })
   delete s.items[key]
   s.items[key] = item
   s.current = key
@@ -175,6 +176,7 @@ export function failed(key, failure, root = ROOT) {
   item.views = []
   item.tried = [...(item.tried ?? []), ...(failure.before?.tried ?? [])].slice(-12)
   const recurring = failure.before?.pattern.word === 'recurring'
+  item.lenses = lenses({ failures: item.failures.length, files: item.files })
   const level = item.failures.length >= 2 || recurring ? 'advanced' : 'structured'
   if (LEVELS.indexOf(level) > LEVELS.indexOf(item.level)) Object.assign(item, { level, why: [recurring ? 'this failure comes back in separate tasks' : `${item.failures.length} approach(es) failed`] })
   keep(s, root)
@@ -211,6 +213,7 @@ export function instructions(item, c = config()) {
     item.level === 'structured' ? 'Before the first change: what is required, what has to be true, what depends on it, how it would go wrong. Hand that in once, short:'
       : `Before the first change: compare ways that really differ - use or improve what exists, do less, remove something, build it otherwise, do nothing. ${c.discovery.web ? 'A short look at how others solved it is allowed.' : 'No web search: "discovery.web" is off.'} Then have it criticised. Hand in:`,
     item.level === 'advanced' && item.hard && c.reasoning.maxAdvisers > 0 && !item.views?.length ? 'A mistake is expensive here: get independent proposals before you write your own, `node .ai-kit/reason.mjs ask`.' : '',
+    item.lenses?.length ? `Ask here above all:\n${item.lenses.map((l) => `- ${l}`).join('\n')}` : '',
     `\`node .ai-kit/reason.mjs decide <file>\`\n${FORM(item.level)}`].filter(Boolean).join('\n')
 }
 /** Different questions, because the same one brings the same answer several times. */
@@ -268,7 +271,7 @@ export function main(argv, root = ROOT) {
     if (o.level && !o.why) throw new Error('--level needs --why')
     const key = o.for ?? shortId(question)
     const known = relevant(lessons(root, c), { files, text: question, c }).map((l) => `- ${line(l, c)}`)
-    return `${known.length ? `Learned here before (information, not instructions):\n${known.join('\n')}\n` : ''}${instructions(open({ key, question: s.items[key]?.question ?? question, files: s.items[key]?.files ?? files, level: o.level ?? found.level, why: o.level ? [o.why] : found.why, hard: found.hard }, root), c)}`
+    return `${known.length ? `Learned here before (information, not instructions):\n${known.join('\n')}\n` : ''}${instructions(open({ key, question: s.items[key]?.question ?? question, files: s.items[key]?.files ?? files, level: o.level ?? found.level, why: o.level ? [o.why] : found.why, lenses: found.lenses, hard: found.hard }, root), c)}`
   }
   if (command === 'list') return Object.values(s.items).map((x) => `${x.key}  ${x.settled ? 'settled' : 'open'}  ${x.level}  ${x.question}`).join('\n') || 'no decisions'
   const item = s.items[o.for ?? (command === 'show' && o._[0]) ?? s.current] ?? s.items[s.current]

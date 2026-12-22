@@ -3,6 +3,7 @@
 // They lie in .git/ai-kit-learning with every answer the owner gave, so nothing is suggested twice.
 import { config, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
 import { isLivingDoc } from './docs.mjs'
+import { REASONS, large, objections } from './judgement.mjs'
 import { wordsOf } from './memory.mjs'
 import { views, hollow, load, shortId } from './state.mjs'
 
@@ -78,7 +79,7 @@ const placesOf = (x) => new Set((x.evidence ?? []).filter((e) => e?.at).map((e) 
 export const basisOf = (x) => x.basis ?? (TYPES[x.type]?.adds && (x.evidence ?? []).length < 2 ? 'speculative' : 'supported')
 // Nobody in this repository has counted users. Whoever says what they want has to show where they said it.
 const DEMAND = /\b(users|customers|people|clients|everyone|the market|competitors)\b[^.]{0,40}\b(want|ask for|asked for|demand|expect|request|love|complain|prefer|need)\b|\b(market (research|demand)|studies show|high demand|\d+ ?% of)\b/i
-const SAID = { title: 100, who: 250, problem: 700, solution: 900, instead: 400, inspiredBy: 250, goal: 200 }
+const SAID = { title: 100, who: 250, problem: 700, solution: 900, instead: 400, nothing: 300, success: 300, unsure: 300, inspiredBy: 250, goal: 200 }
 const text = (v) => typeof v === 'string' && v.trim().length > 0
 /** Everything that keeps an entry off the list. The sentences are for whoever has to correct it. */
 export function refusals(x, repo, c = config()) {
@@ -99,6 +100,7 @@ export function refusals(x, repo, c = config()) {
   if (claim && basisOf(x) !== 'speculative' && !x.goal && !(x.evidence ?? []).some((e) => e?.at && /\.(md|txt|csv|json|ya?ml)(:\d+)?$/.test(e.at))) out.push(`"${claim[0]}": who said so? Quote the document, issue or feedback, name the "goal", or call the entry speculative`)
   if (!['low', 'medium', 'high'].includes(x.risk)) out.push('risk: low, medium or high')
   for (const name of ['evidence', 'files', 'requirements', 'criteria']) if (!Array.isArray(x[name]) || !x[name].length) out.push(`${name}: a list with at least one entry`)
+  out.push(...objections(x, { adds: type?.adds, places: placesOf(x).size }))
   for (const name of ['requirements', 'files', 'notDoing']) if (Array.isArray(x[name]) && !x[name].every(text)) out.push(`${name}: a list of texts`)
   if (Array.isArray(x.criteria)) for (const k of x.criteria) if (!text(k?.text) || !(text(k.check) || text(k.manual))) out.push(`criterion "${k?.text ?? '?'}": needs "check" with a command, or "manual" with what a person looks at`); else if (text(k.check) && hollow(k.check) === 'it always passes') out.push(`criterion "${k.text}": its command always passes, so it proves nothing`)
   if (Array.isArray(x.files)) for (const f of x.files.filter(text)) if (!f.startsWith('new:') && !repo.paths.some((p) => p === f || p.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`files: ${f} does not exist; write new:${f} if the task creates it`)
@@ -147,6 +149,11 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
 export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.at.replace(/:\d+$/, '')))).size)]
 
+/** An addition, or a day of work: it has to answer more, and afterwards somebody says whether it was worth it. */
+export const isLarge = (x) => !!x.idea && large(x.idea, TYPES[x.kind]?.adds)
+/** What somebody thought of and dropped again: {title, type, dropped, why}. @returns why it cannot be kept like this, or null. */
+export const badDrop = (x) => (!text(x.title) || !Object.hasOwn(TYPES, x.type) ? 'title and type are needed' : !REASONS.includes(x.dropped) ? `dropped: one of ${REASONS.join(', ')}` : !text(x.why) ? 'why: in one sentence, with what you saw' : null)
+
 export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {} } }
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */
 export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config() }) {
@@ -157,13 +164,13 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     if (because.length) { refused.push({ title: x?.title ?? '(no title)', because }); continue }
     const same = twin(x, [...added, ...known])
     if (same && !(text(x.despite?.because) && x.despite.id === same.id)) {
-      const answered = { dismissed: `the owner or a check said no${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits', blocked: `a run could not finish it${same.why ? `: ${same.why}` : ''}` }[same.state] ?? 'it is on the list'
+      const answered = { dismissed: `${same.by === 'look' ? 'a look dropped it' : 'the owner or a check said no'}${same.why ? `: ${same.why}` : ''}`, done: 'it is done', accepted: 'it is accepted and waits', blocked: `a run could not finish it${same.why ? `: ${same.why}` : ''}` }[same.state] ?? 'it is on the list'
       refused.push({ title: x.title, because: [`says the same as ${same.id} "${same.title}", and ${answered}. If it is something else, or something changed: "despite": {"id": "${same.id}", "because": "..."}`] })
       continue
     }
     const id = shortId(`idea\0${x.title}\0${x.despite?.because ?? ''}`)
     if (ideas[id]) { refused.push({ title: x.title, because: [`is on the list as ${id}`] }); continue }
-    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now }
+    const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'mustNot', 'outside', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now }
     ideas[id] = entry
     added.push(entry)
   }

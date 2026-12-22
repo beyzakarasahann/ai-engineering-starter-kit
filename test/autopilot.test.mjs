@@ -276,7 +276,7 @@ test('installed: discovery looks, changes nothing and ends; the hooks hold the r
 }))
 test('installed: the mode assisted does what was accepted before the start, and the owner can halt it', () => using(CODE, (r) => {
   const { begin, pilot, propose, open } = setUp(r, { mode: 'assisted' })
-  const id = /added +(\w{8}).*new feature/.exec(propose([idea(0), idea(1, { type: 'new feature', instead: 'nothing', evidence: [idea(1).evidence[0], { absent: 'welcome' }] })]))[1]
+  const id = /added +(\w{8}).*new feature/.exec(propose([idea(0), idea(1, { type: 'new feature', instead: 'nothing', nothing: 'it stays rude', success: 'readers say so', mustNot: ['other words change'], evidence: [idea(1).evidence[0], { absent: 'welcome' }] })]))[1]
   assert.match(begin().out, /STOP: no accepted entry is left/)
   r.node('.ai-kit/discover.mjs', ['accept', id])
   assert.match(begin().out, /Polite beta/)

@@ -25,6 +25,7 @@ import { STRATEGY, absorb, patterns, skillCandidates } from './experience.mjs'
 import { sessions } from './efficiency.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
 import { endedOf, agreed, allowed, holds, lostIn, outcomes, permitted, resting, settingOf, verdictOn, weaknesses, withSetting } from './improve.mjs'
+import { judged } from './judgement.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
 import { barredCommand } from './limits.mjs'
 import { gather, proposals } from './learn.mjs'
@@ -565,12 +566,14 @@ function beside(x, s, attempts, c) {
 /** The way of working as a whole, from the finished tasks. Tasks differ in difficulty, so all of this only says where to look. */
 export function ways(attempts, root = ROOT, c = config()) {
   const all = ended(attempts).sort((a, b) => (a.at < b.at ? -1 : 1))
-  if (all.length < 2 * c.evolution.minTrials) return [`${all.length} finished task(s); ${2 * c.evolution.minTrials} are needed before anything can be said`]
+  const ideas = judged(attempts)
+  if (all.length < 2 * c.evolution.minTrials) return [...ideas, `${all.length} finished task(s); ${2 * c.evolution.minTrials} are needed before anything can be said`]
   const [old, recent] = [all.slice(0, all.length >> 1), all.slice(all.length >> 1)]
   const [a, b] = [resultOf(recent), resultOf(old)]
   const w = compare(recent, old, c)
   const mix = (l) => [...new Set(l.map((x) => x.kind))].sort().join(', ')
   const out = [`The newer half against the older: ${w.verdict}. ${a.first} of ${a.tasks} accepted at the first try, before ${b.first} of ${b.tasks}; given up ${a.blocked}, before ${b.blocked}${mix(recent) === mix(old) ? '' : `. Other kinds of work: ${mix(recent)}, before ${mix(old)}`}`]
+  out.push(...ideas)
   // An advice is worth something when the next attempt gets past the failure it was given for.
   for (const type of Object.keys(STRATEGY)) {
     const met = all.flatMap((x) => (x.tries ?? []).flatMap((t, i) => (t.failed && t.type === type ? [x.tries[i + 1] ? (!x.tries[i + 1].failed && x.state === 'done' ? 'past' : x.tries[i + 1].type === type ? 'again' : 'other') : 'end'] : [])))

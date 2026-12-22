@@ -295,6 +295,14 @@ That the kit improves itself is therefore a mechanism and no result.
 
 A reader who had not built it rejected the first version: five serious findings and seven smaller ones. The heaviest: a branch could permit itself to change settings by naming itself as the base, or loosen the measure; finishing a task on another branch threw a kept value away; tasks to which a setting made no difference were counted; one broken record stopped `flow.mjs begin`. All twelve are repaired and have tests. A harmful value was kept far too often after six tasks (a third of the simulated trials), so a decision now takes twenty tasks on each side unless it is clearly worse before. That is slow: most projects need weeks for one value.
 
+### Phases 18 and 19, how far each one is
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| 18 A run of some hours | one yes with every number, time without pauses, only tasks that fit, a share for the closing, putting aside what needs the owner | going on until STOP, looking again, `--needs` | tests only, minutes and not hours | one night in a real product; how often a permission prompt of Claude Code stops it |
+| 18 Without a window | - | `claude -p "/autopilot"` | never | everything about it |
+| 19 Judging ideas | the demands of the table in the README | honest ratings, real alternatives | tests only | whether better ideas come out |
+| 19 Task texts | what is known is in them, `--missing`, `--useful` | using them | tests only | whether fewer tasks fail first |
+
 ### The review of phases 9 to 16
 Two readers who had not built it tried to break one half each, in throwaway projects. They rejected both: 20 serious findings and 14 smaller ones. The heaviest: a check counted as passed although built output, a local file, the environment or a document had changed; the budget of an objective could be won back by taking tasks out of the plan; taking an update back could write outside of the repository; names the text called refused could leave the project; an endless loop made by `probe` went on after it. The same two looked at the repairs once more and rejected again: five serious gaps were left or new, such as a folder nobody may read stopping every check, and tasks of the same words counted once. These are repaired with tests as well; nobody else has looked at this last round. Known and left: a `probe` that is stopped from outside leaves its temporary checkout, and `judged` belongs to the content at the time it is entered, not to what the reader had read.
 

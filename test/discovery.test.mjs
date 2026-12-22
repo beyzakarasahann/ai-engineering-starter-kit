@@ -18,6 +18,7 @@ const R = repo(SHOP)
 const NONE = { hot: [], coupled: [], commits: 10, repairs: 0 }
 const IDEA = {
   title: 'Cancel an order', type: 'missing functionality', who: 'a customer who ordered the wrong thing', problem: 'An order can be created and listed, nothing takes it back.', solution: 'A cancel action while the order has not been sent.', instead: 'Telling people to phone: it exists today and costs the shop time.',
+  nothing: 'the shop phones and corrects it by hand', success: 'fewer orders are corrected by hand within a month', mustNot: ['an order that was sent is not cancelled'],
   evidence: [{ at: 'src/orders.js:1', has: "app.post('/api/orders', create)", says: 'orders are created' }, { absent: 'cancel|refund', in: 'src/**', says: 'no way back' }],
   goal: 'keep track of them', value: 4, impact: 4, innovation: 2, technical: 1, effort: 2, risk: 'medium', files: ['src/orders.js', 'new:src/cancel.js'], requirements: ['only before it was sent'], notDoing: ['money back'], criteria: [{ text: 'an open order can be cancelled', check: 'node --test' }],
 }
@@ -62,6 +63,15 @@ test('backlog: refuses what is general, invented, already there or not checkable
   assert.match(why({ instead: undefined }), /smaller change/)
   assert.equal(why({ instead: undefined, type: 'incomplete workflow' }), '')
   assert.match(why({ criteria: [{ text: 'works well' }] }), /needs "check"/)
+  // An addition or a day of work answers more than a small repair, and by its own ratings it has to beat doing nothing.
+  assert.match(why({ nothing: undefined, success: '', mustNot: [] }), /nothing: what happens[\s\S]*success: what can be seen[\s\S]*mustNot/)
+  assert.equal(why({ nothing: undefined, success: undefined, mustNot: undefined, type: 'bug' }), '')
+  assert.match(why({ nothing: undefined, type: 'bug', effort: 3 }), /nothing: what happens/)
+  assert.match(why({ effort: 5, value: 3, impact: 2 }), /doing nothing is better/)
+  assert.match(why({ title: 'Add a dashboard', goal: undefined }), /"dashboard" fits any product/)
+  assert.equal(why({ title: 'Add a dashboard' }), '', 'the owner wrote down that they want it')
+  assert.match(why({ outside: [{ text: 'others do it', is: 'verified' }] }), /needs the address/)
+  assert.equal(why({ outside: [{ text: 'others may do it', is: 'market guess' }] }), '')
   assert.match(why({ files: ['src/gone.js'] }), /does not exist/)
   assert.match(why({ value: 9, type: 'toString', solution: 'x'.repeat(1000) }), /type must be[\s\S]*solution: a text of at most[\s\S]*value: a whole number/)
   assert.deepEqual(refusals(null, R, DEFAULTS), ['not an object'])
@@ -104,7 +114,7 @@ test('task: complete as text and as data, with the code it is about, and the own
   assert.equal(specification({ ...x, state: 'accepted' }, context).needsOwner, false)
   assert.equal(specification({ ...x, state: 'accepted', risk: 'high' }, context).needsOwner, false)
   const text = prompt(x, context)
-  for (const part of [/OWNER HAS NOT AGREED/, /not found in src\/\*\*: cancel\|refund/, /from line 1:\n~~~\napp\.post/, /src\/cancel\.js \(new\)/, /Not part of it: money back/, /`node --test` passes/, /it runs unit \(`npm test`\)/, /auditor approves/, /smallest version/, /## Report/]) assert.match(text, part)
+  for (const part of [/OWNER HAS NOT AGREED/, /not found in src\/\*\*: cancel\|refund/, /from line 1:\n~~~\napp\.post/, /src\/cancel\.js \(new\)/, /Not part of it: money back/, /`node --test` passes/, /it runs unit \(`npm test`\)/, /auditor approves/, /smallest version/, /## Report/, /Must not happen[\s\S]*was sent is not cancelled/, /Worth it when\nfewer orders[\s\S]*If it is not done: the shop phones/, /Before you build[\s\S]*could carry it/, /Test also what must not happen/]) assert.match(text, part)
   assert.match(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /Make it fail first/)
   assert.doesNotMatch(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /NOT AGREED/)
 })
@@ -125,6 +135,17 @@ test('installed: look, propose, answer, do; the project stays untouched and noth
   const id = /added +(\w{8})/.exec(added.out)[1]
   assert.match(d('look').out, /little has changed|Not now:[^\n]*experience/)
   assert.match(d('backlog').out, /Cancel an order/)
+  // Dropped by the one who looked: nobody brings it again, and it is no answer of the owner.
+  const drop = { title: 'Colour the order list', type: 'user experience', dropped: 'superficial', why: 'nobody works faster with it' }
+  assert.match(hand([drop]).out, /dropped  1 remembered/)
+  assert.match(hand([{ ...drop, dropped: 'boring' }]).out, /dropped: one of superficial/)
+  assert.match(d('look').out, /Rejected:\n- \w+ Colour the order list - superficial: nobody/)
+  assert.doesNotMatch(d().out, /answers so far/)
+  // What was understood about the product is asked once, and asked again when its lines changed.
+  assert.match(d('look').out, /# What the product is\nNobody has written this down yet[\s\S]*What does this product do, for whom/)
+  r.node('.ai-kit/context.mjs', ['keep', '-'], JSON.stringify({ question: 'What does this product do, for whom, and what do they come to get done?', answer: 'Small shops keep track of orders.', sources: ['src/orders.js:1-2'] }))
+  assert.match(d('look').out, /# What the product is\n- What does[^\n]*\n  Small shops keep track[\s\S]*Still open/)
+  assert.match(d('prompt', id).out, /The product, as it was understood\n- Small shops keep track/)
   const [task] = JSON.parse(d('next', '--json').stdout)
   assert.deepEqual([task.id, task.version, task.needsOwner], [id, 1, true])
   assert.match(task.prompt, /# Cancel an order/)

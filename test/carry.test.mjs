@@ -7,6 +7,7 @@ const A = 'aaaaaaaa'
 const B = 'bbbbbbbb'
 const idea = (id, more = {}) => ({
   id, title: 'Cancel an order', type: 'missing functionality', who: 'a customer', problem: 'nothing takes it back', solution: 'a cancel action', instead: 'a phone call',
+  nothing: 'the shop phones and corrects it by hand', success: 'fewer orders are corrected by hand within a month', mustNot: ['an order that was sent is not cancelled'],
   evidence: [{ at: 'src/a.js:1', has: 'export const a = 1' }], value: 4, impact: 4, innovation: 2, technical: 1, effort: 2, risk: 'low', files: ['src/a.js'], requirements: ['before it is sent'], criteria: [{ text: 'it can be cancelled', check: 'node --test' }], ...more,
 })
 const answer = (state, day, more = {}) => ({ state, kind: 'bug', title: 't', files: [], at: `2026-01-0${day}T00:00:00.000Z`, ...more })

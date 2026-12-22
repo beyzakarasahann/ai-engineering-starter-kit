@@ -227,6 +227,22 @@ choose → assess → decide the approach, where it is worth it → build → `d
 
 State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended), `reasoning.json` (the last 60 decisions), `reasoned.jsonl` (how they came about, in numbers).
 
+### Whether an idea deserves its hours
+Applied to every look and every task from the list, without being asked for.
+
+| Part | Checked by a script | Left to whoever thinks |
+|---|---|---|
+| What the product is: purpose, main journey, hidden abilities, real limits, doubtful decisions, the one lever | asked once, kept with its lines, asked again when they changed | the answers |
+| An addition, or effort 3 and more | says what happens if nothing is done, what will show that it was worth it, and what must not happen; is not worth less than it costs by its own ratings | whether the ratings are honest |
+| What fits any product (a dashboard, dark mode, "improve the UI") | two quoted places or a written aim | whether they show the need |
+| Findings from elsewhere, with `discovery.web` | `verified` only with an address; otherwise `inferred`, `idea` or `market guess` | reading the source |
+| Dropped ideas | one of eight reasons; not brought again; no answer of yours | - |
+| Ways of thinking | at most three questions, chosen from what is known about the task; none for small ones | asking them seriously |
+| The task text | product, evidence with the lines, negative cases, success, places, reading list for larger work | - |
+| Afterwards | a larger task closes only with `--useful`: what was seen of the success, or when it will show; `--missing` names what the text lacked | the truth of both |
+
+`evolve.mjs ways` shows how the judgement did: ideas that turned out wrong, time against expectation, what texts lacked, and of how many larger ones anybody knows that they were worth it. When the same gap comes back in three tasks and a third of all, it becomes a candidate like any other weakness. None of this shows that the ideas are good. Only people who use the product can.
+
 ### How much thinking
 `reason.mjs` chooses from what was counted or rated: effort, impact, risk, places, requirements, how many files depend on them, whether it adds something to keep, how certain the finding is, whether it can be taken back, and what failed there before.
 

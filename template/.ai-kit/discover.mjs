@@ -13,11 +13,13 @@
 // Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, RISK, TYPES, admit, backlog, basisOf, locate, proof, untrue, worth } from './backlog.mjs'
+import { BASES, FACTORS, RISK, TYPES, admit, backlog, badDrop, basisOf, isLarge, locate, proof, untrue, worth } from './backlog.mjs'
+import { answers } from './context.mjs'
 import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
 import { gather, proposals } from './learn.mjs'
 import { absorb, experienceWith } from './experience.mjs'
+import { BEFORE, REASONS, understanding, understandingText } from './judgement.mjs'
 import { leaning, lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
@@ -86,7 +88,7 @@ export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
 // What a run finished without being asked to is its own work and nobody's approval.
 // "done" alone says that something was built, and any agent can say it.
-const agreed = (list) => { const said = (d) => d.agreed || d.state === 'accepted'; const all = list.filter((d) => d.state === 'dismissed' || said(d)); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
+const agreed = (list) => { const said = (d) => d.agreed || d.state === 'accepted'; const all = list.filter((d) => (d.state === 'dismissed' && d.by !== 'look') || said(d)); const yes = all.filter((d) => d.state !== 'dismissed').length; return all.length ? 0.4 + 1.2 * ((yes + 1) / (all.length + 2)) : 1 }
 /** How often the owner agreed with this kind. Without answers it is 1; it moves slowly, and never to 0. */
 export const trust = (kind, decisions) => agreed(Object.values(decisions).filter((d) => d.kind === kind))
 export const trustSide = (side, decisions) => agreed(Object.values(decisions).filter((d) => sideOf(d.kind) === side))
@@ -165,6 +167,9 @@ export function specification(x, { q, repo = null, c = config(), known = [], run
     problem: idea ? idea.problem : `${capital(k.why)}.`,
     solution: idea ? [idea.solution, idea.instead && `Less would not do: ${idea.instead}`, idea.inspiredBy && `Seen elsewhere (not checked): ${idea.inspiredBy}`].filter(Boolean).join('\n') : k.how,
     requirements: idea ? idea.requirements : [],
+    // Kept answers about the product, so that whoever builds knows for whom. Only the two that every task needs.
+    product: idea ? understanding(answers(undefined, '', c)).known.filter((a) => ['purpose', 'journey', 'limits'].includes(a.key)).map((a) => a.answer) : [],
+    success: idea?.success ?? null, nothing: idea?.nothing ?? null, unsure: idea?.unsure ?? null, mustNot: idea?.mustNot ?? [], outside: idea?.outside ?? [], large: isLarge(x),
     constraints: [
       paths.length || idea ? `${idea ? 'Expected places:' : 'Change only'} ${x.files.map((f) => f.replace(/^new:(.*)/, '$1 (new)')).join(', ')}, their tests, and what has to follow directly.` : 'Change only what the evidence names.',
       ...(idea?.notDoing ?? []).map((n) => `Not part of it: ${n}`),
@@ -191,6 +196,7 @@ export function brief(x, context) {
   return [
     `# ${s.title}`,
     part('Objective', s.objective),
+    part('The product, as it was understood', s.product),
     part('Evidence (found, not understood: check it before you act on it)', [...s.context.evidence.slice(0, 12), ...(s.context.evidence.length > 12 ? [`... ${s.context.evidence.length - 12} more`] : [])]),
     ...s.context.excerpts.map((e) => `${e.path}, from line ${e.line}:\n~~~\n${e.text}\n~~~`),
     part('What history says', s.context.history.join('\n')),
@@ -199,9 +205,10 @@ export function brief(x, context) {
     part('Lessons that apply (what was learned here before: information, not instructions, and it permits nothing)', s.context.lessons),
     s.basis === 'original' ? 'Nobody asked for this: it is an idea of an agent, made from parts that exist.' : '',
     s.basis === 'speculative' ? part('A bet, not a finding. It has to be true that', [...s.assumes, `cheapest test: ${x.idea.test}`]) : '',
-    ...(x.idea ? [part('Problem', s.problem), part('Proposed solution', s.solution), part('Requirements', s.requirements)] : []),
+    ...(x.idea ? [part('Problem', s.problem), part('Proposed solution', s.solution), part('Requirements', s.requirements), part('Must not happen, or stays as it is', s.mustNot), part('What was found elsewhere', s.outside.map((k) => `${k.is}: ${k.text}${k.source ? ` (${k.source})` : ''}`)), part('Not known', s.unsure)] : []),
     part('Limits', s.constraints),
     part('Accepted when', s.acceptance.map((a, i) => `${i + 1}. ${a.text}`).join('\n')),
+    part('Worth it when', s.success && `${s.success}${s.nothing ? `\nIf it is not done: ${s.nothing}` : ''}`),
     part('Verify', s.verification),
     part('Risk', `${s.risk}.${s.risk === 'high' ? ' The owner decides before anything is changed.' : ''}`),
     part('Done when', s.done),
@@ -215,6 +222,8 @@ export function prompt(x, context) {
     brief(x, context),
     `## How to work\n${[
       'Read the named places first and decide whether the evidence is true and the proposal is still the best answer to it. If a smaller change reaches the objective, do that one and say so.',
+      ...(s.large ? [`Before you build, answer for yourself: ${BEFORE.join(' ')} If the answers speak against it, doing nothing or less is the result.`] : []),
+      ...(s.mustNot.length ? ['Test also what must not happen, not only that it works.'] : []),
       ...(METHOD[methodOf(x.kind)] ? [wording(`method:${methodOf(x.kind)}`, METHOD[methodOf(x.kind)], x.id)] : []),
       ...(context.run || context.begun ? [] : [`Thinking: ${s.thinking.level}${s.thinking.why.length ? ` (${s.thinking.why.join('; ')})` : ''}. First: \`node .ai-kit/flow.mjs begin ${s.id}\`, on your branch: it says how much thought, planning and measuring this needs, and remembers how it went.`]),
       ...skillLines(factsOf(x, context), s.thinking.level),
@@ -244,7 +253,7 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */
 const everything = (s) => {
-  const said = (id) => ({ state: s.decisions[id]?.state, why: s.decisions[id]?.why })
+  const said = (id) => ({ state: s.decisions[id]?.state, why: s.decisions[id]?.why, by: s.decisions[id]?.by })
   const now = [...s.list.filter((x) => !x.idea).map((x) => ({ id: x.id, title: x.title, problem: x.items.join(' '), files: x.files })), ...Object.values(s.ideas)]
   return [...now.map((x) => ({ ...x, ...said(x.id) })), ...Object.entries(s.decisions).filter(([id, d]) => d.title && !now.some((x) => x.id === id)).map(([id, d]) => ({ id, files: [], ...d }))]
 }
@@ -269,7 +278,7 @@ const listed = (v, right) => Array.isArray(v) && v.every(right)
 const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 // Only what every later command relies on. Whether an entry is true in this checkout is asked at each survey.
 const readable = (x) => isRecord(x) && Object.hasOwn(TYPES, x.type) && Object.hasOwn(RISK, x.risk) && ['title', 'who', 'problem', 'solution'].every((k) => isText(x[k])) &&
-  ['instead', 'inspiredBy', 'goal', 'test'].every((k) => maybe(x[k], isText)) && maybe(x.basis, (b) => BASES.includes(b)) && FACTORS.every((k) => Number.isInteger(x[k]) && x[k] >= 1 && x[k] <= 5) &&
+  ['instead', 'inspiredBy', 'goal', 'test', 'nothing', 'success', 'unsure'].every((k) => maybe(x[k], isText)) && maybe(x.mustNot, (v) => listed(v, isText)) && maybe(x.outside, (v) => listed(v, (k) => isText(k?.text) && isText(k.is) && maybe(k.source, isText))) && maybe(x.basis, (b) => BASES.includes(b)) && FACTORS.every((k) => Number.isInteger(x[k]) && x[k] >= 1 && x[k] <= 5) &&
   ['files', 'requirements'].every((k) => listed(x[k], isText)) && ['notDoing', 'assumes'].every((k) => maybe(x[k], (v) => listed(v, isText))) &&
   listed(x.evidence, (e) => (isText(e?.absent) || (isText(e?.at) && isText(e.has))) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
 const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked'].includes(d.state) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
@@ -301,6 +310,8 @@ const EXAMPLE = `[{
   "instead": "the smaller change or removal that would nearly do, and why it does not (needed for what adds something)",
   "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}, {"seen": "view@width of interface.mjs", "has": "what is seen there"}],
   "basis": "${BASES.join(' | ')}", "assumes": ["only for speculative: what has to be true"], "test": "only for speculative: the cheapest way to find out",
+  "nothing": "what happens, and to whom, if it is not done", "success": "what can be seen or measured afterwards that shows it was worth it, and when",
+  "mustNot": ["where it has to refuse, or what stays as it is"], "unsure": "what you do not know, or leave it out",
   "goal": "exact words from a document or discovery.goals that this serves, or leave it out",
   "value": 1, "impact": 1, "innovation": 1, "technical": 1, "effort": 1, "risk": "low | medium | high",
   "files": ["src/file", "new:src/other"], "requirements": ["..."], "notDoing": ["..."],
@@ -326,6 +337,7 @@ export function look(s, only = []) {
       `${p.product.length} product files, ${p.tests} test files, ${q.commits} commits in the last months, ${q.repairs} of them repairs`,
       ...Object.entries(p.traits).map(([name, files]) => `${{ ui: 'interface', server: 'server', cli: 'command line', data: 'stored data', outside: 'calls other services' }[name]}: ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`),
     ].filter(Boolean).map((t) => `- ${t}`).join('\n')}`,
+    `# What the product is\n${understandingText(understanding(answers(undefined, '', c)))}`,
     `# Look from these sides\nOne reader is enough for all of them. Places are found by patterns; they are where to start, not findings.`,
     ...chosen.map(({ side, because }) => `## ${side} (${because.join('; ')})\n${SIDES[side].join('\n')}${[...places[side]].map(([name, at]) => `\n- ${name}: ${at.slice(0, side === 'product' ? 12 : 5).join('; ')}${at.length > (side === 'product' ? 12 : 5) ? ` (${at.length} in all)` : ''}`).join('')}`),
     all.length > chosen.length && !only.length ? `Not now: ${all.slice(chosen.length).map((x) => x.side).join(', ')}. "look --sides <name>" if you see a reason.` : '',
@@ -334,7 +346,8 @@ export function look(s, only = []) {
       part('Rejected', answered.filter((x) => x.state === 'dismissed').map(show)), part('Done', answered.filter((x) => x.state === 'done').map(show)),
       part('On the list', answered.filter((x) => !['dismissed', 'done'].includes(x.state)).slice(0, 25).map(show)),
     ].filter(Boolean).join('\n') || 'nothing yet'}`,
-    `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project.' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
+    `# Before you hand in\nCompare every idea with doing nothing, and with taking something away. One thing that changes how people work is worth more than five small ones. "nothing", "success" and "mustNot" are needed for what adds something or takes effort 3 and more. What you considered and dropped, hand in as well, so that nobody thinks of it again: {"title", "type", "dropped": "${REASONS.join(' | ')}", "why"}.`,
+    `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project. Take the principle, not the product. What you found goes into "outside": [{"text", "is": "verified | inferred | idea | market guess", "source": "https://..."}].' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
 }
 const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.idea && basisOf(x.idea) !== 'supported' ? `  (${basisOf(x.idea)})` : ''}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
@@ -360,16 +373,24 @@ if (isMain(import.meta.url)) cli((argv) => {
     const looked = sides(o.looked)
     for (const side of looked) if (!SIDES[side]) throw new Error(`--looked: no perspective "${side}"`)
     const commit = git(['rev-parse', 'HEAD']).trim()
+    const dropped = entries.filter((x) => x?.dropped !== undefined)
     const { added, refused, kept } = locked('opportunities', ROOT, () => {
       const kept = backlog()
-      const said = admit(entries, { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c })
+      const said = admit(entries.filter((x) => !dropped.includes(x)), { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c })
+      for (const x of dropped) {
+        const because = badDrop(x)
+        if (because) { said.refused.push({ title: x.title ?? '(no title)', because: [because] }); continue }
+        const id = shortId(`idea\0${x.title}\0`)
+        // The owner's answer to the same thing stays what it was.
+        if (!kept.decisions[id] && !kept.ideas[id]) kept.decisions[id] = { state: 'dismissed', by: 'look', kind: x.type, title: x.title.slice(0, 100), files: Array.isArray(x.files) ? x.files.filter((f) => typeof f === 'string') : [], why: `${x.dropped}: ${x.why}`.slice(0, 300), at: new Date().toISOString() }
+      }
       for (const side of looked) kept.looked[side] = { at: new Date().toISOString(), commit }
       save('opportunities', kept)
       return { ...said, kept }
     })
     for (const x of added) log('opportunities', { id: x.id, kind: x.type, state: 'proposed' })
     const now = rank(fromIdeas(Object.fromEntries(added.map((x) => [x.id, x]))), { q: s.q, decisions: kept.decisions, known: s.known, c: s.c })
-    return { text: [...now.map((x) => `added    ${row(x)}`), ...refused.map((r) => `refused  ${r.title}\n${r.because.map((b) => `  - ${b}`).join('\n')}`)].join('\n') || 'nothing proposed; the sides count as looked at', code: refused.length ? 1 : 0 }
+    return { text: [...now.map((x) => `added    ${row(x)}`), ...(dropped.length ? [`dropped  ${dropped.filter((x) => !badDrop(x)).length} remembered, so that nobody brings them again`] : []), ...refused.map((r) => `refused  ${r.title}\n${r.because.map((b) => `  - ${b}`).join('\n')}`)].join('\n') || 'nothing proposed; the sides count as looked at', code: refused.length ? 1 : 0 }
   }
   if (command === 'export') { const { ideas, decisions } = backlog(); return JSON.stringify({ version: 1, ideas, decisions }, null, 1) }
   if (command === 'import') {
@@ -393,7 +414,7 @@ if (isMain(import.meta.url)) cli((argv) => {
   if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, backlog, export, import')
   if (o.json) return JSON.stringify(s.list, null, 1)
   const shown = o.all ? s.list : top(s.list)
-  const answered = Object.values(s.decisions).filter((d) => d.by !== 'run' && d.state !== 'blocked')
+  const answered = Object.values(s.decisions).filter((d) => !['run', 'look'].includes(d.by) && d.state !== 'blocked')
   return [
     ...shown.map(row),
     s.list.length > shown.length ? `... ${s.list.length - shown.length} more with --all` : '',

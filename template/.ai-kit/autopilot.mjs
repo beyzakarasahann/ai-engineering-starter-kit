@@ -16,7 +16,9 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit, readState, snapshot } from './lib.mjs'
-import { backlog, basisOf } from './backlog.mjs'
+import { backlog, basisOf, isLarge } from './backlog.mjs'
+import { reading, readingText } from './context.mjs'
+import { lacking } from './judgement.mjs'
 import { decide, effortOf, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { kept } from './evaluate.mjs'
 import { run as integrity } from './integrity.mjs'
@@ -179,6 +181,7 @@ function evaluate(run, t, o) {
   for (const n of [...met.keys(), ...unchecked.keys()]) if (!t.criteria[n - 1]) todo.push(`there is no criterion ${n}`)
   // A command that passed before the work began says nothing about the work.
   t.criteria.forEach((k, i) => { if ((!k.check || k.before === 'passed') && !met.has(i + 1) && !unchecked.has(i + 1)) todo.push(`criterion ${i + 1} "${k.text}"${k.before === 'passed' ? ' (its check passed before you began, so it proves nothing alone)' : ''}: --met "${i + 1}: what you saw", or --unchecked "${i + 1}: why"`) })
+  if (t.success && !o.useful) todo.push(`--useful: this was to be worth it when "${t.success}". What did you see of that? If it shows only later: --useful "later: when and where"`)
   if (todo.length) return { todo, failures, files, lines }
   const closed = files.map((f) => [f, barred(f, run.limits)]).filter(([, why]) => why)
   if (closed.length) failures.push(`changes what it must not: ${closed.map(([f, why]) => `${f} (${why})`).join('; ')}`)
@@ -220,7 +223,7 @@ function close(run, t, state, why) {
   if (state !== 'done') putAside(t.id)
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
+  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
   const [was, known] = [readLog('attempts'), lessons()]
   log('attempts', record)
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
@@ -294,6 +297,7 @@ function finish(run, stop, code = 1) {
     part('Accepted without a command that proves it', unproved),
     part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),
     part('Kept although an objection stands', finished(run, 'done').flatMap((t) => { const d = decisionOf(t.id)?.settled?.despite; return d ? [`${t.id}: ${d}`] : [] })),
+    part('What it was good for', finished(run, 'done').filter((t) => t.success).map((t) => `${t.id}: ${t.useful?.seen ? `seen: ${t.useful.text}` : `NOT KNOWN YET (${t.useful?.text ?? '-'}); worth it when: ${t.success}`}`)),
     part('Learned', [...new Set(run.tasks.flatMap((t) => t.learned ?? []))]),
     part('The way of working', evolving()),
     part('Also worth doing', rest.slice(1, 4).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)),
@@ -329,6 +333,8 @@ export function nameOf(failure) {
   const inner = failure.replace(/^FAIL {2}.*\n/gm, '')
   return signature('judged', /\bnot ok\b|✖|\w+Error\b/.test(inner) ? inner : failure).replace(/^judged: /, '')
 }
+/** For work of some size: where to begin reading, by the words of the task. */
+const readFirst = (t, x, c) => { try { const r = reading(`${t.title} ${x.idea?.problem ?? ''}`, { c, seeds: t.files.filter((f) => !f.startsWith('new:')) }); return r.read.length ? readingText(r) : '' } catch { return '' } }
 const consider = (t, x, s) => { const a = assess(factsOf(x, s)); return deliberate({ key: t.id, question: t.title, files: t.files, tried: failuresAt(x).filter((y) => y.id !== t.id).flatMap((y) => y.tries.filter((z) => z.failed)).slice(-6), ...a }) }
 function handOut(run, t, x, given) {
   const s = { ...given, c: tuned(t, ROOT, given.c).c }
@@ -345,8 +351,9 @@ function handOut(run, t, x, given) {
     commitsOf(t).length ? `Already committed for it: ${commitsOf(t).map((c) => c.slice(0, 8)).join(', ')}` : '',
     believed.length ? `Said about these places before. Only "verified" is a fact:\n${believed.map((a) => `- ${a.state}: ${a.text}`).join('\n')}` : '',
     prompt(x, { ...s, run: true }),
+    t.effort >= 3 ? readFirst(t, x, given.c) : '',
     `# Think first\n${[instructions(decisionOf(t.id) ?? consider(t, x, s)), ...route(factsOf(x, s), decisionOf(t.id)?.level)].join('\n')}`,
-    `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task.${t.lessons?.length ? ' A lesson that helped or led you astray: --helped <id>, --misled <id>.' : ''} Skills you used: --skills a,b. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
+    `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}${t.success ? ' --useful "<what you saw of the success named above, or later: when>"' : ''}\`\nIt runs the checks and prints the next task.${t.lessons?.length ? ' A lesson that helped or led you astray: --helped <id>, --misled <id>.' : ''} Skills you used: --skills a,b. If this text did not say something you had to find out: --missing "places: ..." (or context, evidence, limits, criteria, aim); the next texts are written better for it. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
   ].filter(Boolean).join('\n\n')
 }
 /** The step after every step: hand out a task, ask for a look at the project, or stop. */
@@ -362,7 +369,7 @@ function advance(run) {
   const s = survey({ until: run.from })
   const x = pick(s.list, run, s.c)
   if (x) {
-    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, notDoing: x.idea?.notDoing, score: x.score, state: 'open', from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
+    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, idea: !!x.idea, large: isLarge(x), success: x.idea?.success, notDoing: x.idea?.notDoing, score: x.score, state: 'open', from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
@@ -461,6 +468,7 @@ export function main(argv) {
   if (o.foreign) { run.foreign = [...new Set([...run.foreign, ...o.foreign.split(',').map((f) => f.trim())])]; keep(run) }
   if (paused(run)) return { text: 'PAUSED by the owner. Stop here and say so; they go on with: node .ai-kit/autopilot.mjs resume', code: 1 }
   const t = run.tasks.find((x) => x.id === run.open)
+  if (t && o.missing !== undefined) t.missing = lacking(o.missing)
   if (command === 'next') {
     if (!t) return advance(run)
     if (run.halted) return finish(run, 'the owner halted it')
@@ -497,7 +505,7 @@ export function main(argv) {
   if (r.todo.length) { keep(run); return { text: `not judged yet:\n${r.todo.map((x) => `- ${x}`).join('\n')}`, code: 1 } }
   if (!r.failures.length) {
     t.attempts.push({ at: new Date().toISOString(), did: o.did })
-    Object.assign(t, { skills: names(o.skills), lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits })
+    Object.assign(t, { ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: o.useful.slice(0, 300) } } : {}), skills: names(o.skills), lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits })
     close(run, t, 'done')
     return after(`KEPT: ${t.title}. ${r.criteria.map((k, i) => `${i + 1}: ${k.result}`).join(', ')}; verify passed${r.unexpected.length ? `; also changed ${r.unexpected.join(', ')}` : ''}`)
   }
