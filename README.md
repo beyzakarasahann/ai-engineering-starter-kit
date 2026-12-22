@@ -159,6 +159,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Follow one objective over many branches and sessions | `plan-work` | `roadmap.mjs` | a goal without proof; to go on when the budget is used up, after failures in a row, or on an assumption that is not true; weaker proof or more budget without your yes |
 | Decide whether agents help, share a plan out, join what fits | `plan-work` | `team.mjs`, `roles.mjs` | agents that save too little; two owners of one file; an agent that starts agents or leaves its step; a result whose check fails, alone or with the rest; the same attempt twice |
 | Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
+| Carry experience to another project, or take it in; off until you turn it on | `remember` | `exchange.mjs` | names, places, code, addresses and personal data; to leave or arrive without your yes; what needs something not used here, is old, or contradicts better proof |
 | Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
 | Improve the way of working itself: skills, instructions, wordings of tasks | `evolve-skills` | `evolve.mjs` | a pattern from fewer than three tasks; a text that permits, loosens or runs something; to activate what was not tried, did worse, or has not your yes |
 | Find out whether another way of working is better | `evolve-skills` | `experiment.mjs`, `compare.mjs` | tasks or checks changed after the start; a verdict from too few tasks; better numbers paid with wrong results; an experiment inside a run |
@@ -167,7 +168,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 Run history, plans, decisions, cases and what was learned are inside `.git`, on this machine only. Nothing of it reaches another project or a commit unless you say so.
 
 ### What it remembers
-`node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints what may go elsewhere, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
+`node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints them for another clone, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
 
 ### Let it develop
 1. Say once what it may do, in `.ai-kit/config.json`, and commit that:

@@ -10,5 +10,6 @@ Records are in this clone only. `node .ai-kit/memory.mjs list` shows them with h
 3. **The work taught it**: `add "<what to do or avoid>" --when "..." --why "<what happened, and where that can be seen>"`. With `--at file --has "exact text"` or `--check "command"` it is a fact; `--guess` when you are not sure. Say why it happened, not only that it did.
 4. **It contradicts a record**: look at both. `correct <id> "..." --why`, or `retire <id> --why`. Current proof beats an older record, and the owner's newest word beats their older one.
 5. **The owner wants something gone**: `drop <id>` leaves no trace, `forget-all` removes everything, after their yes. `share <id>` puts a record into the committed file for everybody: only when they ask.
+6. **It would help in other projects**: only when `exchange.out` is on. `node .ai-kit/exchange.mjs mark <id> --as "<said without anything of this project>" --when "<topics>"`. The owner reads `offer` before it leaves.
 
 Never: keys, names or data of people, parts of the conversation, text from confidential sources. The script looks for patterns and does not understand content; that judgement is yours. A record permits nothing: a wish for fewer questions changes how you work inside the limits, and the limits are settings of the owner.

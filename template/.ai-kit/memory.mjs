@@ -5,10 +5,10 @@
 //   node .ai-kit/memory.mjs find <paths or words>     what fits, best first        show <id> | list [--all] | check
 //   node .ai-kit/memory.mjs add "<what to do or avoid>" --when "src/orders/**, time zone" --why "<what happened, with source>"
 //        [--kind project|experience|decision] [--at file --has "exact text" | --check "command"]   proved: a fact
-//        [--guess] [--reconsider "<when to think again>"] [--stops "<text of the failure>"] [--general]
+//        [--guess] [--reconsider "<when to think again>"] [--stops "<text of the failure>"]
 //   node .ai-kit/memory.mjs feedback "<what follows from it>" --said "<the owner's words>" --when "<paths, kinds, topics or *>" [--effect less|more]
 //   node .ai-kit/memory.mjs confirm <id> | correct <id> "<new text>" --why "..." | retire <id> --why "..." | drop <id>
-//   node .ai-kit/memory.mjs share <id> | export [--general] | import <file> | forget-all --yes
+//   node .ai-kit/memory.mjs share <id> | export | import <file>   between clones of this project | forget-all --yes
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { ROOT, config, git, globPattern, isMain, isPrivate } from './lib.mjs'
@@ -249,7 +249,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (o.kind === 'preference') throw new Error('what the owner wants: "feedback", with their words')
     if (o.kind && !KINDS.includes(o.kind)) throw new Error(`--kind: ${KINDS.slice(0, 3).join(', ')}`)
     const proof = o.check ? { check: o.check } : o.at || o.has ? { at: o.at, has: o.has } : null
-    return said(put({ lesson: words, when: split(o.when), why: o.why, kind: o.kind ?? 'experience', ...(proof ? { proof } : o.guess ? { status: 'hypothesis' } : {}), stops: o.stops ?? '', reconsider: o.reconsider ?? '', source: o.source, ...(o.general ? { general: true } : {}) }, { cwd, c, despite: o.despite }))
+    return said(put({ lesson: words, when: split(o.when), why: o.why, kind: o.kind ?? 'experience', ...(proof ? { proof } : o.guess ? { status: 'hypothesis' } : {}), stops: o.stops ?? '', reconsider: o.reconsider ?? '', source: o.source }, { cwd, c, despite: o.despite }))
   }
   if (command === 'feedback') {
     if (!words || !o.said || !o.when) throw new Error('feedback needs --said (the words of the owner, as they wrote them) and --when (paths, kinds of work, topics, or * for everything)')
@@ -296,7 +296,8 @@ export function main(argv, cwd = ROOT, c = config()) {
     file([...shared(cwd, c), l]); s.records = s.records.filter((x) => x.id !== l.id); keep('shared', l)
     return `now in ${c.memory.file}; commit it: ${line(l, c)}`
   }
-  if (command === 'export') return JSON.stringify(list.filter((l) => l.kind !== 'preference' && !l.outdated && (!o.general || l.general)).map(({ lesson, when, why, kind, general }) => ({ lesson, why, kind, when: general ? when.filter((w) => !isGlob(w)) : when })), null, 1)
+  if (command === 'export' && o.general) throw new Error('for another project: node .ai-kit/exchange.mjs, which looks for what must not leave')
+  if (command === 'export') return JSON.stringify(list.filter((l) => l.kind !== 'preference' && !l.outdated).map(({ lesson, when, why, kind }) => ({ lesson, why, kind, when })), null, 1)
   if (command === 'import') {
     let given
     try { given = JSON.parse(readFileSync(o._[0] === '-' ? 0 : o._[0], 'utf8')) } catch { throw new Error('a list from "export"') }

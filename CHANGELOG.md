@@ -5,6 +5,7 @@ Shown by the installer when an older installation is updated. One section per ve
 ## 0.5.0
 In development.
 - `evaluate.mjs`: what got better, how that was measured, how reliable the measurement is and what nobody knows. `probe` puts deliberate mistakes into the changed lines and names those the checks miss; `trust` counts false alarms and misses of a check; `criteria`, `hold` and `trend` look at criteria, earlier gains and the last tasks.
+- `exchange.mjs`: lessons for other projects, off by default. Only marked ones leave, in words that name nothing of this project, after your yes; what arrives is a guess with its origin and can be taken back as a whole. It replaces `memory.mjs export --general`, which looked for nothing.
 - `roadmap.mjs`: one objective over several branches and sessions, with milestones, assumptions, a budget and stop conditions. `flow.mjs begin --for 1.2` joins a task to it; `plan-work` says when.
 - `verify.mjs` does not repeat a check that has just passed on identical content (`verify.reuseMinutes`; `--fresh` repeats it) and can run checks side by side (`verify.parallel`). A check that depends on something outside of the folder needs `"reuse": false`.
 - `efficiency.mjs`: where time and reading go, from the checks, the tasks and the sessions of this folder, and what was begun and left.

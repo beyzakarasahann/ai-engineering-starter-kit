@@ -260,10 +260,11 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
 const UNSEEN = /\bCLAUDECODE\b|\benv\s+(-\w*\s+)*(-i|-|--ignore-environment)(\s|$)/
 /** Where the owner gives a yes: that a run may work alone, that an entry is to be built, that instructions change. */
 function judgeStart(args, settings) {
-  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap)\.mjs$/i.test(a))
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange)\.mjs$/i.test(a))
   if (i < 0) return null
   const [command, ...rest] = args.slice(i + 1)
   if (/memory\.mjs$/i.test(args[i])) return command === 'forget-all' ? ask('Removes everything that was learned in this clone, for good.') : null
+  if (/exchange\.mjs$/i.test(args[i])) return command === 'give' ? ask('Writes lessons of this project into a file that is meant to leave it. Word for word what: node .ai-kit/exchange.mjs offer') : command === 'take' ? ask('Takes lessons of another project in, as guesses. Which: node .ai-kit/exchange.mjs weigh <file>') : null
   if (/roadmap\.mjs$/i.test(args[i])) return command === 'agree' ? ask('Changes the objective itself, or how it is judged, or its budget. What exactly, the script says when it is run as "revise" with the same file.') : command === 'extend' ? ask('Gives the work on the present objective more tasks, days or failures than were agreed.') : null
   if (/evolve\.mjs$/i.test(args[i])) {
     if (command === 'trial') return ask('Puts learned instructions on trial: runs give them to every other task they fit. Nothing is installed. To read them first: node .ai-kit/evolve.mjs show <id>')
@@ -370,11 +371,11 @@ export function typed(said, transcript) {
 }
 /** What the owner is being asked about, for the script that does it: it runs only after this question. */
 const askedAbout = (line) => commandsIn(line).flatMap((words) => {
-  const i = words.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap)\.mjs$/i.test(a))
+  const i = words.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange)\.mjs$/i.test(a))
   const script = i < 0 ? null : /(\w+)\.mjs$/.exec(words[i])[1].toLowerCase()
   const [command, ...rest] = words.slice(i + 1)
   if (!script || !command) return []
-  return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' || (script === 'roadmap' && command === 'agree') ? rest.slice(0, 1) : [])].join(' ')]
+  return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' || (script === 'roadmap' && command === 'agree') || script === 'exchange' ? rest.slice(0, 1) : [])].join(' ')]
 })
 const CHANGES = /^(add|commit|merge|reset|restore|checkout|rm|mv|revert|rebase|cherry-pick|clean|apply|am|pull)$/
 /** A folder of another repository, such as a throwaway one, is nobody's share. */

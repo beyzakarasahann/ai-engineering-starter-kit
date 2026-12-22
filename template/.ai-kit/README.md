@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `exchange.out`, `exchange.in`, `exchange.names` | may lessons leave for, or come in from, other projects, and more words that would say whose project this is, such as customers | `false`, `false`, `[]` |
 | `roadmap.tasks`, `roadmap.days`, `roadmap.failures` | what one objective may use before the owner is asked; failures are those in a row | 20, 30, 3 |
 | `verify.parallel`, `verify.reuseMinutes` | checks at the same time, and how long a passed check counts for content that is identical in every file (0: never) | 1, 120 |
 | `context.maxChars`, `context.maxFiles`, `context.maxAnswers` | size of one reading list in characters and files, and how many answers are kept for later | 40000, 8, 100 |
@@ -94,6 +95,7 @@ Each script explains its commands in its first lines.
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
 | `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
 | `roadmap.mjs` | one objective over several branches and sessions: (none), `draft`, `set`, `next`, `review`, `reached`, `revise`, `agree`, `extend`, `finish`, `stop`, `history` |
+| `exchange.mjs` | lessons from one project to another, off until you turn it on: (none), `mark`, `unmark`, `offer`, `give`, `weigh`, `take`, `back` |
 | `efficiency.mjs` | where time and reading go, and what of it bought nothing: (none), `sessions`, `stalled` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
@@ -289,7 +291,17 @@ Nothing is kept of a task that worked at once, and an event counts once: a recor
 
 Claude Code's own memory is another one: the model writes it as it likes, and its index is loaded in every session. Keep personal habits there and what has to do with this code here.
 
-`export --general` prints only records marked `--general`, without paths. `import` takes them in as guesses: what is true elsewhere has to prove itself here. Nothing is carried over by itself.
+`export` and `import` are for another clone of the same project; what comes in is a guess there. Nothing is carried over by itself.
+
+### From one project to another
+Off until you set `exchange.out` or `exchange.in`. Nothing is sent anywhere: `give` writes one file you can read, and `take` reads one.
+
+- A lesson leaves only when it was marked, in words written for others: `mark <id> --as "..." --when "<topics>" --needs "react"`. Its reason stays here, because reasons name places and people; the file says only how well it is proved and in how many tasks it was seen. No preference of yours, no history and no list of your tools is in it.
+- Refused are: the names of the project, its owner and everybody who committed, words in `exchange.names`, paths, addresses, commits, names defined in this code, keys and personal data. `offer` shows word for word what would leave. These are patterns: that a sentence gives away how a business works, only a person sees. Read it.
+- `weigh` says what of a file fits here: what it needs is used, somebody confirmed it lately, it claims no place and permits nothing. `take` adds that as guesses with their origin; what contradicts something better proved here is refused.
+- Without arguments the script says how lessons of each origin did: held true, misled, never needed. `back <origin>` removes those nobody here confirmed.
+
+You are asked before `give` and `take`, and a run does neither. Skills go another way: `evolve.mjs export`.
 
 For a later phase that improves skills: `experience.mjs skills` prints `{version, candidates: [{id, lesson, when, why, extends, confidence, evidence, usage}]}`, what came back in three or more tasks. It writes no skill. `attempts.jsonl` has per task `state`, `tries` (`did`, `failed`, `type`: limit, dependency, size, gate, criterion, checks, other), `level`, `choice`, `because`, `cause`, `assumptions`, `lines`, `commits`, `lessons`, `skills`. Both logs keep the newest 2000 entries.
 
