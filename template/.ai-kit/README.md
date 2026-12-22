@@ -61,6 +61,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `autonomy.maxRisk`, `autonomy.maxEffort`, `autonomy.minScore` | `low` or `medium`; larger work (1 to 5) and less valuable entries are left to you | `low`; 3; 8 |
 | `autonomy.maxTasks`, `maxMinutes`, `maxLines`, `maxAttempts`, `maxFailures`, `maxLooks` | kept tasks, time, changed lines without tests, tries per task, failed tasks in a row, looks without a result | 5, 90, 400, 2, 3, 2 |
 | `autonomy.maxSteps` | commands and edits of one run | 500 |
+| `autonomy.maxSessionMinutes` | longest run that may be asked for by its duration; tasks, lines and commands then grow in proportion to `maxMinutes` | 360 |
 | `reasoning.maxRounds`, `reasoning.maxAdvisers` | rounds of criticism for one decision; `advisor` agents it may suggest, 0 for none | 2, 2 |
 | `reasoning.maxSkills`, `reasoning.maxSkillChars` | skills named for one task, and the room they may take together | 3, 7000 |
 | `team.maxAgents`, `team.minGain`, `team.worth` | agents at the same time beside the session, 0 for always alone; share of the time that has to be saved; percent more tokens that one percent less time may cost, by the `urgency` of the plan (`low` 0, `normal` 1, `high` 2) |
@@ -108,7 +109,7 @@ Each script explains its commands in its first lines.
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
 | `team.mjs`, `roles.mjs` | whether agents help with this plan, who gets what, and joining it: `size`, `next`, `hand`, `collect`, `cancel`, `status`, `record` |
 | `reason.mjs` | how much thinking a task deserves; options, assumptions, criticism and the decision: `open`, `ask`, `view`, `decide`, `critique`, `settle`, `show`, `list` |
-| `autopilot.mjs`, `limits.mjs` | the development cycle within `autonomy`; `status`, and `halt` from any terminal |
+| `autopilot.mjs`, `limits.mjs`, `time.mjs` | the development cycle within `autonomy`, also for a number of hours; `status`, and `pause` or `halt` from any terminal |
 
 They keep their records in `.git/ai-kit-learning`, shared by all worktrees of this clone. Check commands written into a plan or loop pass the command guard first.
 
@@ -204,6 +205,13 @@ choose → assess → decide the approach, where it is worth it → build → `d
 | `assisted` | builds only entries you accepted before the start |
 | `autonomous` | builds what is inside scope, kinds, risk and size |
 
+**For some hours**: `/autopilot Improve the user interface for 3 hours`. Length, goal and the side to begin with come from the sentence. It needs `"autonomy": {"mode": "autonomous"}` once; the question before the start names every limit, and that one yes covers everything inside of them. Nothing inside a run asks again: what would need a yes is refused, written down under "Waits for you", and the next task follows.
+
+- **Time** is work: pauses (`pause`, `resume`, from any terminal) and silences of more than 15 minutes do not count. A tenth, at most 30 minutes, belongs to the closing. A task is begun only if it fits into the rest; how long tasks take is learned from how long they took here. One that takes three times as long as expected is put aside.
+- **It ends early** when nothing worthwhile is left. Time that is left is no reason to go on.
+- **"Improve your own way of working for 2 hours"** changes no file: it writes at most `evolution.perRun` candidates that separate tasks speak for, for you to try.
+- **Without you**: the run lives in the session. The computer has to stay awake (`--awake`, on a Mac) and the app open; after an interruption `/autopilot` goes on where it stopped. A permission prompt of Claude Code itself, for a tool you never allowed, still waits for you: allow the usual commands beforehand. Where the program `claude` is installed, a run you started in a terminal can go on without a window, `claude -p "/autopilot"`; that way was not tested.
+
 - **Kept** only when the work is committed with `Task: <id>`, stays inside the limits, changes no dependency, weakens no check, meets its criteria and passes `verify.mjs`. A criterion whose command passed before the work began proves nothing and needs a statement; statements are listed in the report as not proven.
 - **Work beside the task** is found: a commit without the line `Task: <id>` has to be given one, or be named as somebody else's with `--foreign`; then the report lists it, with a note where the run was not allowed to go.
 - **Taken back** by a reversing commit, only the commits of that task. Uncommitted work is kept under `refs/ai-kit/tried/<id>` first. Changes of other people stay.
@@ -215,7 +223,7 @@ choose → assess → decide the approach, where it is worth it → build → `d
 | from task to task, in one turn | every answer of the script contains the next task: an instruction the agent follows |
 | when the agent ends its turn too early | the `Stop` hook, while the state of the run still changes |
 | after a compaction | the `SessionStart` hook names the open run |
-| after the session was closed | nothing starts by itself. Open a session and type `/autopilot`; state and time limit are still there. The clock runs on meanwhile |
+| after the session was closed | nothing starts by itself. Open a session and type `/autopilot`; state and time limit are still there. More than 15 minutes without a command or edit do not count as work. A day after the start the yes has run out |
 
 State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended), `reasoning.json` (the last 60 decisions), `reasoned.jsonl` (how they came about, in numbers).
 

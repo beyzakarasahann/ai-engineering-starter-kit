@@ -53,6 +53,8 @@ export const METHOD = {
   keep: 'Behaviour stays the same. The existing tests pass untouched; where none cover it, write them first and commit them separately.',
 }
 export const methodOf = (kind) => ({ bug: 'bug', performance: 'measure', 'user experience': 'show', accessibility: 'show', simplification: 'keep', architecture: 'keep', maintainability: 'keep', duplicate: 'keep', 'unused file': 'keep', 'unused definition': 'keep', 'unused dependency': 'keep', 'hidden dependency': 'keep' })[kind] ?? (TYPES[kind]?.adds || kind === 'incomplete workflow' ? 'add' : null)
+/** 1 to 5: how it was rated, or what its kind usually takes. */
+export const effortOf = (x) => (x.idea ?? x.rated ?? KINDS[x.kind])?.effort ?? x.effort ?? 2
 export const sideOf = (kind) => KINDS[kind]?.side ?? TYPES[kind]?.side ?? null
 const capital = (t) => t[0].toUpperCase() + t.slice(1)
 

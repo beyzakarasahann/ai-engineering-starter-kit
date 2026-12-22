@@ -4,6 +4,7 @@ Shown by the installer when an older installation is updated. One section per ve
 
 ## 0.5.0
 In development.
+- `/autopilot Improve this project for 5 hours`: a run by its duration. One yes covers it, tasks and lines grow with the time, nothing is begun that does not fit into the rest, pauses and a sleeping computer do not use it up, what needs you is put aside, and the report says how long was really worked, what waits for you and what the next run could be about. New: `pause`, `resume`, `autonomy.maxSessionMinutes`.
 - `evolve.mjs` finds weaknesses of the way of working by itself: every closed task is looked back on, and what separate tasks have in common becomes an entry of one list (`backlog`). What you name in `evolution.allow` - how much a task is given to read, lessons that do not help - is tried, kept and taken back by the numbers; nothing is allowed by default. `engine` says whether improving pays; after three attempts without a gain it rests.
 - The depth of thinking follows from how earlier tasks of the same kind went.
 - Repaired: `experiments.priorities` could not be set at all, and `kit.mjs advise` looked for its records under names that do not exist, so it never had advice.

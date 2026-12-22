@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
-import { RUN_COMMANDS, barred, barredAgent, barredCommand, barredHelper, barredShare, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, sharing, step, subcommandAt } from '../limits.mjs'
+import { RUN_COMMANDS, barred, barredAgent, barredCommand, barredHelper, barredShare, START_FLAGS, describe, ghWords, join as joinRun, limitsOf, overdue, paused, runOf, sharing, step, subcommandAt } from '../limits.mjs'
 import { load, options, save, shortId } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
@@ -272,11 +272,12 @@ function judgeStart(args, settings) {
     return command === 'rollback' ? ask('Takes learned instructions back and restores what was there before.') : null
   }
   if (/discover/i.test(args[i])) return command === 'accept' ? ask('Records your yes to this entry: it may then be built, also by a run in the mode assisted.') : null
+  if (command === 'resume') return ask('Goes on with the paused run, with the limits it was started with.')
   if (command !== 'start') return null
   // Only this form can never change anything, whatever the settings of the checkout say that it runs in.
   if (rest.length >= 2 && rest.some((a, n) => a === '--mode' && rest[n + 1] === 'discovery') && rest.filter((a) => a === '--mode').length === 1) return null
   try {
-    const limits = limitsOf(settings.autonomy, options(rest))
+    const limits = limitsOf(settings.autonomy, options(rest, { flags: START_FLAGS }))
     if (limits.mode !== 'discovery') return ask(`Starts a run that goes from task to task without asking. ${describe(limits)}. It does not push, merge or publish.`)
   } catch { /* the script judges its options itself; the yes is asked for in any case */ }
   return ask('Starts a run with the settings of the checkout it is started in. If those allow it, it goes from task to task without asking. To only look around: start --mode discovery')
@@ -291,10 +292,13 @@ export function judgeRun(run, { line = null, path = null, verdict = null, root =
     const inside = relative(realPath(root), realPath(resolve(root, path)))
     if (inside.startsWith('..')) return verdict
     if (run.halted) return deny('The owner halted this run. Finish it with: node .ai-kit/autopilot.mjs report')
+    if (paused(run)) return deny('The owner paused this run. Stop here; they go on with: node .ai-kit/autopilot.mjs resume')
     const why = barred(inside, run.limits, settings)
     if (!why && overdue(run)) return deny(`${overdue(run)}. Nothing more is built: "done" if the task is finished and committed, otherwise node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
     if (why) return deny(`This run must not change ${inside}: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)
   }
+  // Whoever paused is there to be asked.
+  if (paused(run) && line !== null && verdict?.decision === 'ask' && /^\s*node \.ai-kit\/autopilot\.mjs resume\s*$/.test(line)) return verdict
   for (const words of line === null ? [] : commandsIn(line)) {
     const why = barredCommand(words, run.limits)
     if (why) return deny(`Not during this run: ${why}. If the task cannot do without it: node .ai-kit/autopilot.mjs block ${run.open ?? '<id>'} --why "..."`)

@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { utimesSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { brake, ineligible } from '../template/.ai-kit/autopilot.mjs'
+import { judgeCommand } from '../template/.ai-kit/hooks/guard.mjs'
+import { carryOn } from '../template/.ai-kit/hooks/session.mjs'
+import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
+import { clock, lapsed, limitsOf, overdue, step } from '../template/.ai-kit/limits.mjs'
+import { expected, focusOf, minutesIn, wish } from '../template/.ai-kit/time.mjs'
+import { using } from './helpers.mjs'
+
+const A = { ...DEFAULTS.autonomy, mode: 'autonomous' }
+const MIN = 60_000
+const ago = (minutes, now = Date.now()) => new Date(now - minutes * MIN).toISOString()
+const runWith = (options = {}, more = {}) => ({ branch: 'auto/x', started: new Date().toISOString(), tasks: [], open: null, accepted: [], goal: null, pauses: [], limits: limitsOf(A, options), ...more })
+
+test('a wish in plain words becomes a duration, a goal and a side', () => {
+  assert.deepEqual(wish('Improve this project for 5 hours.'), { minutes: 300, goal: 'Improve this project', focus: null })
+  assert.deepEqual(wish('Improve the user interface for 3 hours.'), { minutes: 180, goal: 'Improve the user interface', focus: 'experience' })
+  assert.deepEqual(wish('Discover and implement valuable features for 6 hours'), { minutes: 360, goal: 'Discover and implement valuable features', focus: 'features' })
+  assert.deepEqual(wish('Improve your own engineering effectiveness for 4 hours.'), { minutes: 240, goal: 'Improve your own engineering effectiveness', focus: 'self' })
+  assert.deepEqual(wish('Arayüzü 3 saat boyunca geliştir'), { minutes: 180, goal: 'Arayüzü geliştir', focus: 'experience' })
+  for (const [text, n] of [['5h', 300], ['90 minutes', 90], ['1 hour 30 minutes', 90], ['half an hour', 30], ['1.5 hours', 90], ['iki saat', 120], ['3 tasks', null], ['make 5 hmm', null], ['', null]]) assert.equal(minutesIn(text), n, text)
+  assert.equal(focusOf('fix what is broken'), null)
+})
+test('a duration may go beyond the usual time, never beyond what the owner allows, and the question names it', () => {
+  const l = limitsOf(A, { say: 'Improve this project for 3 hours' })
+  assert.deepEqual([l.maxMinutes, l.maxTasks, l.maxLines, l.maxSteps, l.maxRisk, l.mode], [180, 10, 800, 1000, 'low', 'autonomous'])
+  assert.equal(limitsOf(A, { for: '3h', tasks: '2' }).maxTasks, 2)
+  assert.equal(limitsOf(A, { for: '30 minutes' }).maxTasks, A.maxTasks, 'shorter: the time is the limit')
+  assert.equal(limitsOf(A, { minutes: '999' }).maxMinutes, 90, 'the old option allows no more than before')
+  assert.throws(() => limitsOf(A, { for: '9 hours' }), /at most 360/)
+  assert.throws(() => limitsOf(A, { for: 'long' }), /duration/)
+  assert.throws(() => limitsOf(DEFAULTS.autonomy, { say: 'Improve this for 3 hours', mode: 'autonomous' }), /the owner allows the mode "discovery"/)
+  assert.equal(limitsOf(DEFAULTS.autonomy, { say: 'Improve this for 3 hours' }).mode, 'discovery', 'time opens nothing else')
+  const asked = judgeCommand('node .ai-kit/autopilot.mjs start --say "Improve this project for 3 hours" --awake', { settings: merge(DEFAULTS, { autonomy: { mode: 'autonomous' } }) })
+  assert.equal(asked.decision, 'ask')
+  assert.match(asked.reason, /10 tasks, 180 minutes, 800 changed lines[\s\S]*3 hours without anybody watching[\s\S]*Keeps the computer awake/)
+})
+test('the time a task takes is learned from how long tasks took here', () => {
+  assert.deepEqual(expected(3), { minutes: 40, from: 0 })
+  const took = (effort, minutes, n = 3) => Array(n).fill({ effort, minutes, state: 'done' })
+  assert.equal(expected(3, took(3, 20)).minutes, 20)
+  assert.equal(expected(4, took(2, 40)).minutes, 150, 'twice as slow with small ones')
+  assert.equal(expected(3, [...took(2, 40), ...took(3, 40)]).minutes, 40, 'its own kind first')
+  assert.equal(expected(3, took(3, 20, 2)).from, 0, 'two are no pattern')
+})
+test('nothing is begun that cannot be finished, and the closing keeps its share', () => {
+  const x = (effort) => ({ id: 'a', kind: 'bug', title: 't', score: 90, risk: 'low', files: [], idea: { effort, criteria: [] } })
+  const late = runWith({ for: '3h' }, { started: ago(110) })
+  assert.equal(ineligible(x(3), late, DEFAULTS, []), null)
+  assert.match(ineligible(x(4), late, DEFAULTS, []) ?? '', /owner's/)
+  assert.match(ineligible(x(3), runWith({ for: '3h' }, { started: ago(130) }), DEFAULTS, []), /needs about 40 minutes, and 32 are left/)
+  assert.equal(brake(late, Date.now(), 0), null)
+  assert.match(brake(runWith({ for: '3h' }, { started: ago(155) }), Date.now(), 0), /25 min are left, which belong to the closing/)
+  const tried = (more) => ({ state: 'blocked', files: [], ...more })
+  assert.match(brake(runWith({}, { tasks: [tried(), tried(), tried()] }), Date.now(), 0), /in a row/)
+  assert.equal(brake(runWith({}, { tasks: [tried({ needs: 'a key' }), tried({ needs: 'a key' }), tried({ needs: 'a key' })] }), Date.now(), 0), null, 'waiting for the owner is no failure')
+})
+test('pauses and silences are no work, and a yes does not last for days', () => using({ a: '1' }, (r) => {
+  const now = Date.now()
+  const run = runWith({ for: '3h' }, { started: ago(600, now) })
+  assert.equal(clock(run, { now, cwd: r.dir }).active, 600, 'without a guard every minute counts')
+  const steps = join(r.dir, '.git/ai-kit-learning/autopilot-steps')
+  r.write('.git/ai-kit-learning/autopilot-steps', '.')
+  const at = (minutes) => utimesSync(steps, new Date(now - minutes * MIN), new Date(now - minutes * MIN))
+  // Worked for an hour, closed the computer for eight, and came back an hour ago.
+  at(540); step(r.dir, now - 60 * MIN); at(1)
+  assert.deepEqual(clock(run, { now, cwd: r.dir }), { wall: 600, active: 135, last: 1 })
+  assert.equal(clock({ ...run, pauses: [{ from: ago(50, now), to: ago(20, now) }] }, { now, cwd: r.dir }).active, 105)
+  assert.equal(clock({ ...run, pauses: [{ from: ago(500, now), to: ago(20, now) }] }, { now, cwd: r.dir }).active, 95, 'what overlaps is taken off once')
+  assert.equal(lapsed(run, now), false)
+  assert.match(overdue({ ...run, started: ago(25 * 60, now) }, { now, steps: 0 }), /too old/)
+}))
+test('a run of hours puts aside what does not move; the owner\'s pause ends the turn', () => {
+  const run = runWith({ for: '3h' }, { open: 'abc' })
+  assert.match(carryOn(run, '1', '1', 0), /block abc .*--needs/)
+  assert.equal(carryOn(run, '1', '1', 2), null, 'not for ever')
+  assert.equal(carryOn({ ...run, pauses: [{ from: ago(1) }] }, '2', '1'), null)
+  assert.equal(carryOn(runWith({}, { open: 'abc' }), '1', '1', 0), null, 'a short run as before')
+})
+
+const CODE = { 'src/a.js': "export const a = 'go away'\n", 'src/index.js': "import { a } from './a.js'\na\n" }
+const IDEA = { title: 'Polite alpha', type: 'bug', who: 'a reader', problem: 'The word is rude.', solution: 'Write hello.', evidence: [{ at: 'src/a.js', has: "export const a = 'go away'" }], value: 4, impact: 4, innovation: 1, technical: 2, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['polite'], criteria: [{ text: 'polite', check: 'grep -q hello src/a.js' }] }
+const install = (r, autonomy = { mode: 'autonomous' }) => {
+  r.kit('install', '--with', 'intelligence')
+  r.write('.ai-kit/config.json', { checks: [{ name: 'own', run: 'sh -c true', when: ['src/**'] }], autonomy })
+  r.merged(); r.run('switch', '-qc', 'auto/x')
+  return (...args) => r.node('.ai-kit/autopilot.mjs', args)
+}
+const state = (r) => JSON.parse(r.read('.git/ai-kit-learning/autopilot.json'))
+
+test('installed: one sentence starts it; it pauses, resumes, waits for the owner and reports', () => using(CODE, (r) => {
+  const pilot = install(r)
+  assert.equal(r.node('.ai-kit/discover.mjs', ['propose', '-', '--looked', 'product'], JSON.stringify([IDEA])).code, 0)
+  assert.match(pilot('start', '--say', 'Discover and implement valuable features for 2 hours').out, /^started[\s\S]*120 minutes[\s\S]*New features will be found and written down, not built[\s\S]*keep it awake/)
+  assert.equal(state(r).goal, 'Discover and implement valuable features')
+  assert.match(pilot('next').out, /10[0-9] minutes for work.*should take about 10 minutes/)
+  assert.match(pilot('pause').out, /the time stands still/)
+  const hook = (command) => r.hook('guard.mjs', { tool_name: 'Bash', session_id: 's', tool_input: { command } }).stdout
+  assert.match(pilot('next').out, /PAUSED/)
+  assert.match(pilot('status').out, /PAUSED[\s\S]*resume/)
+  r.write('.git/ai-kit-learning/autopilot-session.json', { ids: [{ id: 's' }] })
+  assert.match(r.hook('guard.mjs', { tool_name: 'Edit', session_id: 's', tool_input: { file_path: join(r.dir, 'src/a.js') } }).stdout, /deny.*paused this run/)
+  assert.match(hook('node .ai-kit/autopilot.mjs resume'), /"ask"/)
+  assert.match(hook('node .ai-kit/autopilot.mjs resume && git push origin x'), /deny/)
+  assert.match(pilot('resume').out, /goes on/)
+  assert.match(hook('node .ai-kit/autopilot.mjs resume'), /deny/, 'a run that is not paused gives itself nothing')
+  const id = state(r).open
+  const out = pilot('block', id, '--why', 'needs the old wording', '--needs', 'your yes to another wording').out
+  assert.match(out, /blocked: Polite alpha/)
+  const report = pilot('report').out
+  assert.match(report, /Worked \d+ min of 2 h 0 min[\s\S]*Waits for you:\n- \w+ Polite alpha: your yes to another wording/)
+  const [kept] = r.read('.git/ai-kit-learning/attempts.jsonl').trim().split('\n').map((l) => JSON.parse(l))
+  assert.deepEqual([kept.effort, kept.expected, kept.needs], [1, 10, 'your yes to another wording'])
+}))
+test('installed: settings that only look say so, and "your own way of working" changes no file', () => using(CODE, (r) => {
+  const pilot = install(r, {})
+  assert.match(pilot('start', '--say', 'Improve this project for 2 hours').out, /mode discovery[\s\S]*allow a run only to look/)
+  pilot('report')
+  assert.match(pilot('start', '--say', 'Improve your own engineering effectiveness for 4 hours').out, /^started. mode discovery/)
+  assert.match(pilot('next').out, /IMPROVE THE WAY OF WORKING[\s\S]*an empty result is a good one/)
+  assert.match(pilot('next').out, /STOP: nothing more to improve[\s\S]*Nothing was pushed/, 'it does not fill four hours')
+}))

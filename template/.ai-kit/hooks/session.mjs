@@ -11,7 +11,7 @@ import { absorb } from '../experience.mjs'
 import { standing, standingText } from '../flow.mjs'
 import { lessons, line, relevant } from '../memory.mjs'
 import { log, shortId } from '../state.mjs'
-import { overdue, runOf } from '../limits.mjs'
+import { overdue, paused, runOf } from '../limits.mjs'
 
 export function stopDecision({ id, risk, seen, receipt, audit }) {
   if (!id || !seen || seen.start === id || seen.asked?.includes(id)) return null
@@ -78,8 +78,11 @@ export function brief({ branch, commits, files, risk, receipt, audit, notes, unc
  * An open run goes on when the session wants to end its turn. Only while something happens: the same state
  * twice means that the agent cannot go on, and then it may stop and say why.
  */
-export function carryOn(run, stamp, last) {
-  if (!run || run.halted || stamp === last) return null
+export function carryOn(run, stamp, last, times = 0) {
+  if (!run || run.halted || paused(run)) return null
+  // Nobody watches a run of hours: one thing that does not move is put aside, and the rest goes on.
+  if (stamp === last && run.limits?.timed && run.open && times < 2) return `Nothing has changed since you were sent back. Do not wait for somebody: say what is missing with "node .ai-kit/autopilot.mjs block ${run.open} --why \"...\" --needs \"what only the owner can give\"", which goes on with another task.`
+  if (stamp === last) return null
   return run.open ? `The run is not finished: task ${run.open} is open. Finish it with "node .ai-kit/autopilot.mjs done ${run.open} ...", or block or skip it with the reason; that prints what comes next. If only the owner can help, say what is missing and stop.`
     : 'The run is not finished. Go on with: node .ai-kit/autopilot.mjs next. It says STOP when the limits are reached or nothing is worth it.'
 }
@@ -153,9 +156,9 @@ function main(event) {
   if (run) {
     // Over time it is sent back once, for the report, and not again for every change.
     const stamp = overdue(run) ? 'overdue' : shortId(JSON.stringify([run.tasks, run.idle, git(['rev-parse', 'HEAD'], { cwd }), id]))
-    const go = carryOn(run, stamp, seen.run)
+    const go = carryOn(run, stamp, seen.run, seen.stuck)
     if (!go) return
-    writeState(key, { ...seen, run: stamp })
+    writeState(key, { ...seen, run: stamp, stuck: stamp === seen.run ? (seen.stuck ?? 0) + 1 : 0 })
     console.log(JSON.stringify({ decision: 'block', reason: go }))
     return
   }

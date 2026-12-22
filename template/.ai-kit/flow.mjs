@@ -126,7 +126,7 @@ export function standing(cwd = ROOT, now = Date.now()) {
   const trial = load('experiment', null, cwd)
   if (trial) add(`Experiment: ${trial.objective}, ${trial.jobs.filter((j) => j.result).length} of ${trial.jobs.length} jobs done`, 'node .ai-kit/experiment.mjs show')
   if (w && !w.run) add(`Work on this branch: ${w.title}${w.attempts.length ? `, ${w.attempts.length} approach(es) failed` : ''}`, 'node .ai-kit/flow.mjs done --did "..."')
-  if (inRun) add(`A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it, nothing of it is lost and nothing has to be done twice`, `node .ai-kit/autopilot.mjs ${run.halted ? 'report' : 'status, then next'}`)
+  if (inRun) add(`A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.pauses?.length && !run.pauses.at(-1).to ? ', PAUSED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it, nothing of it is lost and nothing has to be done twice`, `node .ai-kit/autopilot.mjs ${run.halted ? 'report' : 'status, then next'}`)
   const far = headline(cwd)
   if (far) add(far, 'node .ai-kit/roadmap.mjs')
   return out

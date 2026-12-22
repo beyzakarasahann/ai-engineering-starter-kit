@@ -1,24 +1,36 @@
 // What a run may do: the owner's "autonomy" settings, narrowed for one run. Asked by autopilot.mjs when it
 // chooses and judges tasks, and by the guard hook before every edit and command of the session that runs.
-import { appendFileSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join as path } from 'node:path'
 import { classify, config, globPattern, isGate, isPrivate, isTest, matches } from './lib.mjs'
+import { minutesIn, scaled, wish } from './time.mjs'
 import { currentBranch, learningDir, load, log, readLog, save, slug } from './state.mjs'
 
 export const MODES = ['discovery', 'assisted', 'autonomous']
 export const LEVEL = { none: 0, low: 1, medium: 2, high: 3 }
-const NUMBERS = ['maxEffort', 'maxTasks', 'maxAttempts', 'maxFailures', 'maxMinutes', 'maxLines', 'maxLooks', 'minScore', 'maxSteps']
+const NUMBERS = ['maxEffort', 'maxTasks', 'maxAttempts', 'maxFailures', 'maxMinutes', 'maxLines', 'maxLooks', 'minScore', 'maxSteps', 'maxSessionMinutes']
 const OPTIONS = { tasks: 'maxTasks', minutes: 'maxMinutes', lines: 'maxLines', risk: 'maxRisk' }
-const START_OPTIONS = [...Object.keys(OPTIONS), 'mode', 'scope', 'kinds', 'goal']
+const START_OPTIONS = [...Object.keys(OPTIONS), 'mode', 'scope', 'kinds', 'goal', 'say', 'for', 'awake']
+/** Options of "start" that stand alone. The guard reads the same line and has to understand it the same way. */
+export const START_FLAGS = ['awake']
 
-/** The settings, checked, and made smaller by the options of "start". An option never allows more than the settings. */
+/**
+ * The settings, checked, and made smaller by the options of "start". An option never allows more than the settings.
+ * --for and --say name a duration: then the time may go up to maxSessionMinutes, and tasks, lines and commands grow with it.
+ */
 export function limitsOf(a, o = {}) {
   if (!MODES.includes(a.mode)) throw new Error(`autonomy.mode is one of ${MODES.join(', ')}`)
   if (!['low', 'medium'].includes(a.maxRisk)) throw new Error('autonomy.maxRisk is low or medium. High risk needs the owner for each entry: accept it and use the mode assisted')
   for (const n of NUMBERS) if (typeof a[n] !== 'number' || !(a[n] >= 0)) throw new Error(`autonomy.${n} is a number`)
   const unknown = Object.keys(o).filter((k) => k !== '_' && !START_OPTIONS.includes(k))
   if (unknown.length || o._?.length) throw new Error(`start knows ${START_OPTIONS.map((k) => `--${k}`).join(', ')}; not ${[...unknown, ...(o._ ?? [])].join(', ')}`)
-  const out = structuredClone(a)
+  const said = o.say === undefined ? null : wish(o.say)
+  const duration = o.for === undefined ? said?.minutes ?? null : /^\d+$/.test(o.for) ? Number(o.for) : minutesIn(o.for)
+  if (o.for !== undefined && !duration) throw new Error('--for: a duration such as 5h or 90 minutes')
+  if (duration !== null && !(duration >= 5)) throw new Error('at least 5 minutes: less is no run')
+  if (duration > a.maxSessionMinutes) throw new Error(`${duration} minutes; the owner allows runs of at most ${a.maxSessionMinutes} ("autonomy.maxSessionMinutes" in .ai-kit/config.json)`)
+  a = { ...a, ...(duration ? scaled(a, duration) : {}) }
+  const out = { ...structuredClone(a), timed: !!duration, focus: said?.focus ?? wish(o.goal ?? '').focus, awake: !!o.awake }
   const list = (text) => text.split(',').map((t) => t.trim()).filter(Boolean)
   for (const [name, setting] of Object.entries(OPTIONS)) {
     if (o[name] === undefined) continue
@@ -45,7 +57,7 @@ export function limitsOf(a, o = {}) {
   return out
 }
 export const describe = (l) => l.mode === 'discovery' ? 'mode discovery: finds and writes tasks, changes no file of the project'
-  : `mode ${l.mode}: at most ${l.maxTasks} tasks, ${l.maxMinutes} minutes, ${l.maxLines} changed lines, ${l.mode === 'assisted' ? 'only entries the owner accepted' : `places of at most ${l.maxRisk} risk (a larger change is kept, and reported as needing a review); kinds: ${l.kinds.join(', ')}`}; places: ${(l.narrow ?? l.scope).join(', ')}${l.protect.length ? `; never: ${l.protect.join(', ')}` : ''}`
+  : `mode ${l.mode}: at most ${l.maxTasks} tasks, ${l.maxMinutes} minutes, ${l.maxLines} changed lines, ${l.mode === 'assisted' ? 'only entries the owner accepted' : `places of at most ${l.maxRisk} risk (a larger change is kept, and reported as needing a review); kinds: ${l.kinds.join(', ')}`}; places: ${(l.narrow ?? l.scope).join(', ')}${l.protect.length ? `; never: ${l.protect.join(', ')}` : ''}${l.timed ? `. That is ${Math.round(l.maxMinutes / 6) / 10} hours without anybody watching; what is kept waits on the branch for your review` : ''}${l.awake ? '. Keeps the computer awake for that long' : ''}`
 
 /** Why a run must not change this file, or null. */
 export function barred(file, l, c = config()) {
@@ -69,14 +81,46 @@ export function join(id, transcript, cwd) {
   save('autopilot-session', { ids: [...members(cwd), { id, transcript: transcript ?? null }] }, cwd)
 }
 /** Nobody belongs to a run any more: it has ended. */
-export function dismiss(cwd) { save('autopilot-session', null, cwd); forgetAgents(cwd); rmSync(path(learningDir(cwd), 'autopilot-steps'), { force: true }) }
+export function dismiss(cwd) { save('autopilot-session', null, cwd); forgetAgents(cwd); for (const f of ['autopilot-steps', 'autopilot-gaps']) rmSync(path(learningDir(cwd), f), { force: true }) }
 export const sessions = members
-/** One byte per command or edit: several may come at once, and none is lost. */
-export function step(cwd) { try { appendFileSync(path(learningDir(cwd), 'autopilot-steps'), '.') } catch { /* a count is no gate */ } }
+/** Longer than this without a command or edit, and nobody works: the app was closed, or the computer slept. */
+const QUIET = 15 * 60_000
+const lastStep = (cwd) => { try { return Math.round(statSync(path(learningDir(cwd), 'autopilot-steps')).mtimeMs) } catch { return null } }
+/** One byte per command or edit: several may come at once, and none is lost. A long silence before it is written down. */
+export function step(cwd, now = Date.now()) {
+  try {
+    const last = lastStep(cwd)
+    if (last !== null && now - last > QUIET) appendFileSync(path(learningDir(cwd), 'autopilot-gaps'), `${last} ${now}\n`)
+    appendFileSync(path(learningDir(cwd), 'autopilot-steps'), '.')
+  } catch { /* a count is no gate */ }
+}
+/**
+ * Minutes since the start, and those of them in which somebody worked: without the owner's pauses and without long
+ * silences. The budget is work, so a night with the computer closed does not use it up. last: minutes since the last step.
+ */
+export function clock(run, { now = Date.now(), cwd } = {}) {
+  const from = Date.parse(run.started)
+  let gaps = []
+  try { gaps = readFileSync(path(learningDir(cwd), 'autopilot-gaps'), 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').map(Number)) } catch { /* none */ }
+  const last = lastStep(cwd)
+  // Records of an older run say nothing about this one.
+  if (last !== null && last >= from && now - last > QUIET) gaps.push([last, now])
+  const away = [...gaps.map(([a, b]) => [a + QUIET, b]), ...(run.pauses ?? []).map((p) => [Date.parse(p.from), p.to ? Date.parse(p.to) : now])]
+    .map(([a, b]) => [Math.max(a, from), Math.min(b, now)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])
+  let lost = 0
+  let end = from
+  for (const [a, b] of away) { lost += Math.max(0, b - Math.max(a, end)); end = Math.max(end, b) }
+  const wall = (now - from) / 60_000
+  return { wall: Math.round(wall), active: Math.round(wall - lost / 60_000), last: last !== null && last >= from ? Math.round((now - last) / 60_000) : null }
+}
+/** A yes for some hours is no yes for next week. */
+export const lapsed = (run, now = Date.now()) => now - Date.parse(run.started) > Math.max(24 * 60, run.limits.maxMinutes * 2) * 60_000
+export const paused = (run) => !!run?.pauses?.length && !run.pauses.at(-1).to
 export function stepsOf(cwd) { try { return statSync(path(learningDir(cwd), 'autopilot-steps')).size } catch { return 0 } }
 /** Between tasks the brake in autopilot.mjs stops the run. This is for the task that does not come to an end. */
 export function overdue(run, { now = Date.now(), steps = stepsOf() } = {}) {
-  const minutes = (now - Date.parse(run.started)) / 60_000
+  const minutes = clock(run, { now }).active
+  if (lapsed(run, now)) return 'The yes for this run is too old: it was given for one sitting'
   if (minutes > run.limits.maxMinutes + Math.max(10, run.limits.maxMinutes * 0.2)) return `The ${run.limits.maxMinutes} minutes of this run are over`
   if (steps > run.limits.maxSteps * 1.2) return `This run has used ${steps} commands and edits of ${run.limits.maxSteps}`
   return null
@@ -126,7 +170,7 @@ export function barredCommand([command, ...args], l) {
   if (args[0] === '-m' && /^pip/.test(args[1] ?? '') && /^python/.test(name)) return barredCommand(args.slice(1), l)
   if (changesPackages(name, words)) return 'a run neither changes dependencies nor publishes'
   const script = args.findIndex((a) => /(^|\/)(autopilot|discover|evolve)\.mjs$/i.test(a))
-  if (script >= 0 && /autopilot/i.test(args[script]) && args[script + 1] === 'start') return 'a run does not extend itself'
+  if (script >= 0 && /autopilot/i.test(args[script]) && ['start', 'resume'].includes(args[script + 1])) return 'a run neither extends itself nor ends the pause of its owner'
   if (script >= 0 && /discover/i.test(args[script]) && args[script + 1] === 'accept') return 'the owner accepts entries, not the run'
   if (script >= 0 && /evolve/i.test(args[script]) && ['trial', 'activate', 'rollback'].includes(args[script + 1])) return 'a run writes candidates; the owner decides what is tried and what becomes active'
   if (args.some((a, i) => /(^|\/)roadmap\.mjs$/i.test(a) && ['agree', 'extend', 'stop'].includes(args[i + 1]))) return 'the owner gives an objective more budget or less proof, and ends it; not the run'

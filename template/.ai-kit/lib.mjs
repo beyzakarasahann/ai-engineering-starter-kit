@@ -82,6 +82,9 @@ export const DEFAULTS = {
     maxRisk: 'low', maxEffort: 3, maxTasks: 5, maxAttempts: 2, maxFailures: 3, maxMinutes: 90, maxLines: 400, maxLooks: 2, minScore: 8,
     // Commands and edits of the sessions that work on the run, counted by the guard.
     maxSteps: 500,
+    // The longest run that may be asked for by its duration ("for 5 hours"). Tasks, lines and commands then grow in
+    // proportion to maxMinutes, and the question before the start names them.
+    maxSessionMinutes: 360,
   },
 }
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
