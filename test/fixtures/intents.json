@@ -77,5 +77,28 @@
     { "say": "build the first idea about orders", "scene": "ideas", "acts": ["build"], "refers": "Cancel an order" },
     { "say": "customers should get a reminder before the appointment", "scene": "empty", "acts": ["build"] },
     { "say": "fix it", "scene": "two", "acts": ["bug"], "ask": true }
+  ],
+  "$seen": "Added after a look at how an owner really writes: short answers that name what was offered, Turkish without its letters, capitals, several verbs in a row. Paraphrased.",
+  "seen": [
+    { "say": "Yes, take them over", "scene": "one", "acts": ["agree"] },
+    { "say": "evet baslat", "scene": "one", "acts": ["agree"] },
+    { "say": "Testi başlat", "scene": "one", "acts": ["agree"] },
+    { "say": "ok, and add a link to the help page", "scene": "empty", "acts": ["agree", "build"] },
+    { "say": "evet, yayınla", "scene": "one", "acts": ["agree", "finish"], "yes": ["publish"] },
+    { "say": "no", "scene": "one", "acts": ["hold"] },
+    { "say": "hayır, önce hatayı düzelt", "scene": "one", "acts": ["hold", "bug"] },
+    { "say": "şimdilik böyle kalsın", "scene": "one", "acts": ["hold"] },
+    { "say": "leave it for now", "scene": "one", "acts": ["hold"] },
+    { "say": "NEDEN TAKILDI", "scene": "one", "acts": ["status"] },
+    { "say": "sen su an neyi arastiriyorsun", "scene": "one", "acts": ["status"] },
+    { "say": "bir tur daha yapalım", "scene": "empty", "acts": ["run"] },
+    { "say": "herkese açık yap", "scene": "one", "acts": ["finish"], "yes": ["publish"] },
+    { "say": "make it public", "scene": "one", "acts": ["finish"], "yes": ["publish"] },
+    { "say": "commit everything to main", "scene": "one", "acts": ["finish"], "yes": ["merge"] },
+    { "say": "hepsini commitle main'e at", "scene": "one", "acts": ["finish"], "yes": ["merge"] },
+    { "say": "giris sayfasi calismiyor", "scene": "empty", "acts": ["bug"] },
+    { "say": "arama cok yavas", "scene": "empty", "acts": ["faster"] },
+    { "say": "bitir ama yayinlama", "scene": "one", "acts": ["finish"], "not": ["publish"] },
+    { "say": "start adding a price filter", "scene": "empty", "acts": ["build"] }
   ]
 }
