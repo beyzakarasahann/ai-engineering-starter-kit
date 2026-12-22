@@ -7,6 +7,9 @@ Checkouts in work now:
 
 !`node .ai-kit/parallel.mjs || true`
 
+## With a plan
+If `.ai-kit/team.mjs` and the skill `plan-work` are installed, use them for the pieces of one goal: write the plan, and `node .ai-kit/team.mjs next` decides, makes the checkouts and joins the results. What follows is for separate tasks, and for checkouts of other people.
+
 ## Decide
 1. For each task, list the files it will change. `node .ai-kit/parallel.mjs <paths>` says whether another checkout already changes them.
 2. Run two tasks one after the other when one needs the other's result, or both change:

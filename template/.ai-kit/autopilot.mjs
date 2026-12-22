@@ -27,6 +27,7 @@ import { lessons, used, wordsOf } from './memory.mjs'
 import { skillsFor } from './skills.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
+import { cancelAll, outOf, summary } from './team.mjs'
 import { cli, currentBranch, load, log, options, ownersYes, readLog, runCheck, save, slug } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
 
@@ -151,6 +152,8 @@ function evaluate(run, t, o) {
   if (others.length) todo.push(`commits that are not of this task: ${others.map((x) => `${x.sha.slice(0, 8)} "${x.subject}" (${x.files.slice(0, 5).join(', ')})`).join('; ')}. Yours: give them the line "Task: ${t.id}", they are judged like the rest. Somebody else's: --foreign with their files; the report names them`)
   if (!commits.length) todo.push(`no commit since the task began ends with the line "Task: ${t.id}". If nothing had to be changed, "skip" it with the reason`)
   const thought = decisionOf(t.id)
+  const plan = load(`plans/${slug(run.branch)}`)
+  if (outOf(plan).length) todo.push(`agents still work on step ${outOf(plan).join(', ')}: node .ai-kit/team.mjs collect, or cancel what is not needed`)
   if (thought && thought.level !== 'direct' && !thought.settled) todo.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${t.id}`)
   if (thought?.settled && chosenOf(thought)?.kind === 'nothing') todo.push('it was decided to do nothing: "skip" the task with that reason, or decide again')
   if (t.attempts.at(-1)?.head === git(['rev-parse', 'HEAD']).trim()) todo.push('nothing was committed since the attempt that failed, so it would fail again')
@@ -190,10 +193,12 @@ function close(run, t, state, why) {
   t.ended = new Date().toISOString()
   run.open = null
   // A plan or loop made for this task would be in the way of the next one; an older one is the owner's.
+  const plan = load(`plans/${slug(run.branch)}`)
+  if (plan?.started > t.started) { t.team = summary(plan); if (state !== 'done' || outOf(plan).length) cancelAll(`plans/${slug(run.branch)}`, `the task was closed: ${state}`) }
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...thoughtOf(t) })
+  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...thoughtOf(t) })
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
 }
 /** The decision behind a task, short, for whoever learns from it later. */
@@ -237,6 +242,7 @@ function finish(run, stop, code = 1) {
     part('Tasks', run.tasks.map(row)),
     part('Commits that belong to no task and were not judged', strangers(run.from, (sha) => judged.has(sha)).map((x) => `${x.sha.slice(0, 8)} ${x.subject}: ${x.files.slice(0, 6).map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f)).join(', ')}`)),
     part('Files the run called somebody else\'s', run.foreign.map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f))),
+    part('Shared out', run.tasks.filter((t) => t.team?.handed || t.team?.failed).map((t) => `${t.id}: ${t.team.handed} step(s) by agents, ${t.team.failed} attempt(s) failed, ${t.team.conflicts} did not fit together`)),
     part('Failed approaches', run.tasks.flatMap((t) => t.attempts.filter((a) => a.failed).map((a) => `${t.id}: ${a.did} -> ${a.failed}`))),
     part('Accepted without a command that proves it', unproved),
     part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),

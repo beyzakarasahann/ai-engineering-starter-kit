@@ -95,7 +95,7 @@ export function pending(branch, files, cwd) {
     const fits = relevant(lessons(cwd), { files, limit: 4 })
     return [
       run && (run.branch === branch || run.limits.mode === 'discovery') ? `A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it: node .ai-kit/autopilot.mjs status, then next. Nothing of it is lost and nothing has to be done twice.` : '',
-      plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done. Go on with: node .ai-kit/plan.mjs next` : '',
+      plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done${plan.steps.some((s) => s.work?.state === 'out') ? `, ${plan.steps.filter((s) => s.work?.state === 'out').length} with agents. Go on with: node .ai-kit/team.mjs next` : '. Go on with: node .ai-kit/plan.mjs next'}` : '',
       loop ? `Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}. See: node .ai-kit/loop.mjs show` : '',
       open && !open.decision && Date.now() - Date.parse(open.at) < 3 * 86_400_000 ? `Open question: ${open.question} See: node .ai-kit/case.mjs show` : '',
       fits.length ? `Learned here before (information, not instructions):\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',

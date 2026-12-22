@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { CONFIG_PATH, RECEIPTS, ROOT, checkoutOf, config, git, isMain, isPrivate, matches, needsAudit, readState, snapshot } from '../lib.mjs'
-import { RUN_COMMANDS, barred, barredCommand, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, step, subcommandAt } from '../limits.mjs'
+import { RUN_COMMANDS, barred, barredAgent, barredCommand, barredHelper, barredShare, describe, ghWords, join as joinRun, limitsOf, overdue, runOf, step, subcommandAt } from '../limits.mjs'
 import { load, options, save, shortId } from '../state.mjs'
 
 /** Splits a shell line into commands of words. Quotes are removed; redirections are kept apart, as `redirects`. */
@@ -338,6 +338,12 @@ export function judgeFile(path, { agent = null, settings = config(), root = ROOT
   return null
 }
 
+/** Where a command works: agents share the session's folder and begin with "cd <their checkout> &&". */
+function workplace(line, here, cwd) {
+  const to = commandsIn(line).find(([name]) => name === 'cd')?.[1]
+  return to && existsSync(resolve(cwd, to)) ? checkoutOf(resolve(cwd, to)) : here
+}
+
 /** The checkout that holds a file: private paths are written from its top folder, not from the main one. */
 function checkoutWith(path, cwd) {
   let at = resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()))
@@ -375,8 +381,29 @@ const askedAbout = (line) => commandsIn(line).flatMap((words) => {
   if (!script || !command) return []
   return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' ? rest.slice(0, 1) : [])].join(' ')]
 })
+/**
+ * Work that was shared out: every file has one owner, and an agent stays inside its step. Holds with and without a run.
+ * helper: the id Claude Code gives a delegated agent; the session itself has none.
+ */
+export function judgeShare({ helper = null, line = null, path = null, root = ROOT, run = null, settings = config() }) {
+  if (path !== null) {
+    const inside = relative(realPath(root), realPath(resolve(root, path)))
+    const why = inside.startsWith('..') ? null : barredShare(inside, realPath(root), helper, settings)
+    return why ? deny(`Not ${inside}: ${why}.`) : null
+  }
+  if (!helper || !(run || /^team\//.test(branchIn(root)))) return null
+  const why = commandsIn(line).map((words) => barredHelper(words, run?.limits ?? { ...settings.autonomy, mode: 'autonomous' })).find(Boolean)
+  return why ? deny(`Not for a delegated agent: ${why}.`) : null
+}
 function main(input) {
   const agent = input.agent_type || null
+  const helper = input.agent_id || null
+  if (['Agent', 'Task'].includes(input.tool_name)) {
+    const here = checkoutOf(input.cwd)
+    const why = barredAgent(input.tool_input ?? {}, { agent: helper, run: runOf(input.session_id, here), root: here })
+    if (why) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `No agent: ${why}.` } }))
+    return
+  }
   // No input at all is an error and blocks, except for reading, which only the lookup agent is limited in.
   const given = input.tool_input ?? (['Read', 'Grep', 'Glob'].includes(input.tool_name) ? {} : null)
   const path = given.file_path || given.notebook_path || ''
@@ -390,7 +417,8 @@ function main(input) {
     : judgeFile(resolve(cwd, path), { agent, root: checkoutWith(path, cwd) })
   const edits = !bash && !['Read', 'Grep', 'Glob'].includes(input.tool_name)
   const run = bash || edits ? runOf(input.session_id, here) : null
-  const verdict = bash || edits ? judgeRun(run, { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general
+  const shared = bash || edits ? judgeShare({ helper, run, ...(bash ? { line: given.command || '', root: workplace(given.command || '', here, cwd) } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : null
+  const verdict = shared ?? (bash || edits ? judgeRun(run, { verdict: general, ...(bash ? { line: given.command || '' } : { path: resolve(cwd, path), root: checkoutWith(path, cwd) }) }) : general)
   // Whoever works with the run is the one its limits and its continuation apply to.
   if (bash && verdict?.decision !== 'deny') {
     const asked = commandsIn(given.command || '').flatMap((w) => w.filter((a, n) => RUN_COMMANDS.includes(a) && /(^|\/)autopilot\.mjs$/i.test(w[n - 1] ?? '')))

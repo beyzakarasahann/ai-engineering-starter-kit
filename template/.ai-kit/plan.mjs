@@ -2,6 +2,7 @@
 // A plan whose steps are done when their check passes, not when somebody says so. One per branch; it
 // survives compaction and a new session.
 //   node .ai-kit/plan.mjs set plan.json     {goal, criteria: [{text, check | manual}], steps: [{id, do, files, check | manual, after}], assumptions, notDoing}
+//                                          a step may also say: effort 1-5, role, uses ["database", "browser"], needs (what one has to know), deliverable
 //   node .ai-kit/plan.mjs next              the step whose turn it is, with what history says about its files
 //   node .ai-kit/plan.mjs done <step>       runs its check
 //   node .ai-kit/plan.mjs revise plan.json --why "..."     a changed plan; finished steps stay finished
@@ -13,8 +14,12 @@ import { ROOT, config, globPattern, isMain } from './lib.mjs'
 import { tree } from './docs.mjs'
 import { line, lessons, relevant } from './memory.mjs'
 import { about, history, quality } from './quality.mjs'
+import { alike } from './reason.mjs'
+import { ROLES, readsOnly } from './roles.mjs'
 import { condense } from './run.mjs'
 import { cli, currentBranch, load, log, options, runCheck, save, slug } from './state.mjs'
+import { cancelAll, facts, organise, outOf, schedule, summary } from './team.mjs'
+import { forgetAgents } from './limits.mjs'
 
 /** What makes a plan impossible to follow or to judge. */
 export function problems(p, paths = null) {
@@ -27,9 +32,14 @@ export function problems(p, paths = null) {
   for (const x of p?.criteria ?? []) if (!x.text || !(x.check || x.manual)) out.push(`criterion "${x.text ?? '?'}" needs a check command, or "manual" with what a person looks at`)
   for (const s of p?.steps ?? []) {
     if (!s.do || !(s.check || s.manual)) out.push(`step ${s.id} needs "do", and a check command or "manual"`)
-    for (const a of s.after ?? []) if (!ids.includes(String(a))) out.push(`step ${s.id} waits for ${a}, which does not exist`)
-    if (paths) for (const f of s.files ?? []) if (!/^new:/.test(f) && !paths.some((q) => q === f || globPattern(f).test(q) || q.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`step ${s.id}: ${f} does not exist; write new:${f} if the step creates it`)
+    if (s.effort !== undefined && !(Number.isInteger(s.effort) && s.effort >= 1 && s.effort <= 5)) out.push(`step ${s.id}: effort is 1 to 5`)
+    if (s.role !== undefined && !ROLES[s.role]) out.push(`step ${s.id}: role is one of ${Object.keys(ROLES).join(', ')}`)
+    for (const k of ['files', 'after', 'uses']) if (s[k] !== undefined && !Array.isArray(s[k])) out.push(`step ${s.id}: "${k}" is a list`)
+    for (const a of Array.isArray(s.after) ? s.after : []) if (!ids.includes(String(a))) out.push(`step ${s.id} waits for ${a}, which does not exist`)
+    if (paths) for (const f of Array.isArray(s.files) ? s.files : []) if (!/^new:/.test(f) && !paths.some((q) => q === f || globPattern(f).test(q) || q.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`step ${s.id}: ${f} does not exist; write new:${f} if the step creates it`)
   }
+  const asks = (p?.steps ?? []).filter((s) => s.do && !s.finished && Array.isArray(s.files ?? []) && readsOnly(s))
+  asks.forEach((s, i) => asks.slice(i + 1).forEach((t) => { if (alike(s.do, t.do)) out.push(`steps ${s.id} and ${t.id} look for the same thing`) }))
   const state = {}
   const circle = (id) => {
     if (state[id]) return state[id] === 'open'
@@ -41,16 +51,17 @@ export function problems(p, paths = null) {
   if (!out.length && ids.some((id) => circle(id))) out.push('steps wait for each other in a circle')
   return out
 }
-export const ready = (p) => p.steps.filter((s) => !s.finished && (s.after ?? []).every((a) => p.steps.find((x) => String(x.id) === String(a)).finished))
+export const ready = (p) => p.steps.filter((s) => !s.finished && s.work?.state !== 'out' && (s.after ?? []).every((a) => p.steps.find((x) => String(x.id) === String(a)).finished))
 export const show = (p) => [
   `goal: ${p.goal}`,
   ...p.criteria.map((x) => `  criterion: ${x.text}  [${x.check ?? `look: ${x.manual}`}]`),
   ...(p.assumptions?.length ? [`assumed, not checked: ${p.assumptions.join('; ')}`] : []),
   ...(p.notDoing?.length ? [`not part of it: ${p.notDoing.join('; ')}`] : []),
-  ...p.steps.map((s) => `[${s.finished ? 'x' : ' '}] ${s.id}. ${s.do}${s.after?.length && !s.finished ? `  (after ${s.after.join(', ')})` : ''}`),
+  ...p.steps.map((s) => `[${s.finished ? 'x' : s.work?.state === 'out' ? '>' : ' '}] ${s.id}. ${s.do}${s.after?.length && !s.finished ? `  (after ${s.after.join(', ')})` : ''}`),
   ...(p.revisions.length ? [`revised ${p.revisions.length} time(s), last: ${p.revisions.at(-1)}`] : []),
 ].join('\n')
 
+const mine = (p, cwd) => schedule(p, facts(cwd), p.team.agents).here?.id
 export function main(argv, cwd = ROOT) {
   const [command, ...rest] = argv
   const o = options(rest)
@@ -63,33 +74,37 @@ export function main(argv, cwd = ROOT) {
     const next = JSON.parse(readFileSync(o._[0] && o._[0] !== '-' ? resolve(cwd, o._[0]) : 0, 'utf8'))
     const bad = problems(next, repo().paths)
     if (bad.length) return { text: `the plan cannot be followed yet:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
+    const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
+    if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
     // A finished step stays finished only while it still asks for the same thing.
-    for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); s.finished = old?.finished && old.do === s.do && old.check === s.check ? old.finished : null }
+    for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; s.finished ??= null }
     next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]
     next.started = p?.started ?? new Date().toISOString()
+    if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)
+    const said = organise(next, cwd)
     save(name, next, cwd)
-    return show(next)
+    return `${show(next)}\n${said}`
   }
   if (!p) throw new Error('this branch has no plan; write one and "set" it')
   if (command === 'show') return show(p)
-  if (command === 'drop') { save(name, null, cwd); return 'dropped' }
+  if (command === 'drop') { cancelAll(name, 'the plan was dropped', cwd); save(name, null, cwd); return 'dropped' }
   if (command === 'next') {
     const open = ready(p)
-    if (!open.length) return p.steps.every((s) => s.finished) ? 'every step is done: "finish" checks the criteria' : 'nothing can start'
-    const s = open[0]
+    if (!open.length) return p.steps.every((s) => s.finished) ? 'every step is done: "finish" checks the criteria' : outOf(p).length ? `the rest waits for ${outOf(p).join(', ')}, which agents have: node .ai-kit/team.mjs next` : 'nothing can start'
+    const s = (p.team?.agents && open.find((x) => x.id === mine(p, cwd))) || open[0]
     const files = (s.files ?? []).map((f) => f.replace(/^new:/, ''))
     const q = files.length ? quality(repo(), history(cwd)) : null
     return [
       `step ${s.id}: ${s.do}`, files.length ? `files: ${files.join(', ')}` : '', `done when: ${s.check ?? s.manual}`,
       ...files.filter((f) => q.hot.some((h) => h.path === f) || q.coupled.some((x) => x.a === f || x.b === f)).map((f) => about(f, q)),
       ...relevant(lessons(cwd), { files, text: `${s.do} ${p.goal}`, c: config() }).map((l) => `lesson ${line(l)}`),
-      open.length > 1 ? `could run at the same time: ${open.slice(1).map((x) => x.id).join(', ')}` : '',
+      p.team?.agents ? 'what can be handed out meanwhile: node .ai-kit/team.mjs next' : '',
     ].filter(Boolean).join('\n')
   }
   if (command === 'done') {
     const s = p.steps.find((x) => String(x.id) === o._[0])
     if (!s) throw new Error(`no step ${o._[0] ?? ''}`)
-    if (!ready(p).includes(s)) throw new Error(s.finished ? 'already done' : `step ${s.id} waits for ${s.after.join(', ')}`)
+    if (!ready(p).includes(s)) throw new Error(s.finished ? 'already done' : s.work?.state === 'out' ? `step ${s.id} is with an agent: node .ai-kit/team.mjs collect ${s.id} -` : `step ${s.id} waits for ${s.after.join(', ')}`)
     if (s.check) {
       const r = runCheck(s.check, { cwd })
       if (!r.ok) { s.failed = (s.failed ?? 0) + 1; save(name, p, cwd); return { text: `step ${s.id} is not done: ${s.check}\n${condense(r.output, false).text}${s.failed >= 3 ? '\nThird failure: the step or an assumption is wrong. Revise the plan instead of trying again.' : ''}`, code: 1 } }
@@ -106,7 +121,7 @@ export function main(argv, cwd = ROOT) {
     const failed = results.filter((x) => x.result && !x.result.ok)
     const text = results.map((x) => `${x.result ? (x.result.ok ? 'PASS' : 'FAIL') : 'LOOK'}  ${x.text}${x.result ? '' : `: ${x.manual}`}${x.result && !x.result.ok ? `\n${condense(x.result.output, false).text}` : ''}`).join('\n')
     if (failed.length) return { text: `${text}\nThe steps are done and the goal is not reached: a step is missing.`, code: 1 }
-    log('plans', { goal: p.goal, steps: p.steps.length, revisions: p.revisions.length, why: p.revisions, retries: p.steps.reduce((n, s) => n + (s.failed ?? 0), 0) }, cwd)
+    log('plans', { goal: p.goal, steps: p.steps.length, revisions: p.revisions.length, why: p.revisions, retries: p.steps.reduce((n, s) => n + (s.failed ?? 0), 0), team: summary(p) }, cwd)
     save(name, null, cwd)
     return `${text}\nfinished; ${p.revisions.length} revision(s)${results.some((x) => !x.result) ? '. LOOK lines are for a person: report them as not checked' : ''}`
   }

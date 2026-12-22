@@ -27,7 +27,7 @@ const COMPONENTS = {
   ci: 'GitHub workflow with the integrity and documentation gates (off unless asked for)',
   'worktree-links': 'worktrees share the folders of proofLinks, such as node_modules (off unless asked for)',
   trial: 'not proven yet: model choice, parallel-work skill, instructions for compaction (off unless asked for)',
-  intelligence: 'new, not proven yet: hard questions, improvement loops, discovery, planning and bounded autonomous work (off unless asked for)',
+  intelligence: 'new, not proven yet: hard questions, improvement loops, discovery, planning, work shared between agents and bounded autonomous work (off unless asked for)',
   'git-hooks': 'pre-commit and pre-push for everyone in this clone (off unless asked for)',
 }
 const OPTIONAL = ['ci', 'git-hooks', 'worktree-links', 'trial', 'intelligence']
@@ -38,6 +38,7 @@ const NODE = (script, ...args) => ({ type: 'command', command: 'node', args: [`\
 const HOOKS = {
   guard: [
     ['PreToolUse', { matcher: 'Bash|Monitor|Edit|Write|NotebookEdit', hooks: [{ ...NODE('guard.mjs'), timeout: 120, onFailure: 'block' }] }],
+    ['PreToolUse', { matcher: 'Agent|Task', hooks: [{ ...NODE('guard.mjs'), timeout: 20 }] }],
     ['PreToolUse', { matcher: 'Read|Grep|Glob', hooks: [{ ...NODE('guard.mjs'), timeout: 10 }] }],
   ],
   session: [

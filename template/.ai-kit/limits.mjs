@@ -2,8 +2,8 @@
 // chooses and judges tasks, and by the guard hook before every edit and command of the session that runs.
 import { appendFileSync, rmSync, statSync } from 'node:fs'
 import { join as path } from 'node:path'
-import { classify, config, isGate, isPrivate, matches } from './lib.mjs'
-import { learningDir, load, save } from './state.mjs'
+import { classify, config, globPattern, isGate, isPrivate, isTest, matches } from './lib.mjs'
+import { currentBranch, learningDir, load, log, readLog, save, slug } from './state.mjs'
 
 export const MODES = ['discovery', 'assisted', 'autonomous']
 export const LEVEL = { none: 0, low: 1, medium: 2, high: 3 }
@@ -69,7 +69,7 @@ export function join(id, transcript, cwd) {
   save('autopilot-session', { ids: [...members(cwd), { id, transcript: transcript ?? null }] }, cwd)
 }
 /** Nobody belongs to a run any more: it has ended. */
-export function dismiss(cwd) { save('autopilot-session', null, cwd); rmSync(path(learningDir(cwd), 'autopilot-steps'), { force: true }) }
+export function dismiss(cwd) { save('autopilot-session', null, cwd); forgetAgents(cwd); rmSync(path(learningDir(cwd), 'autopilot-steps'), { force: true }) }
 export const sessions = members
 /** One byte per command or edit: several may come at once, and none is lost. */
 export function step(cwd) { try { appendFileSync(path(learningDir(cwd), 'autopilot-steps'), '.') } catch { /* a count is no gate */ } }
@@ -132,5 +132,69 @@ export function barredCommand([command, ...args], l) {
   const tests = args.findIndex((a) => /(^|\/)experiment\.mjs$/i.test(a))
   if (tests >= 0 && ['plan', 'enter', 'refine', 'decide'].includes(args[tests + 1])) return 'a run starts no experiments: that would be a loop inside a loop. Its report names what is worth one'
   if (l.mode === 'discovery' && ['commit', 'add', 'merge', 'rebase', 'reset', 'restore', 'checkout', 'switch', 'stash', 'revert'].includes(sub)) return 'the mode is discovery, which changes nothing'
+  return null
+}
+
+// --- Agents that work for a session. Their steps are in the plan of its branch; team.mjs hands them out.
+
+/** The branch of a handed-out step. It names the plan, so that a checkout tells whose work it holds. */
+export const teamBranch = (branch, step) => `team/${slug(branch)}/${slug(String(step))}`
+/** {plan, step} of a checkout: step is undefined on the coordinator's branch, null where nothing is out any more. */
+function teamAt(root) {
+  const branch = currentBranch(root)
+  const [, of, id] = /^team\/([^/]+)\/([^/]+)$/.exec(branch) ?? []
+  const plan = load(`plans/${of ?? slug(branch)}`, null, root)
+  return { plan, step: of ? plan?.steps.find((s) => slug(String(s.id)) === id && s.work?.state === 'out') ?? null : undefined }
+}
+const outside = (s, file) => !(s.files ?? []).map((f) => f.replace(/^new:/, '')).some((g) => file === g || file.startsWith(`${g.replace(/\/$/, '')}/`) || globPattern(g).test(file))
+const handed = (plan) => plan?.steps.filter((s) => s.work?.state === 'out' && !s.work.reads) ?? []
+/** Why this file is not for whoever edits it now, or null. agent: the id of a delegated agent, or nothing. */
+export function barredShare(file, root, agent, c = config()) {
+  const { plan, step } = teamAt(root)
+  if (step === null) return 'this step is not handed out any more. Stop, and say what you have'
+  if (step) return outside(step, file) && (!isTest(file, c) || handed(plan).some((s) => s !== step && !outside(s, file))) ? `it is not part of step ${step.id}. Say so under "blocked" if the step cannot do without it` : null
+  const mine = handed(plan)
+  if (agent && mine.length) return 'an agent works in the checkout it was given, not here'
+  const taken = mine.find((s) => !outside(s, file))
+  return taken ? `step ${taken.id} is with an agent. Collect or cancel it first: node .ai-kit/team.mjs next` : null
+}
+const COORDINATES = /(^|\/)(autopilot|team|plan|discover|evolve|experiment|reason|memory|case|loop)\.mjs$/i
+const LOOKS = /^(status|show|list|find|check|brief|record|methods|form)$/
+/** Why a delegated agent must not run this command (given as words), or null. */
+export function barredHelper(words, l) {
+  const at = words.findIndex((w) => COORDINATES.test(w))
+  if (at >= 0 && !LOOKS.test(words[at + 1] ?? '')) return 'the records have one writer, the session that gave you this work. Put it into your answer'
+  return barredCommand(words, l)
+}
+const countFile = (cwd) => path(learningDir(cwd), 'team-agents')
+export function agentsUsed(cwd) { try { return statSync(countFile(cwd)).size } catch { return 0 } }
+export function forgetAgents(cwd) { rmSync(countFile(cwd), { force: true }) }
+/** The start of the agent that has this step, as the guard saw it, with the model the call really named. */
+export const startOf = (token, cwd) => readLog('starts', cwd).findLast((x) => x.token === token) ?? null
+/** Agents that read and answer. The auditor is not counted: a check must not fail for want of a budget. */
+const READERS = ['advisor', 'Explore', 'Plan', 'claude-code-guide', 'web-fetch']
+/**
+ * Whether an agent may be started, asked for every start. Without a run and without a plan that hands out work
+ * nothing is limited here. Counts what it lets through. @returns the reason against it, or null.
+ */
+export function barredAgent(call, { agent = null, run = null, root, c = config() }) {
+  const plan = load(`plans/${slug(currentBranch(root))}`, null, root)
+  const type = call.subagent_type ?? 'general-purpose'
+  if (!run && !plan?.team?.agents && !plan?.steps.some((s) => s.work?.state === 'out')) return null
+  if (agent) return 'an agent starts no agents. Do it yourself, or say in your answer what is missing'
+  if (type === 'auditor') return null
+  if (run?.halted) return 'the owner halted this run'
+  if (run && overdue(run)) return overdue(run)
+  const token = /Handed out: (\w{8})\b/.exec(call.prompt ?? '')?.[1]
+  if (!READERS.includes(type) && type !== c.guard.lookupAgent) {
+    const step = plan?.steps.find((s) => s.work?.state === 'out' && s.work.token === token)
+    if (!step) return 'an agent that can change files gets a step of the plan, with its own checkout: node .ai-kit/team.mjs hand <step>, and its words unchanged as the prompt'
+    if (startOf(token, root)) return `step ${step.id} has its agent. Continue that one, or collect or cancel the step`
+    if ((call.model ?? null) !== (step.work.model ?? null)) return `step ${step.id} goes to ${step.work.model ? `the model "${step.work.model}"` : 'the model of the session: leave "model" out'}`
+  }
+  if (token) log('starts', { token, type, model: call.model ?? null }, root)
+  // Counted before it is compared: of two that start at once, one sees the other.
+  try { appendFileSync(countFile(root), '.') } catch { /* counted next time */ }
+  if (agentsUsed(root) > c.team.maxCalls) return `team.maxCalls allows ${c.team.maxCalls} agents for one piece of work. Go on without`
   return null
 }

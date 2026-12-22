@@ -171,8 +171,8 @@ export function methods(attempts = readLog('attempts'), c = config()) {
   const out = []
   for (const kind of new Set(done.map((a) => a.kind))) {
     const mine = done.filter((a) => a.kind === kind)
-    const ways = new Set(mine.flatMap((a) => [...(a.skills ?? []).map((s) => `skill ${s}`), ...(a.level ? [`thinking ${a.level}`] : []), ...(a.lessons?.length ? ['with lessons'] : [])]))
-    const has = (a, w) => a.skills?.includes(w.slice(6)) || `thinking ${a.level}` === w || (w === 'with lessons' && !!a.lessons?.length)
+    const ways = new Set(mine.flatMap((a) => [...(a.skills ?? []).map((s) => `skill ${s}`), ...(a.level ? [`thinking ${a.level}`] : []), ...(a.lessons?.length ? ['with lessons'] : []), ...(a.team?.handed ? ['together with agents'] : [])]))
+    const has = (a, w) => a.skills?.includes(w.slice(6)) || `thinking ${a.level}` === w || (w === 'with lessons' && !!a.lessons?.length) || (w === 'together with agents' && !!a.team?.handed)
     for (const way of ways) {
       const [a, b] = [mine.filter((y) => has(y, way)), mine.filter((y) => !has(y, way))]
       const r = weigh(a.map(tested), b.map(tested), { priorities: c.experiments.priorities, maxChance: c.experiments.maxChance, minPairs: c.experiments.minPairs })
