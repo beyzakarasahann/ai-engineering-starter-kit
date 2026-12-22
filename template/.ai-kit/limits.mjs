@@ -142,6 +142,8 @@ export const teamBranch = (branch, step, token) => `ai-kit-team/${slug(branch)}/
 /** {plan, step} of a checkout: step is undefined on the coordinator's branch, null where nothing is out any more. */
 function teamAt(root) {
   const branch = currentBranch(root)
+  // Where a result is being joined nobody works.
+  if (branch.startsWith('ai-kit-join/')) return { plan: null, step: null }
   const of = /^ai-kit-team\/([^/]+)\/[^/]+-[0-9a-f]{8}$/.exec(branch)?.[1]
   const plan = load(`plans/${of ?? slug(branch)}`, null, root)
   return { plan, step: of ? plan?.steps.find((s) => s.work?.state === 'out' && s.work.branch === branch) ?? null : undefined }

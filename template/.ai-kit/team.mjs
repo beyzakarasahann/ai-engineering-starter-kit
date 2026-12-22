@@ -9,7 +9,7 @@
 //   node .ai-kit/team.mjs status [--json] | record     who works on what | how handed-out steps went so far
 // The session that holds the plan is the coordinator. Agents start no agents and cannot run these commands: the
 // guard hook sees to that, and to the files each of them may edit.
-import { existsSync, readFileSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { badSource } from './case.mjs'
 import { tree } from './docs.mjs'
@@ -256,6 +256,7 @@ function tidy(s, cwd, keep = true) {
   // Also right for a folder that was deleted by hand: only this entry goes, not those of other missing checkouts.
   git(['worktree', 'remove', '--force', w.folder], { cwd, allowFail: true, timeout: 300_000 })
   git(['branch', '-D', w.branch], { cwd, allowFail: true })
+  sweep(w, cwd)
   return kept
 }
 const record = (p, s, result, more, cwd) => log('pieces', { plan: p.goal, task: load('autopilot', null, cwd)?.open ?? null, step: s.id, role: s.work.role, reads: !!s.work.reads, ...(startOf(s.work.token, cwd) ? { model: startOf(s.work.token, cwd).model ?? 'session' } : { model: s.work.model ?? 'session', unseen: true }), effort: s.effort ?? 2, tries: (s.tries ?? []).length, types: (s.tries ?? []).map((t) => t.type), minutes: minutesOut(s), ...(s.work.tokens ? { tokens: s.work.tokens } : {}), result, ...more }, cwd)
@@ -321,29 +322,40 @@ function hand(name, id, o, f, cwd) {
 }
 
 const COMMIT = 15 * 60_000
-/** The checkout of a step as its agent left it, after it was used for joining. */
-function back(w) {
-  if (!there(w) || git(['branch', '--show-current'], { cwd: w.folder }).trim()) return
-  git(['reset', '--hard', '--quiet'], { cwd: w.folder })
-  git(['checkout', '--quiet', '--force', w.branch], { cwd: w.folder })
+const isAlive = (pid) => { try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' } }
+/** Removes the places where this step was joined: of this process, and of those that were stopped. Only this script writes there. */
+function sweep(w, cwd) {
+  const parent = dirname(w.folder)
+  const name = `${w.folder.slice(parent.length + 1)}-join-`
+  for (const entry of existsSync(parent) ? readdirSync(parent) : []) {
+    const pid = Number(entry.startsWith(name) && entry.slice(name.length))
+    if (pid && (pid === process.pid || !isAlive(pid))) git(['worktree', 'remove', '--force', join(parent, entry)], { cwd, allowFail: true, timeout: 300_000 })
+  }
+  for (const branch of git(['for-each-ref', '--format=%(refname:short)', `refs/heads/ai-kit-join/`], { cwd }).split('\n')) {
+    const [, token, pid] = /^ai-kit-join\/(\w{8})-(\d+)\//.exec(branch) ?? []
+    if (token === w.token && (Number(pid) === process.pid || !isAlive(Number(pid)))) git(['branch', '-D', branch], { cwd, allowFail: true })
+  }
 }
 /**
- * Puts exactly what the agent changed on top of `head`, staged in the checkout of the step. Not a merge of its branch:
- * that would bring back commits which the coordinator has undone since. The coordinator's folder is not touched.
- * @returns the files that do not fit together.
+ * Puts exactly what the agent changed on top of `head`, staged in a checkout made for this and removed afterwards. Not
+ * a merge of its branch: that would bring back commits which the coordinator has undone since. Neither the folder of
+ * the coordinator nor the one of the agent is touched. Its branch name holds the coordinator's, for hooks that read it.
+ * @returns {{folder, both}} both: the files that do not fit together.
  */
-function putOnTop(w, base, head) {
-  const at = { cwd: w.folder, timeout: 300_000 }
+function putOnTop(w, base, head, cwd, c) {
+  sweep(w, cwd)
+  const folder = `${w.folder}-join-${process.pid}`
+  checkout({ branch: `ai-kit-join/${w.token}-${process.pid}/${currentBranch(cwd)}`, folder, base: head }, cwd, c)
+  const at = { cwd: folder, timeout: 300_000 }
   const work = git(['commit-tree', `${w.branch}^{tree}`, '-p', base, '-m', 'work of one step'], at).trim()
-  git(['checkout', '--quiet', '--force', '--detach', head], at)
   try { git(['cherry-pick', '--no-commit', '--allow-empty', work], at) } catch (error) {
     const both = [...new Set(git(['diff', '--name-only', '--diff-filter=U'], at).split('\n').filter(Boolean))]
     if (!both.length) throw error
-    return both
+    return { folder, both }
   }
-  return []
+  return { folder, both: [] }
 }
-/** What is wrong with a result, the first that was found: {type, text}. If nothing is, it lies joined with `head` and staged in its own checkout. */
+/** What is wrong with a result, the first that was found: {type, text}. If nothing is: {folder}, where it lies joined with `head` and staged. */
 function judge(p, s, r, f, cwd, head) {
   const { c, run } = f
   const w = s.work
@@ -376,16 +388,16 @@ function judge(p, s, r, f, cwd, head) {
   if (shut) return { type: 'limit', text: `${shut[0]}: ${shut[1]}` }
   const gate = integrity({ base, cwd: w.folder })
   if (gate.blockers.length || gate.weakened.length) return { type: 'gate', text: [...gate.blockers, ...gate.weakened].join('; ') }
-  const check = (command, type) => {
-    const x = runCheck(command, at)
+  const check = (command, type, where = w.folder) => {
+    const x = runCheck(command, { cwd: where })
     return x.ok ? null : { type: /command not found|Cannot find (module|package)|No module named|ENOENT.*(node_modules|spawn)/.test(x.output) && type === 'check' ? 'environment' : type, text: `${command} fails\n${condense(x.output, false).text}` }
   }
   const alone = check(s.check, 'check')
   if (alone) return alone
-  const both = putOnTop(w, base, head)
+  const { folder, both } = putOnTop(w, base, head, cwd, c)
   if (both.length) return { type: 'conflict', text: `does not fit to what came in meanwhile: ${both.join(', ')}` }
-  if (base !== head) for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination'); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}: ${bad.text}` } }
-  return null
+  if (base !== head) for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination', folder); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}: ${bad.text}` } }
+  return { folder }
 }
 /** Two decisions that say the opposite. Compares words, so it finds the plain cases only. */
 export const contradictions = (p, s, r) => p.steps.filter((x) => x !== s && x.result).flatMap((x) => x.result.decisions.flatMap((d) => r.decisions.filter((e) => relation({ lesson: d, when: ['*'] }, { lesson: e, when: ['*'] }) === 'opposite').map((e) => `step ${x.id} decided "${d}", step ${s.id} "${e}"`)))
@@ -413,20 +425,19 @@ function collect(name, id, o, f, cwd) {
   const mine = (q) => { const t = stepOf(q, id); if (t?.work?.token !== token) throw new Error(`step ${id} was cancelled or collected meanwhile`); if (o.tokens !== undefined) t.work.tokens = Number(o.tokens); return t }
   let commit = reads ? null : joined(s, cwd)
   if (!reads && !commit) {
-    back(s.work)
     if (!r.blocked && there(s.work) && !clean(folder)) throw new Error(`not everything in ${folder} is committed. Ask its agent to commit or remove the rest`)
   }
-  for (let round = 1; ; round++) {
+  try { for (let round = 1; ; round++) {
     const head = git(['rev-parse', 'HEAD'], { cwd }).trim()
-    const bad = commit ? null : judge(p, s, r, f, cwd, head)
+    const said = commit ? null : judge(p, s, r, f, cwd, head)
+    const bad = said?.type ? said : null
     if (bad) {
-      if (!reads) back(s.work)
       const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
       return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${s.work.base.slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now, also in other words; only a step with a new id is a new one. The other steps go on.`}`, code: 1 }
     }
     let ready = null
     if (!reads && !commit) {
-      const at = { cwd: folder, timeout: COMMIT }
+      const at = { cwd: said.folder, timeout: COMMIT }
       const task = load('autopilot', null, cwd)?.open
       // The hooks of the project as the coordinator has them: some are made at installation and are in no other checkout.
       const hooks = resolve(cwd, git(['rev-parse', '--git-path', 'hooks'], { cwd }).trim())
@@ -440,7 +451,7 @@ function collect(name, id, o, f, cwd) {
         // What was tested together is not what is here any more: judged again with the rest.
         if (git(['rev-parse', 'HEAD'], { cwd }).trim() !== head) return null
         // Only forward, and git refuses when it would touch something that is not committed. So nothing is ever undone here.
-        try { git(['merge', '--ff-only', '--quiet', ready], { cwd, timeout: 300_000 }) } catch (error) { throw new Error(`the result is fine and waits in ${folder}, but your folder has changes in the same files. Commit them, then collect again.\n${error.message.split('\n').slice(0, 4).join('\n')}`) }
+        try { git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--quiet', ready], { cwd, timeout: 300_000 }) } catch (error) { throw new Error(`the result is fine and stays where it is, but your folder has changes in the same files. Commit them, then collect again.\n${error.message.split('\n').slice(0, 4).join('\n')}`) }
         commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
       }
       t.result = r
@@ -456,8 +467,7 @@ function collect(name, id, o, f, cwd) {
     if (round === 3) throw new Error('your branch changes while the result is judged. Collect again when it is quiet')
     p = load(name, null, cwd)
     s = mine(p)
-    if (!reads) back(s.work)
-  }
+  } } finally { if (!reads) sweep({ folder, token }, cwd) }
 }
 /** Called off: by the coordinator, or because the task of a run was closed. */
 export function cancel(p, s, why, cwd) {
