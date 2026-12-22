@@ -334,3 +334,14 @@ Older entries that wait for the measurements: model choice by kind of task, outp
 - It is measured before it is called an improvement.
 - More freedom never removes a gate: access, secrets, deletion, publishing, spending and merging stay behind the guard or the owner.
 - No paid service, dependency or background process without the owner's yes.
+
+## What the kit found when it was used on itself (pilot 1, prepared)
+Installed into its own repository with `--self`; the criteria are in `self/` on the branch of the pilot. Seen in the first hour, by using it:
+- It refused to be installed here. Repaired: `--self`.
+- "Improve this starter kit for 90 minutes" silently became a run that only looks: the words "starter kit" mean the kit itself in every other project. It has to say why it looks only.
+- The guard refuses `git config core.hooksPath`, which only reads. Of 432 commands really used while building the kit it would have stopped 28, several for words inside a file that was being written.
+- Ten of its eleven findings here are "repaired again and again" or "changed together". They are true and say nothing about what to do.
+- The copy it installs counts as repeated text of `template/`, so a run cannot begin. Open: the owner decides what the pilot is compared with.
+- `/autopilot` was one of several entries. Repaired: `/improve 3h`.
+
+Next, in this order: the pilot; findings that name an action (21); why something was chosen, what was expected and what came of it (22); how many words a finished piece of work costs the owner; the comparison with other tools and the README for newcomers (23).

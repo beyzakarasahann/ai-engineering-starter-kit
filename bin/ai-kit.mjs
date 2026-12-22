@@ -36,7 +36,7 @@ const COMPONENTS = {
 }
 const OPTIONAL = ['ci', 'git-hooks', 'worktree-links', 'trial', 'intelligence']
 const FILES = [
-  ['dashboard', /^\.ai-kit\/(dashboard|overview)|^\.claude\/skills\/dashboard\//], [null, /^\.ai-kit\//], ['intelligence', /^\.claude\/(agents\/advisor|skills\/(hard-question|optimize|improve-codebase|plan-work|autopilot|remember|weigh-options|evolve-skills|design-interface)\/)/], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
+  ['dashboard', /^\.ai-kit\/(dashboard|overview)|^\.claude\/skills\/dashboard\//], [null, /^\.ai-kit\//], ['intelligence', /^\.claude\/(agents\/advisor|skills\/(hard-question|optimize|improve-codebase|plan-work|improve|remember|weigh-options|evolve-skills|design-interface)\/)/], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
 ]
 const NODE = (script, ...args) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.ai-kit/hooks/${script}`, ...args] })
 const HOOKS = {

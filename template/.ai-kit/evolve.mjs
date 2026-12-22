@@ -43,7 +43,7 @@ const LESS = ['simplify skill', 'remove repetition']
 /** From where to where. Nothing becomes active that was not tried, and nothing tried that does not hold up in form. */
 const NEXT = { candidate: ['experimental', 'evaluated', 'rejected'], experimental: ['evaluated', 'candidate', 'rejected'], evaluated: ['active', 'candidate', 'rejected'], active: ['deprecated'], deprecated: [], rejected: [] }
 /** These hold the limits and the judgement of the work. What improves them is the owner's to write. */
-const PROTECTED = new Set(['finish-batch', 'autopilot', 'evolve-skills', 'engineering-auditor', 'auditor'])
+const PROTECTED = new Set(['finish-batch', 'improve', 'evolve-skills', 'engineering-auditor', 'auditor'])
 const SAFETY = /\b(verify|verif\w+|audit\w*|owner|push|merge|publish|deploy|secrets?|permission|tests?|guard|irreversible|never|do not|don't|not change|ask|approv\w+|confirm\w*|review\w*|checks?|delete\w*|stop|at most|limits?|private)\b/i
 const FIELDS = ['name', 'description', 'argument-hint']
 

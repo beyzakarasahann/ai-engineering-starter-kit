@@ -177,7 +177,7 @@ test('installed: one start, several tasks; a failure is taken back alone and the
   assert.match(pilot('done', id, '--did', 'broke the rest').out, /verify does not pass[\s\S]*blocked: Polite alpha[\s\S]*2 commit\(s\) taken back[\s\S]*So far:[\s\S]*# Polite/)
   assert.equal(r.read('src/f0.js'), CODE['src/f0.js'])
   assert.equal(r.read('notes.txt'), 'of the owner\n')
-  assert.match(r.hook('session.mjs', { session_id: 's' }, 'start').stdout, /A run of the skill autopilot is open/)
+  assert.match(r.hook('session.mjs', { session_id: 's' }, 'start').stdout, /A run of \/improve is open/)
   work()
   assert.match(pilot('done', open(), '--did', 'politely').out, /KEPT[\s\S]*# Polite/, 'the next task without being asked')
   work()

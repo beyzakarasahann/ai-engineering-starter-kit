@@ -7,7 +7,7 @@ import { relation, wordsOf } from './memory.mjs'
 import { FACE, load } from './state.mjs'
 
 /** What each skill of the kit contributes. Two with the same part are alternatives, not a team. */
-const PART = { 'hard-question': 'cause', investigate: 'look', 'weigh-options': 'decide', 'plan-work': 'plan', optimize: 'measure', 'improve-codebase': 'find', autopilot: 'run', 'finish-batch': 'close', 'parallel-work': 'split', remember: 'learn', 'evolve-skills': 'evolve', 'design-interface': 'show', 'engineering-auditor': 'audit', dashboard: 'watch' }
+const PART = { 'hard-question': 'cause', investigate: 'look', 'weigh-options': 'decide', 'plan-work': 'plan', optimize: 'measure', 'improve-codebase': 'find', improve: 'run', 'finish-batch': 'close', 'parallel-work': 'split', remember: 'learn', 'evolve-skills': 'evolve', 'design-interface': 'show', 'engineering-auditor': 'audit', dashboard: 'watch' }
 /** A measured loop looks for what limits the result in each round, so it needs no second method for the cause. */
 const COVERS = { optimize: ['cause'], 'plan-work': ['look'] }
 export const KIT_SKILLS = new Set(Object.keys(PART))

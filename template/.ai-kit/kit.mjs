@@ -30,7 +30,7 @@ export const CAN = [
   ['Find the cause of something puzzling', '/hard-question <what you see>', 'intelligence', 'hard-question'],
   ['Plan a goal, also one over several weeks', '/plan-work <goal>', 'intelligence', 'plan-work'],
   ['Make something faster, smaller or better, measured', '/optimize <what>', 'intelligence', 'optimize'],
-  ['Let it work by itself, within limits you set', '/autopilot <what matters>', 'intelligence', 'autopilot'],
+  ['Let it improve the project by itself', '/improve 3h', 'intelligence', 'improve'],
   ['Ask how the code works, without filling the session', '/investigate <question>', 'skills', 'investigate'],
   ['Finish a piece of work: checks, documents, review, pull request', '/finish-batch', 'skills', 'finish-batch'],
   ['Do several things at the same time', '/parallel-work', 'trial', 'parallel-work'],

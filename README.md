@@ -76,7 +76,7 @@ task → what is known here → how much thinking → plan or measurement, if it
 | a screen designed or improved, and looked at | "improve this page" |
 | a larger goal planned, also over weeks | `/plan-work <the goal>` |
 | something faster or smaller, with proof | `/optimize <what>` |
-| a batch without you, within limits you set | `/autopilot <what matters>`, after [Let it develop](#let-it-develop) |
+| the project improved without you, for some hours | `/improve 3h`: [Let it develop](#let-it-develop) |
 | to see or correct what it remembers | `node .ai-kit/memory.mjs list` |
 | to know what time and reading were spent on | `node .ai-kit/efficiency.mjs` |
 | settings that fit this project better | `node .ai-kit/kit.mjs advise`: proposals with their numbers; you change the configuration, or not |
@@ -220,12 +220,16 @@ Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/
 One small server on your computer serves all projects; choose the project at the top. The page shows only what is recorded. Your yes stays in Claude Code: to start work, the page writes the sentence and you paste it. How it is protected and what it cannot do: [the README in your project](template/.ai-kit/README.md#a-page-that-shows-it).
 
 ### Let it develop
-1. Say once what it may do, in `.ai-kit/config.json`, and commit that:
+Type this in Claude Code:
+```
+/improve 3h
+```
+Or say what matters: `/improve the checkout, 2h`. It looks for what is worth doing, builds it, checks it, keeps what works and takes back what does not, and goes on until the time is over or nothing is worth it. The first time it asks one thing: may it build, or only suggest? Before each session you confirm the limits once. At the end you get a report in plain words; nothing is pushed.
+
+To set the limits yourself, in `.ai-kit/config.json`:
 ```json
 "autonomy": { "mode": "autonomous", "scope": ["src/**", "tests/**"], "protect": ["src/billing/**"], "kinds": ["*"] }
 ```
-2. In Claude Code: `/autopilot make the first five minutes easier, 3 tasks, 60 minutes`. Confirm the start.
-3. Read the report at the end: what was kept, what was taken back, what nobody has checked, what it recommends next. Nothing is pushed.
 
 `node .ai-kit/autopilot.mjs halt` in any terminal stops it. Modes, limits and what goes on by itself: [template/.ai-kit/README.md](template/.ai-kit/README.md).
 

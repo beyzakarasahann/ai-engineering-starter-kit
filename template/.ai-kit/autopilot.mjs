@@ -307,7 +307,7 @@ function finish(run, stop, code = 1) {
     open ? `Left open, with its changes: ${open.id} ${open.title}` : '',
     l.mode === 'discovery' ? part('Best entries', rest.slice(0, 5).map((x) => `${x.id} ${x.title} (${x.score}, ${x.risk} risk)`)) : '',
     next ? `Recommended next: ${next.id} ${next.title}${ineligible(next, run) ? ` - for you to decide, because for a run it ${/^(is|was|waits)/.test(ineligible(next, run)) ? '' : 'is out of bounds: '}${ineligible(next, run)}${within ? `. Within the same limits: ${within.id} ${within.title}` : ''}` : ''}` : 'Recommended next: look again when something has changed',
-    next ? `Next session, if you want one: /autopilot ${nextWish(rest)}` : '',
+    next ? `Next session, if you want one: /improve ${nextWish(rest)}` : '',
     l.mode === 'discovery' ? '' : `Checks on the present content: ${!now.id ? 'nothing to check' : readState(`verify-${now.id}`)?.result ?? 'NOT RUN'}${needsAudit(now.risk) ? `; the branch is ${now.risk.level} risk and needs the auditor before a merge` : ''}`,
     git(['log', '--oneline', `${run.from}..HEAD`]).trim(),
     'Nothing was pushed, merged or published; that is the owner\'s decision.',

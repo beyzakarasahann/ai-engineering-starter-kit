@@ -118,7 +118,7 @@ test('brief: evidence, history, lessons, criteria, limits', () => {
 })
 test('installed: verify leaves a history, the session start shows plan and lessons', () => using({ 'src/a.js': 'export const used = 1\nexport const dead = 2\n', 'src/index.js': "import { used } from './a.js'\nused\n", 'LESSONS.md': '# Lessons\n\n## aaaaaaaa: keep it small\n- when: src/**\n- why: PR 1\n- added: 2026-12-01\n- checked: 2026-12-01\n- seen: 1\n' }, (r) => {
   r.kit('install', '--with', 'intelligence')
-  assert.ok(r.read('.claude/agents/advisor.md') && r.read('.claude/skills/autopilot/SKILL.md'))
+  assert.ok(r.read('.claude/agents/advisor.md') && r.read('.claude/skills/improve/SKILL.md'))
   const check = { checks: [{ name: 'own', run: 'sh check.sh', when: ['src/**'] }], audit: { required: false } }
   r.write('.ai-kit/config.json', check)
   r.write('check.sh', 'echo "Error: broken 12"; exit 1\n')

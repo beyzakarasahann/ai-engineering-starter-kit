@@ -50,7 +50,7 @@ test('all wrong settings are named at once', () => {
 test('what can be asked for exists, and what is not installed is said to be', () => using(APP, (r) => {
   for (const [what, , part, file] of CAN) assert.ok(existsSync(join(KIT, 'template', file.endsWith('.mjs') ? `.ai-kit/${file}` : `.claude/skills/${file}/SKILL.md`)), `${what}: ${file} of ${part}`)
   r.kit('install')
-  assert.match(doctor(r, 'can').out, /\/finish-batch[\s\S]*Not installed \(--with intelligence,trial\):[\s\S]*Let it work by itself/)
+  assert.match(doctor(r, 'can').out, /\/finish-batch[\s\S]*Not installed \(--with intelligence,trial\):[\s\S]*Let it improve the project by itself/)
   r.kit('install', ...ALL)
   assert.doesNotMatch(doctor(r, 'can').out, /Not installed/)
 }))

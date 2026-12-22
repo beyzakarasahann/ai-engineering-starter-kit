@@ -42,7 +42,7 @@ function session(d) {
     h('p', { class: 'lead' }, state(run.state), ` since ${clock(run.started)} on ${run.branch}. ${mean[run.mode]}.`),
     part('Time', run.time.last !== null ? `The last sign of work was ${run.time.last < 1 ? 'less than a minute' : span(run.time.last)} ago.` : null, rail(run),
       h('div', { class: 'actions' }, run.state !== 'paused' && run.state !== 'stopped' && act('pause', 'Pause'), run.state !== 'stopped' && act('halt', 'Stop')),
-      ['paused', 'stopped', 'too old'].includes(run.state) && [h('p', { class: 'note' }, run.state === 'paused' ? 'It goes on when you say so, in Claude Code:' : 'It can only be closed now, in Claude Code. The report says what was reached:'), command(run.state === 'paused' ? '/autopilot resume' : '/autopilot report')]),
+      ['paused', 'stopped', 'too old'].includes(run.state) && [h('p', { class: 'note' }, run.state === 'paused' ? 'It goes on when you say so, in Claude Code:' : 'It can only be closed now, in Claude Code. The report says what was reached:'), command(run.state === 'paused' ? '/improve resume' : '/improve report')]),
     part('What it used', 'Of what this session may use. A limit that is reached ends it.', facts([['Tasks kept', ...budget(b.tasks)], ['Lines changed', ...budget(b.lines)], ['Commands and edits', ...budget(b.steps)]])),
     waits.length > 0 && part('Waits for you', null, h('ul', { class: 'plain' }, waits.map((t) => h('li', {}, h('h3', {}, t.title), h('p', {}, t.needs))))),
     part('Tasks', run.open ? null : 'None is in work at this moment.', run.tasks.length ? run.tasks.slice().reverse().map(taskFold) : h('p', { class: 'note' }, 'It is still looking for what is worth doing.')),

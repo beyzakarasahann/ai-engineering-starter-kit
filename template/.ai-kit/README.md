@@ -195,7 +195,7 @@ How a screen looks cannot be told from its code. The skill `design-interface` go
 Other design skills, such as `frontend-design`, Impeccable, UI UX Pro Max or Taste Skill, are not part of the kit. One of them can be installed beside it for the direction of a new look; what is measured and the identity of the project count more.
 
 ### A development batch
-`/autopilot 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:
+`/improve 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:
 
 choose → assess → decide the approach, where it is worth it → build → `done` judges → keep, rethink or take back → record → next, or look for new opportunities
 
@@ -205,12 +205,12 @@ choose → assess → decide the approach, where it is worth it → build → `d
 | `assisted` | builds only entries you accepted before the start |
 | `autonomous` | builds what is inside scope, kinds, risk and size |
 
-**For some hours**: `/autopilot Improve the user interface for 3 hours`. Length, goal and the side to begin with come from the sentence. It needs `"autonomy": {"mode": "autonomous"}` once; the question before the start names every limit, and that one yes covers everything inside of them. Nothing inside a run asks again: what would need a yes is refused, written down under "Waits for you", and the next task follows.
+**For some hours**: `/improve Improve the user interface for 3 hours`. Length, goal and the side to begin with come from the sentence. It needs `"autonomy": {"mode": "autonomous"}` once; the question before the start names every limit, and that one yes covers everything inside of them. Nothing inside a run asks again: what would need a yes is refused, written down under "Waits for you", and the next task follows.
 
 - **Time** is work: pauses (`pause`, `resume`, from any terminal) and silences of more than 15 minutes do not count. A tenth, at most 30 minutes, belongs to the closing. A task is begun only if it fits into the rest; how long tasks take is learned from how long they took here. One that takes three times as long as expected is put aside.
 - **It ends early** when nothing worthwhile is left. Time that is left is no reason to go on.
 - **"Improve your own way of working for 2 hours"** changes no file: it writes at most `evolution.perRun` candidates that separate tasks speak for, for you to try.
-- **Without you**: the run lives in the session. The computer has to stay awake (`--awake`, on a Mac) and the app open; after an interruption `/autopilot` goes on where it stopped. A permission prompt of Claude Code itself, for a tool you never allowed, still waits for you: allow the usual commands beforehand. Where the program `claude` is installed, a run you started in a terminal can go on without a window, `claude -p "/autopilot"`; that way was not tested.
+- **Without you**: the run lives in the session. The computer has to stay awake (`--awake`, on a Mac) and the app open; after an interruption `/improve` goes on where it stopped. A permission prompt of Claude Code itself, for a tool you never allowed, still waits for you: allow the usual commands beforehand. Where the program `claude` is installed, a run you started in a terminal can go on without a window, `claude -p "/improve"`; that way was not tested.
 
 - **Kept** only when the work is committed with `Task: <id>`, stays inside the limits, changes no dependency, weakens no check, meets its criteria and passes `verify.mjs`. A criterion whose command passed before the work began proves nothing and needs a statement; statements are listed in the report as not proven.
 - **Work beside the task** is found: a commit without the line `Task: <id>` has to be given one, or be named as somebody else's with `--foreign`; then the report lists it, with a note where the run was not allowed to go.
@@ -223,7 +223,7 @@ choose → assess → decide the approach, where it is worth it → build → `d
 | from task to task, in one turn | every answer of the script contains the next task: an instruction the agent follows |
 | when the agent ends its turn too early | the `Stop` hook, while the state of the run still changes |
 | after a compaction | the `SessionStart` hook names the open run |
-| after the session was closed | nothing starts by itself. Open a session and type `/autopilot`; state and time limit are still there. More than 15 minutes without a command or edit do not count as work. A day after the start the yes has run out |
+| after the session was closed | nothing starts by itself. Open a session and type `/improve`; state and time limit are still there. More than 15 minutes without a command or edit do not count as work. A day after the start the yes has run out |
 
 State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended), `reasoning.json` (the last 60 decisions), `reasoned.jsonl` (how they came about, in numbers).
 

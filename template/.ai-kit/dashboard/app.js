@@ -31,7 +31,7 @@ function sentence(d) {
   const m = wish.minutes
   const long = language.now === 'tr' ? `, ${m % 60 ? `${m} dakika` : `${m / 60} saat`}` : ` for ${m % 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}`
   const limits = [wish.far !== d.start.mode && `mode ${wish.far}`, wish.part && wish.folder.trim() && `only in ${wish.folder.trim().replace(/\/+(\*\*)?$/, '')}/**`].filter(Boolean)
-  return `/autopilot ${goal}${long}${limits.length ? ` (limits: ${limits.join(', ')})` : ''}`
+  return `/improve ${goal}${long}${limits.length ? ` (limits: ${limits.join(', ')})` : ''}`
 }
 function begin(d) {
   const s = d.start
@@ -83,7 +83,7 @@ function running(r) {
     h('p', { class: `now ${r.state === 'working' ? 'busy' : ''}` }, name, h('span', {}, r.time.left && !over ? say.left(spoken(r.time.left)) : say.worked(spoken(r.time.active)))),
     h('h1', {}, r.goal ?? say.noGoal),
     h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': r.time.max, 'aria-valuenow': Math.round(r.time.active), 'aria-label': say.worked(spoken(r.time.active)) }, h('i', { at: { width: `${Math.min(100, 100 * r.time.active / r.time.max)}%` } })),
-    r.state === 'paused' && paste(say.pausedSay, '/autopilot resume'), over && paste(say.endedSay, '/autopilot report'),
+    r.state === 'paused' && paste(say.pausedSay, '/improve resume'), over && paste(say.endedSay, '/improve report'),
     !over && h('div', { class: 'actions' }, r.state !== 'paused' && act('pause', say.pause), act('halt', say.stop)),
     r.state !== 'paused' && !over && block(say.present, h('p', {}, now?.title ?? say.looking)),
     needs.length > 0 && block(say.waitsForYou, h('ul', { class: 'lines' }, needs.map((t) => h('li', {}, h('strong', {}, t.title), h('p', {}, t.needs))))),

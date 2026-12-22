@@ -123,3 +123,13 @@ test('installed: settings that only look say so, and "your own way of working" c
   assert.match(pilot('next').out, /IMPROVE THE WAY OF WORKING[\s\S]*an empty result is a good one/)
   assert.match(pilot('next').out, /STOP: nothing more to improve[\s\S]*Nothing was pushed/, 'it does not fill four hours')
 }))
+test('"3h" alone is enough, and an update leaves one entry, not two', () => using({ 'package.json': '{"scripts":{"test":"node -e 0"}}' }, (r) => {
+  assert.deepEqual([wish('3h').minutes, wish('3h').goal, wish('the checkout, 2h').minutes], [180, null, 120])
+  r.kit('install')
+  assert.equal(r.read('.claude/skills/improve/SKILL.md'), null, 'only with intelligence')
+  r.kit('update', '--with', 'intelligence')
+  assert.match(r.read('.claude/skills/improve/SKILL.md'), /name: improve\n[\s\S]*Never ask twice/)
+  assert.equal(r.read('.claude/skills/autopilot/SKILL.md'), null)
+  r.merged()
+  assert.match(r.node('.ai-kit/autopilot.mjs', ['start', '--say', '3h', '--mode', 'discovery']).out, /^started/)
+}))
