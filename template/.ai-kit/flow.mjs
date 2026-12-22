@@ -15,11 +15,12 @@ import { evidence, kept, openIn, probeText } from './evaluate.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
 import { SOURCE } from './hygiene.mjs'
 import { redact } from './integrity.mjs'
+import { unlooked } from './interface.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
 import { lessons, line, relevant, used } from './memory.mjs'
 import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside, unsettled } from './reason.mjs'
 import { skillLines } from './skills.mjs'
-import { cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
+import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
 
 const workOf = (cwd) => `work/${slug(currentBranch(cwd))}`
@@ -37,12 +38,16 @@ export function route(f, level) {
   const parts = groups(bare(f.files)).length
   const code = bare(f.files).some((p) => SOURCE.test(p) && !isTest(p))
   const quoted = f.title.replace(/["`$\\]/g, '').slice(0, 80)
+  const face = shows(f.kind) && bare(f.files).some((p) => FACE.test(p) && !isTest(p))
   return [
+    face ? 'People see this: before the first change look at it running: `node .ai-kit/interface.mjs look <address> --view <name>`. It is not done before somebody looked at it afterwards.' : '',
     methodOf(f.kind) === 'measure' ? `Measured: before the first change \`node .ai-kit/loop.mjs start "${quoted}" --score "<command that prints a number>" --better lower${f.files.length ? ` --scope "${bare(f.files).join(',')}"` : ''}\`; "end" it when it says STOP. Without a gain nothing is kept.` : '',
     f.effort >= 4 || (level !== 'direct' && f.effort === 3 && parts > 1) ? 'In steps: once the way is decided, `node .ai-kit/flow.mjs draft` prints the beginning of a plan. `plan.mjs set` then says whether agents are worth it, by time and tokens.' : '',
     code && ['medium', 'high'].includes(f.risk) ? 'A mistake here is expensive, so see whether the checks would notice one, before the end: `node .ai-kit/evaluate.mjs probe`.' : '',
   ].filter(Boolean)
 }
+/** Work whose result somebody looks at, when it is about files that decide what they see. */
+const shows = (kind) => ['show', 'add'].includes(methodOf(kind))
 /** Folders stand for parts of the product; a test belongs to what it tests. Only a first guess for "does it have parts". */
 const groups = (files) => [...new Set(files.filter((p) => !isTest(p)).map((p) => p.split('/').slice(0, -1).join('/')))]
 
@@ -57,6 +62,7 @@ export function unfinished(w, cwd = ROOT) {
   if (loopAt(loop) > w.started) out.push('the loop that measures this is open: node .ai-kit/loop.mjs show, then "end"')
   const thought = decisionOf(w.id, cwd)
   if (thought && thought.level !== 'direct' && !thought.settled) out.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${w.id}`)
+  if (w.id && shows(w.kind)) out.push(...unlooked([...new Set(git(['diff', '--name-only', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean))], cwd))
   if (thought?.settled && chosenOf(thought)?.kind === 'nothing') out.push(`it was decided to do nothing: "${w.run ? 'skip" the task' : 'drop" it'} with that reason, or decide again`)
   return out
 }

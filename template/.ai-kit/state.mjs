@@ -115,6 +115,11 @@ export function ownersYes(script, command, what = '', cwd = ROOT) {
   save('asked', asked.filter((k) => k !== key), cwd)
 }
 
+/** Files that decide what somebody sees. */
+export const FACE = /\.(tsx|jsx|vue|svelte|html?|css|scss|sass|less|erb|hbs|ejs|twig|astro)$|\.blade\.php$/
+/** What interface.mjs saw last of each view. */
+export const views = (cwd = ROOT) => load('views', {}, cwd).latest ?? {}
+
 /** "--name value" options, repeatable ones as lists, and the remaining words. */
 export function options(argv, { many = [], flags = [] } = {}) {
   const out = { _: [], ...Object.fromEntries(many.map((k) => [k, []])) }
@@ -129,9 +134,9 @@ export function options(argv, { many = [], flags = [] } = {}) {
   return out
 }
 /** Runs a script's main function: prints what it returns; a mistake in the use of it is exit code 2. */
-export function cli(main) {
+export async function cli(main) {
   try {
-    const result = main(process.argv.slice(2))
+    const result = await main(process.argv.slice(2))
     const { text, code = 0 } = typeof result === 'string' ? { text: result } : result
     if (text) console.log(text)
     process.exitCode = code

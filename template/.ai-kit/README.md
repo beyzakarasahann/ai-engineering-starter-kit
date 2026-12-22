@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `interface.browser`, `interface.widths` | path of a Chrome, Chromium or Edge (`null` looks for an installed one), and the widths a page is looked at | `null`, `[375, 1280]` |
 | `evaluation.maxMistakes`, `evaluation.maxMinutes` | deliberate mistakes tried by one `evaluate.mjs probe`, and how long it may take | 12, 3 |
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
 | `evolution.minTrials` | tasks finished with a version on trial, and as many without it, before it counts as evaluated | 3 |
@@ -89,6 +90,8 @@ Each script explains its commands in its first lines.
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
+| `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
+| `browser.mjs` | opens a page of this machine in an installed browser, for `interface.mjs look`; no command of its own |
 | `compare.mjs` | weighs several measures into improved, equivalent, worse or inconclusive. No command of its own |
 | `skills.mjs` | which installed skills serve one task, and where two of them say the opposite or the same. No command of its own |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
@@ -144,6 +147,18 @@ A green check says little until it was seen to turn red for wrong code. `evaluat
 | `trend` | the latest tasks and checks against the ones before: a sign where to look, not a cause |
 
 Evidence counts for the content it was found on and no other. `plan.mjs set` names checks that pass for a wrong result too, `propose` refuses a criterion whose command always passes, `experiment.mjs` refuses checks that accept a folder named under `wrong`, and `flow.mjs done` repeats what the checks did not notice. An open mistake does not block `done`: some make no difference, and only a reader can tell.
+
+### Work that people see
+How a screen looks cannot be told from its code. The skill `design-interface` goes from the running page to its problems, two or three directions, the change, and the page again; `interface.mjs` keeps what was seen:
+
+- `look <address> --view <name>` opens the page in an installed browser with an empty profile and without a window, at the width of a phone and of a desk. It names what can be measured: wider than the window, controls that are covered, nameless or tiny, fields without a label, weak contrast, text cut off, headings out of order, and errors the page reports. Only addresses of this machine and files of this project. A page behind a sign-in: run the text of `measure` in the browser you have, then `enter`.
+- `compare` says what was repaired, what is new and what stayed, and how many kinds of sizes, colours and distances there are. It fails when something serious is new.
+- `blind <view>` gives both pictures to a reader without saying which is new. The older one may win.
+- `identity` lists the colours, fonts and sizes a change should keep.
+
+`flow.mjs done` does not close work on the interface before somebody looked at exactly this content, or said with `unseen --why` that it could not be done. An idea in the backlog may rest on what was seen: `{"seen": "home@375", "has": "..."}`. Numbers find what is broken and not what is good, and no script here is a user or a screen reader. Pictures stay in `.git/ai-kit-learning/pictures`; they show what the page showed, so use test data.
+
+Other design skills, such as `frontend-design`, Impeccable, UI UX Pro Max or Taste Skill, are not part of the kit. One of them can be installed beside it for the direction of a new look; what is measured and the identity of the project count more.
 
 ### A development batch
 `/autopilot 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:

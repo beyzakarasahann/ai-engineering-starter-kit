@@ -4,7 +4,7 @@
 import { config, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
 import { isLivingDoc } from './docs.mjs'
 import { wordsOf } from './memory.mjs'
-import { hollow, load, shortId } from './state.mjs'
+import { views, hollow, load, shortId } from './state.mjs'
 
 /** side: perspective. adds: more code to keep forever, so it has to prove that it is missing and that less would not do. */
 export const TYPES = {
@@ -55,6 +55,12 @@ export function untrue(x, repo, c = config()) {
       else if (at) out.push(`"${e.absent}" is said to be missing and stands in ${at}`)
       if (e.at === undefined && e.has === undefined) continue
     }
+    if (e.seen) {
+      const v = views()[e.seen]
+      if (!v) out.push(`nobody has looked at "${e.seen}"; there are ${Object.keys(views()).join(', ') || 'none'}: interface.mjs enter`)
+      else if (!v.shot && !v.problems.some((q) => `${q.at} ${q.what}`.includes(e.has))) out.push(`"${e.has}" was not measured in ${e.seen}, and there is no picture of it`)
+      continue
+    }
     const path = e.at?.replace(/:\d+$/, '')
     if (!path || !repo.paths.includes(path) || isPrivate(path, c)) out.push(`${e.at ?? 'evidence without "at"'}: no such file, or a private one`)
     else if (!locate(repo, path, e.has ?? '')) out.push(`${path} does not contain "${e.has}"`)
@@ -97,7 +103,7 @@ export function refusals(x, repo, c = config()) {
   if (Array.isArray(x.criteria)) for (const k of x.criteria) if (!text(k?.text) || !(text(k.check) || text(k.manual))) out.push(`criterion "${k?.text ?? '?'}": needs "check" with a command, or "manual" with what a person looks at`); else if (text(k.check) && hollow(k.check) === 'it always passes') out.push(`criterion "${k.text}": its command always passes, so it proves nothing`)
   if (Array.isArray(x.files)) for (const f of x.files.filter(text)) if (!f.startsWith('new:') && !repo.paths.some((p) => p === f || p.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`files: ${f} does not exist; write new:${f} if the task creates it`)
   if (Array.isArray(x.evidence)) {
-    for (const e of x.evidence) if (!text(e?.absent) && !(text(e?.at) && text(e?.has) && flat(e.has).length >= 8)) out.push('evidence: {"at": "file", "has": "exact text from one line, 8 characters or more", "says"} or {"absent": "word|other word", "in": "src/**", "says"}')
+    for (const e of x.evidence) if (!text(e?.absent) && !(text(e?.seen) && text(e?.has)) && !(text(e?.at) && text(e?.has) && flat(e.has).length >= 8)) out.push('evidence: {"at": "file", "has": "exact text from one line, 8 characters or more", "says"} or {"absent": "word|other word", "in": "src/**", "says"} or {"seen": "view@width of interface.mjs", "has": "what is seen there", "says"}')
     if (!x.evidence.some((e) => text(e?.has))) out.push('evidence: quote at least one place of this project; without it the suggestion would fit any project')
     if (type?.adds && !x.evidence.some((e) => text(e?.absent))) out.push(`a ${x.type} needs evidence that it does not exist yet: {"absent": "words it would be called in the code"}`)
   }
@@ -139,7 +145,7 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
   return Math.round((4 * gain * gain * x.sure * (x.aligned ? 1 : 0.85) * [1, 0.92, 0.8][RISK[x.risk] ?? 0] * upkeep * trust * (1 + warm) * size) / x.effort ** 0.4)
 }
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
-export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.at.replace(/:\d+$/, '')))).size)]
+export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.at.replace(/:\d+$/, '')))).size)]
 
 export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {} } }
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */

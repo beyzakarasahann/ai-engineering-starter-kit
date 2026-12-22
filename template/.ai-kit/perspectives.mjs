@@ -9,8 +9,8 @@ import { daysSince } from './state.mjs'
 const KIT = ['.ai-kit/**', '.claude/**']
 const MARKUP = /\.(tsx|jsx|vue|svelte|html|erb|hbs|ejs|twig)$|\.blade\.php$/
 export const SIDES = {
-  product: ['What does the documentation promise, and what does the code do only halfway?', 'Follow one real task of a user from start to end: where does it stop, or continue outside the product?', 'What can be created but not corrected, found, exported or taken back?', 'Which limit in the code (length, count, role, language) would a real user run into first?', 'Which steps of the main task exist only because of how it was built, and could be decided, remembered or done for the user?'],
-  experience: ['What does somebody see while it loads, when it fails, when there is nothing yet, and after it worked?', 'Which message says that something failed, but not what to do next?', 'Can the main task be done with the keyboard alone, and is it readable to a screen reader?', 'Where must somebody type, remember or repeat what the system already knows?'],
+  product: ['What does the documentation promise, and what does the code do only halfway?', 'Follow one real task of a user from start to end: where does it stop, or continue outside the product?', 'What can be created but not corrected, found, exported or taken back?', 'What can it do already that hardly anybody will find, because nothing leads there or its name hides it?', 'Which limit in the code (length, count, role, language) would a real user run into first?', 'Which steps of the main task exist only because of how it was built, and could be decided, remembered or done for the user?'],
+  experience: ['Open it running, at the width of a phone and of a desk: what does the eye meet first, and is that why people came?', 'What does somebody see while it loads, when it fails, when there is nothing yet, and after it worked?', 'Which message says that something failed, but not what to do next?', 'Can the main task be done with the keyboard alone, and is it readable to a screen reader?', 'Where must somebody type, remember or repeat what the system already knows?'],
   innovation: ['What does the product already store or compute that would answer a question its users ask elsewhere?', 'Which step that people repeat by hand could it do, or prepare for them to confirm?', 'What do good products for a similar job offer, and does it fit this one or only look impressive?', 'Which two existing parts would be worth more if they knew of each other?', 'What does the product take for granted about its users, their number, devices or habits? Which of that would not be decided so today?', 'What can this one do because of its data or its place that a general tool cannot?'],
   architecture: ['Which planned or frequent kind of change touches many places, and what would make it touch one?', 'Where does a lower layer know about a higher one, or two modules write the same data?', 'Which boundary exists only by agreement and has already been crossed?'],
   performance: ['Which operation grows with the number of users or records, and is it on a path people wait for?', 'What is fetched, computed or sent and then not used?', 'What is done one after the other although nothing depends on the order? Measure before proposing.'],
@@ -77,6 +77,11 @@ function halfDone(p) {
   }
   return [...verbs].filter(([, x]) => x.verbs.has('post') && !['put', 'patch', 'delete'].some((v) => x.verbs.has(v))).map(([name, x]) => `${x.path}: "${name}" has ${[...x.verbs].join(', ')} and nothing to change or remove it`)
 }
+/** Pages by their place in the folders whose address stands in no other file. */
+function unreached(p) {
+  const pages = p.product.flatMap(([path]) => { const m = /(?:^|\/)(?:app|pages|routes)\/(.*?)(?:\/(?:page|index|\+page))?\.(?:tsx|jsx|vue|svelte|astro|html)$/.exec(path); if (!m || /(^|\/)(_|\+?layout|error|loading|not-found|\d{3}$)|\/api\/|\[/.test(m[1])) return []; const route = m[1].split('/').filter((s) => !/^\(.*\)$/.test(s)).join('/'); return route && !/^(index|page|home)$/.test(route) ? [[path, route]] : [] })
+  return pages.filter(([path, route]) => !p.product.some(([q, t]) => q !== path && (t.includes(`/${route}`) || t.includes(`'${route}'`) || t.includes(`"${route}"`)))).map(([path, route]) => `${path} (/${route})`).slice(0, 8)
+}
 export function leads(repo, p, { q, findings = [] }) {
   const out = Object.fromEntries(Object.keys(SIDES).map((s) => [s, new Map()]))
   const add = (side, name, where) => { const at = out[side]; if (!at.has(name)) at.set(name, []); at.get(name).push(where) }
@@ -94,6 +99,7 @@ export function leads(repo, p, { q, findings = [] }) {
   }
   const surfaces = p.product.map(([f]) => f).filter((f) => /(^|\/)(pages|routes|routers|controllers|commands|views|screens)\/|(^|\/)(page|route)\.\w+$/.test(f))
   if (surfaces.length) out.product.set('what users can reach', surfaces)
+  for (const x of unreached(p)) add('product', 'exists, and no other file leads there', x)
   for (const x of halfDone(p)) add('product', 'can be created only', x)
   for (const [path, text] of p.product) for (const m of text.matchAll(/\bCREATE TABLE (?:IF NOT EXISTS )?["`]?(\w+)|^model (\w+) \{|^class (\w+)\((?:Base|db\.Model|models\.Model)\)/gim)) add('innovation', 'is stored', `${m[1] ?? m[2] ?? m[3]} (${path})`)
   for (const x of q.coupled.slice(0, 4)) add('architecture', 'change together although far apart', `${x.a} + ${x.b} (${x.together} times)`)

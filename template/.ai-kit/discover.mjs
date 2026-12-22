@@ -78,7 +78,7 @@ export function candidates({ findings, q, repeated, stale, falseStatements }) {
 /** Entries from "propose" in the same form as those of the scripts. */
 export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
   id: idea.id, kind: idea.type, title: idea.title, files: idea.files, idea,
-  items: idea.evidence.map((e) => `${e.absent ? `not found in ${e.in ?? 'the code'}: ${e.absent}` : `${e.at}: "${e.has}"`}${e.says ? `  [${e.says}]` : ''}`),
+  items: idea.evidence.map((e) => `${e.absent ? `not found in ${e.in ?? 'the code'}: ${e.absent}` : `${e.seen ? `seen in ${e.seen}` : e.at}: "${e.has}"`}${e.says ? `  [${e.says}]` : ''}`),
 }))
 /** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
@@ -138,7 +138,7 @@ export function specification(x, { q, repo = null, c = config(), known = [], run
   const k = KINDS[x.kind]
   const idea = x.idea
   const paths = x.files.filter((f) => !f.startsWith('new:'))
-  const excerpts = !idea || !repo ? [] : idea.evidence.filter((e) => e.has).slice(0, 4).flatMap((e) => {
+  const excerpts = !idea || !repo ? [] : idea.evidence.filter((e) => e.has && e.at).slice(0, 4).flatMap((e) => {
     const path = e.at.replace(/:\d+$/, '')
     const at = locate(repo, path, e.has)
     if (!at) return []
@@ -297,7 +297,7 @@ const EXAMPLE = `[{
   "who": "who notices it, and when",
   "problem": "what happens today", "solution": "what to build, change or remove",
   "instead": "the smaller change or removal that would nearly do, and why it does not (needed for what adds something)",
-  "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}],
+  "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}, {"seen": "view@width of interface.mjs", "has": "what is seen there"}],
   "basis": "${BASES.join(' | ')}", "assumes": ["only for speculative: what has to be true"], "test": "only for speculative: the cheapest way to find out",
   "goal": "exact words from a document or discovery.goals that this serves, or leave it out",
   "value": 1, "impact": 1, "innovation": 1, "technical": 1, "effort": 1, "risk": "low | medium | high",

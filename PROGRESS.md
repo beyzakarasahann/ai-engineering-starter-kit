@@ -3,10 +3,8 @@
 State of the present work; plans and what is unproven are in `ROADMAP.md`, released changes in `CHANGELOG.md`.
 
 ## Current batch: `develop`
-Goal: release 0.4.0, the first in which phases 1 to 8 work as one system.
-- Done: phases 1 to 8 with tests. Phases 7 and 8 reviewed independently; what the reviews refused is repaired, and nobody has looked at those repairs again.
-- Done for the release: version, README, roadmap with known limits, release notes. Installed from its public address (dry run), updated from the version on `main`, one task taken through, removed again, in a throwaway project.
-- Not reviewed by anybody else: the scripts of phases 1 and 3 to 6 as a whole, and the last repairs.
-- Left: the pull request to `main` and its checks on Linux, the merge, the tag `v0.4.0`. The owner decides about the merge, about a licence, and whether the sentence in `CLAUDE.md` that calls this repository private stays.
+Goal: phases 9 to 16, more value out of what exists. 0.4.0 is the milestone before it; its release, pull request, merge and licence wait until the owner takes them up.
+- Done: the independent review of phases 1 and 3 to 6, with repairs; phase 9 (evaluation), phase 10 (what people see).
+- Next: phase 11 (context and knowledge), then 12 to 16 in order, each committed on `develop`. After the last one an independent review of all of them.
 - Waits for the owner: a trial of the candidate skill `test-text-patterns` in real tasks.
-- Decided: continuous work on `develop`, review per release. New skills stay in an optional component until they have proved themselves. No new capability before the present ones were used in a real project.
+- Decided: no new script where an existing one can be extended. New skills stay in an optional component until they have proved themselves.

@@ -4,10 +4,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, config, globPattern } from './lib.mjs'
 import { relation, wordsOf } from './memory.mjs'
-import { load } from './state.mjs'
+import { FACE, load } from './state.mjs'
 
 /** What each skill of the kit contributes. Two with the same part are alternatives, not a team. */
-const PART = { 'hard-question': 'cause', investigate: 'look', 'weigh-options': 'decide', 'plan-work': 'plan', optimize: 'measure', 'improve-codebase': 'find', autopilot: 'run', 'finish-batch': 'close', 'parallel-work': 'split', remember: 'learn', 'evolve-skills': 'evolve', 'engineering-auditor': 'audit' }
+const PART = { 'hard-question': 'cause', investigate: 'look', 'weigh-options': 'decide', 'plan-work': 'plan', optimize: 'measure', 'improve-codebase': 'find', autopilot: 'run', 'finish-batch': 'close', 'parallel-work': 'split', remember: 'learn', 'evolve-skills': 'evolve', 'design-interface': 'show', 'engineering-auditor': 'audit' }
 /** A measured loop looks for what limits the result in each round, so it needs no second method for the cause. */
 const COVERS = { optimize: ['cause'], 'plan-work': ['look'] }
 export const KIT_SKILLS = new Set(Object.keys(PART))
@@ -80,6 +80,7 @@ export function skillsFor(f, level, root = ROOT, c = config()) {
     else if (x.state === 'active' && x.kind === 'new skill') add(name, why, 5)
   }
   if (f.kind === 'performance') add('optimize', 'only a measured gain is kept', 6)
+  if (['user experience', 'accessibility', 'new feature', 'missing functionality', 'incomplete workflow'].includes(f.kind) && (f.files ?? []).some((p) => FACE.test(p))) add('design-interface', 'people see the result, so it is looked at and not only read', f.kind === 'user experience' ? 5.5 : 3.5)
   if (puzzling) add('hard-question', 'the cause is not known yet, and more than one is plausible', 6)
   if (f.effort >= 4 || f.requirements > 4) add('plan-work', 'several steps, each with its own check', 4)
   if (level === 'advanced') add('weigh-options', 'the choice matters more than the typing', 4.5)

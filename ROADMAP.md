@@ -100,6 +100,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps |
 | Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
 | Advanced Evaluation (phase 9) | `evaluate.mjs`, `hollow` in `state.mjs` | a mistake in a product that `probe` showed and a review had missed; whether people act on what it names; `trust` on a reader |
+| Product and Visual Intelligence (phase 10) | `interface.mjs`, `browser.mjs`, skill `design-interface`, more questions and leads in `perspectives.mjs` | a screen of a product that its owner finds better afterwards; whether the blind reader agrees with people |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -244,6 +245,11 @@ Limits that do not block:
 The outstanding independent review of phases 1 and 3 to 6 refused them: three blocking findings, eight important, three small. The heaviest: "improved" from three tasks, by a formula for large groups; checks of an experiment that could be exchanged; a serious objection that vanished when the same draft was handed in again. All are repaired, each with a test in `test/verdicts.test.mjs`. No test had covered any of them, which is what this phase is about.
 
 Not tried: `trust` with a real reader, `trend` and `hold` over weeks. The mistakes are small and textual: a wrong idea, a missing case or a race is none of them.
+
+### Phase 10, what was tried
+A page with eleven faults put in on purpose: all are named in a real browser, the sound parts beside them are not. The first version measured a phone by letting the browser behave like one. It zoomed out until the page fitted, and a page four times too wide counted as 16 pixels too wide. Now a narrow window is used.
+
+Not tried: the whole loop of the skill on a product, a blind reader with real pictures, a page behind a sign-in, Windows and Linux. Contrast on pictures and gradients is counted and not judged. Movement, focus order and what happens after a click are for whoever looks.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

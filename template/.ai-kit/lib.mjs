@@ -54,6 +54,8 @@ export const DEFAULTS = {
   // experiment.mjs and compare.mjs: weights of single measures (0 to 10), how often a difference may be chance, tasks
   // on both sides before "no difference" is said, and what one experiment may cost.
   experiments: { priorities: {}, maxChance: 0.1, minPairs: 5, maxRuns: 24, maxRounds: 3, maxMinutes: 120 },
+  // interface.mjs. browser: path of a Chrome, Chromium or Edge; null looks for an installed one. widths in pixels.
+  interface: { browser: null, widths: [375, 1280] },
   // evaluate.mjs: deliberate mistakes tried by one probe, and how long it may take.
   evaluation: { maxMistakes: 12, maxMinutes: 3 },
   // evolve.mjs: separate tasks before something is proposed, proposals per run, tasks under trial before a
