@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `evaluation.maxMistakes`, `evaluation.maxMinutes` | deliberate mistakes tried by one `evaluate.mjs probe`, and how long it may take | 12, 3 |
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
 | `evolution.minTrials` | tasks finished with a version on trial, and as many without it, before it counts as evaluated | 3 |
 | `evolution.maxChars`, `evolution.max` | size of a generated skill; candidates kept | 3000, 60 |
@@ -87,6 +88,7 @@ Each script explains its commands in its first lines.
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
+| `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `compare.mjs` | weighs several measures into improved, equivalent, worse or inconclusive. No command of its own |
 | `skills.mjs` | which installed skills serve one task, and where two of them say the opposite or the same. No command of its own |
 | `case.mjs`, `loop.mjs`, `plan.mjs` | hard question, measured improvement, checked plan |
@@ -127,6 +129,21 @@ Most work gets one line: do it. `done` refuses while a decision, plan, loop or a
 A session start and `flow.mjs` without a command name what is open, the innermost first, and one next step.
 
 What the script cannot see: work that nobody begins with it, whether the named files are all of them, and how long somebody was away: minutes are from beginning to end. It judges and permits nothing.
+
+### How good the evidence is
+A green check says little until it was seen to turn red for wrong code. `evaluate.mjs` looks at the evidence itself:
+
+| Command | Answers |
+|---|---|
+| (none) | correctness, code quality, use for people, user experience, upkeep, speed, reliability: each *measured*, *judged by somebody*, or *not known*. Never added up to one number, which would hide what is missing |
+| `probe` | puts small mistakes into the changed lines, one at a time in a temporary checkout, and names those the checks do not notice. Checks that fail without a mistake teach nothing, and it says so |
+| `criteria` | criteria that cannot fail, that were true before the work, and what this kind of work needs and nobody asked |
+| `trust <file>` | false alarms and misses of a check or a reader, on cases with a known answer, and how large both could still be with so few cases |
+| `judged <file>` | keeps what somebody found who did not write it, for exactly this content |
+| `hold` | measures the gains of earlier loops again: still there, partly gone, gone |
+| `trend` | the latest tasks and checks against the ones before: a sign where to look, not a cause |
+
+Evidence counts for the content it was found on and no other. `plan.mjs set` names checks that pass for a wrong result too, `propose` refuses a criterion whose command always passes, `experiment.mjs` refuses checks that accept a folder named under `wrong`, and `flow.mjs done` repeats what the checks did not notice. An open mistake does not block `done`: some make no difference, and only a reader can tell.
 
 ### A development batch
 `/autopilot 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:

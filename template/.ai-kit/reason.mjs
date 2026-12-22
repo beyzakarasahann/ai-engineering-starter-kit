@@ -110,6 +110,12 @@ export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } 
     if (!text(said?.because)) out.push(`${v.by} proposes "${v.how}". Make it an option ("from": "${v.by}"), or "answers": [{"to": "${v.by}", "because", "source"}]`)
     else { const why = badSource(said.source, root); if (why) out.push(`answer to ${v.by}: ${why}. An experiment or a criterion counts, a majority does not`) }
   }
+  const against = objections(item)
+  if (against.length && !text(d.owner)) {
+    const same = chosen && against.find((f) => alike(f.how, chosen.how, 0.9))
+    if (item.hard && item.rounds.length >= c.reasoning.maxRounds) out.push(`the rounds are used up and a mistake is expensive here: ask the owner, and give their words in "owner"`)
+    else if (same) out.push(`a serious objection stands against this approach: ${same.finding}. Take another way${item.hard ? ', or give the owner\'s words in "owner"' : ', or "settle --why" if it can be borne'}`)
+  }
   if (item.failures.length) {
     if (!text(d.cause)) out.push('cause: why the last approach failed, as far as it was seen')
     for (const f of item.failures) if (chosen && f.how && alike(f.how, chosen.how, 0.9)) out.push(`this is the approach that failed: ${f.failed}. Name what is different in "how", or take another way`)
@@ -119,6 +125,8 @@ export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } 
   if (again && !text(d.different)) out.push(`this was tried here before and failed: ${again.failed}. Take another way, or say in "different" what has changed since`)
   return out
 }
+/** Serious objections against what was chosen in earlier rounds, with that choice. */
+const objections = (item) => (item.rounds ?? []).flatMap((r) => (r.critique?.findings ?? []).filter((f) => f.serious).map((f) => ({ how: r.draft.options.find((o) => o.name === r.draft.choice).how, finding: f.finding })))
 const RISKS = { low: 1, medium: 0.8, high: 0.6 }
 /** An orientation from the agent's own ratings, not a measurement: value squared, as in the backlog. */
 export const merit = (o) => Math.round((10 * o.value * o.value * RISKS[o.risk] * { less: 1.2, same: 1, more: 0.9 }[o.upkeep]) / o.effort ** 0.4) / 10
@@ -263,6 +271,8 @@ export function main(argv, root = ROOT) {
   }
   if (command === 'list') return Object.values(s.items).map((x) => `${x.key}  ${x.settled ? 'settled' : 'open'}  ${x.level}  ${x.question}`).join('\n') || 'no decisions'
   const item = s.items[o.for ?? (command === 'show' && o._[0]) ?? s.current] ?? s.items[s.current]
+  const named = o.for ?? (command === 'show' ? o._[0] : null)
+  if (named && !s.items[named]) throw new Error(`no decision ${named}: reason.mjs list`)
   if (!item) throw new Error('nothing is open: reason.mjs open "<what is to be decided>"')
   if (command === 'show') return show(item)
   const read = () => { const raw = readFileSync(o._[0] === '-' ? 0 : o._[0], 'utf8'); try { return JSON.parse(raw) } catch (error) { throw new Error(`not valid JSON${/ at position \d+/.exec(error.message)?.[0] ?? ''}`) } }
@@ -296,8 +306,10 @@ export function main(argv, root = ROOT) {
     const d = read()
     const bad = weaknesses(d, item, { root, c, earlier: beliefs(item.files, item.key, root) })
     if (bad.length) return { text: `not a decision yet:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
+    const asked = text(d.owner) && objections(item).length
     if (last(item) && !last(item).critique) last(item).draft = d; else item.rounds.push({ draft: d })
     keep(s, root)
+    if (asked) return `${settle(`the owner decided, as reported: ${d.owner}`)}\nTheir words are your report: repeat them where the work is handed over.`
     return item.level === 'advanced' ? critic(item, c) : settle()
   }
   if (!last(item)) throw new Error('first a draft: reason.mjs decide <file>')
@@ -310,6 +322,7 @@ export function main(argv, root = ROOT) {
     if (unknown.length) throw new Error(`looked: ${ASPECTS.join(', ')}; not ${unknown.join(', ')}`)
     const bad = k.findings.filter((f) => !text(f?.finding)).length ? ['a finding without "finding"'] : k.findings.filter((f) => f.serious).flatMap((f) => { const b = badSource(f.source, root); return b ? [`"${f.finding}": ${b}. Without a source it is an opinion: "serious": false`] : [] })
     if (bad.length) return { text: `not accepted:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
+    if (item.hard && c.reasoning.maxAdvisers > 0 && objections(item).length && /^(self|me|author|)$/i.test(String(k.by ?? '').trim())) throw new Error('a serious objection stood here and a mistake is expensive: somebody else has to look at the new draft, one `advisor` agent')
     const before = item.rounds.slice(0, -1).flatMap((r) => r.critique?.findings ?? []).filter((f) => f.serious)
     const serious = k.findings.filter((f) => f.serious)
     const fresh = serious.filter((f) => !before.some((b) => alike(b.finding, f.finding, 0.7)))
@@ -321,13 +334,13 @@ export function main(argv, root = ROOT) {
     const list = serious.map((f) => `- ${f.finding}  [${f.source}]`).join('\n')
     const left = c.reasoning.maxRounds - item.rounds.length
     if (fresh.length && left > 0) return { text: `REFINE, ${left} round(s) left. Change the approach or replace it, and "decide" again; an answer that only explains the objection away is none:\n${list}${note}`, code: 1 }
-    return { text: `STOP refining: ${fresh.length ? 'the rounds are used up' : 'the same objections again, so another round brings nothing'}.\n${list}\n${item.hard ? 'This cannot be undone easily: it goes to the owner, with the objection and your recommendation. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their answer in the draft, or flow.mjs drop.' : 'Take an option without such an objection ("open" it as a new question), do less, or "settle --why" if the weakness can be borne and the work can be taken back. Otherwise block the task.'}${note}`, code: 1 }
+    return { text: `STOP refining: ${fresh.length ? 'the rounds are used up' : 'the same objections again, so another round brings nothing'}.\n${list}\n${item.hard ? 'This cannot be undone easily: it goes to the owner, with the objection and your recommendation. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their words in "owner", or flow.mjs drop.' : 'Take an option without such an objection ("open" it as a new question), do less, or "settle --why" if the weakness can be borne and the work can be taken back. Otherwise block the task.'}${note}`, code: 1 }
   }
   if (command === 'settle') {
     if (item.settled) throw new Error(`${item.key} is settled`)
     if (!o.why) throw new Error('--why: why the objection can be borne')
     if (!last(item).critique) throw new Error('first the criticism: reason.mjs critique <file>')
-    if (item.hard && last(item).critique.findings.some((f) => f.serious)) throw new Error(`a serious objection stands and this is ${item.why[0]}: the owner decides. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their answer in the draft, or flow.mjs drop`)
+    if (item.hard && last(item).critique.findings.some((f) => f.serious)) throw new Error(`a serious objection stands and this is ${item.why[0]}: the owner decides. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their words in "owner", or flow.mjs drop`)
     return settle(o.why)
   }
   throw new Error('commands: open, ask, view, decide, critique, settle, show, list')

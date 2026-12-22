@@ -78,7 +78,8 @@ test('critique: serious needs a source, repetition is no progress, and the owner
   assert.match(run('open', 'Change the table', '--files', 'db/migrations/1.sql'), /Thinking: advanced \(hard to take back/)
   assert.match(give('decide', draft()), /let one `advisor` agent/)
   give('critique', finding('old rows are lost')); give('decide', draft({ choice: 'cache' }))
-  assert.match(give('critique', finding('the lock blocks writers')), /the rounds are used up[\s\S]*it goes to the owner/)
+  assert.throws(() => give('critique', finding('the lock blocks writers')), /somebody else has to look/)
+  assert.match(give('critique', { ...finding('the lock blocks writers'), by: 'adviser-1' }), /the rounds are used up[\s\S]*it goes to the owner/)
   assert.throws(() => run('settle', '--why', 'fine'), /the owner decides/)
   // Nothing found is a result, and so is doing nothing.
   run('open', 'Add a setting', '--level', 'advanced', '--why', 'x')
@@ -112,7 +113,7 @@ test('skills: only what is installed and fits, the project\'s own too, never all
 }))
 test('ideas: a bet is called a bet, an original idea shows its parts, and nobody invents demand', () => {
   const repo = { paths: ['src/a.js', 'src/b.js', 'docs/talks.md'], text: (p) => ({ 'src/a.js': 'export const history = []', 'src/b.js': 'export const search = 1', 'docs/talks.md': 'We were asked for an export twice' })[p] }
-  const x = (more) => ({ title: 'Search the history', type: 'user experience', who: 'a reader', problem: 'Old entries are hard to find.', solution: 'Let search look into the history.', evidence: [{ at: 'src/a.js', has: 'export const history' }], value: 3, impact: 3, innovation: 3, technical: 1, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['r'], criteria: [{ text: 't', check: 'true' }], ...more })
+  const x = (more) => ({ title: 'Search the history', type: 'user experience', who: 'a reader', problem: 'Old entries are hard to find.', solution: 'Let search look into the history.', evidence: [{ at: 'src/a.js', has: 'export const history' }], value: 3, impact: 3, innovation: 3, technical: 1, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['r'], criteria: [{ text: 't', check: 'npm test' }], ...more })
   const no = (more) => refusals(x(more), repo, C).join('\n')
   assert.equal(no({}), '')
   assert.match(no({ basis: 'original' }), /quote the parts it connects/)

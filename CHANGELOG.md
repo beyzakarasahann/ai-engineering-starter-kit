@@ -2,6 +2,14 @@
 
 Shown by the installer when an older installation is updated. One section per version, newest first.
 
+## 0.5.0
+In development.
+- `evaluate.mjs`: what got better, how that was measured, how reliable the measurement is and what nobody knows. `probe` puts deliberate mistakes into the changed lines and names those the checks miss; `trust` counts false alarms and misses of a check; `criteria`, `hold` and `trend` look at criteria, earlier gains and the last tasks.
+- Verdicts that were too sure, found by an independent review: three tasks against many are no longer "improved", a repeated task counts once, tasks without a result make a comparison inconclusive, committed lines are counted, and the command and files of a check are sealed.
+- A serious objection against something hard to undo is not shaken off by handing in the same draft again; the owner's words go into `"owner"`.
+- `loop.mjs`: a measure behind `npm run` or `make` is protected too, `--watch` needs its first number, a second reader adds to the first.
+- `memory.mjs`: the newer word of the owner replaces the older one, an agent's report does not stretch it, and `--stops` is searched for personal data.
+
 ## 0.4.0
 The first release in which all parts work as one: everyday work and autonomous runs take the same way from a task to a checked result, and both are learned from. The new parts belong to the component `intelligence`, which stays off unless you chose it.
 - `flow.mjs`: one way through all scripts for any piece of work. `begin` says what is known and how much thinking, planning and measuring a task needs, mostly none; `done` refuses while a part is open or nothing was checked. Without a command it names what is open and the one next step. A short block in `CLAUDE.md` points to it.

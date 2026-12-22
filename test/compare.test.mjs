@@ -49,13 +49,13 @@ test('chance, unpaired: exact share of the ways to divide the runs', () => {
   assert.equal(chance([1, 2], [5, 6, 9], false), 1 / 10) // the side that is behind is counted in its own direction
   assert.equal(chance([1, 1], [1, 1], false), 1)
 })
-test('chance, unpaired: exact up to 16 runs, the normal curve from 17', () => {
+test('chance, unpaired: exact up to 16 runs, drawn from 17, the same every time', () => {
   assert.equal(chance(times(8, 1), times(8, 0), false), 1 / 12870)
-  assert.equal(chance(times(9, 1), times(8, 0), false), 0)
+  assert.ok(chance(times(9, 1), times(8, 0), false) < 0.001)
   assert.equal(chance(times(9, 1), times(8, 1), false), 1)
-  const [a, b] = [times(5, [1, 3]).flat(), times(5, [0, 2]).flat()] // z = 1 / sqrt(2/9)
-  near(chance(a, b, false), 0.0169474)
-  near(chance(b, a, false), 0.0169474)
+  const [a, b] = [times(5, [1, 3]).flat(), times(5, [0, 2]).flat()]
+  assert.equal(chance(a, b, false), chance(a, b, false))
+  for (const p of [chance(a, b, false), chance(b, a, false)]) assert.ok(p > 0.015 && p < 0.05, `${p}`)
 })
 
 test('measures: which way is better, what counts as a share and what as a cost', () => {

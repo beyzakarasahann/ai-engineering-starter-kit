@@ -38,7 +38,22 @@ export function chance(a, b, paired) {
   }
   const all = [...a, ...b]
   const gap = Math.abs(mean(a) - mean(b))
-  if (all.length > 16) { const v = (l) => { const m = mean(l); return l.reduce((n, x) => n + (x - m) ** 2, 0) / Math.max(1, l.length - 1) / l.length }; const e = Math.sqrt(v(a) + v(b)); return e ? tail(gap / e) : gap ? 0 : 1 }
+  if (all.length > 16) {
+    // Too many ways to split them to try each, so 20,000 are drawn, the same ones every time. A formula for large
+    // groups would be wrong here: with three tasks on one side it finds certainty where there is none.
+    let seed = 2463534242
+    const draw = (n) => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % n }
+    const up = mean(a) >= mean(b) ? 1 : -1
+    const pool = [...all]
+    const total = all.reduce((s, x) => s + x, 0)
+    let hit = 1
+    for (let t = 0; t < 20_000; t++) {
+      let sum = 0
+      for (let i = 0; i < a.length; i++) { const j = i + draw(pool.length - i); [pool[i], pool[j]] = [pool[j], pool[i]]; sum += pool[i] }
+      if (up * (sum / a.length - (total - sum) / b.length) >= gap - 1e-9) hit++
+    }
+    return hit / 20_001
+  }
   let hit = 0; let n = 0
   const total = all.reduce((s, x) => s + x, 0)
   for (let m = 0; m < 2 ** all.length; m++) {

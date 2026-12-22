@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ROOT, config, globPattern, isMain } from './lib.mjs'
 import { tree } from './docs.mjs'
+import { openIn } from './evaluate.mjs'
 import { line, lessons, relevant } from './memory.mjs'
 import { about, history, quality } from './quality.mjs'
 import { alike } from './reason.mjs'
@@ -89,7 +90,8 @@ export function main(argv, cwd = ROOT) {
       if (!p && !load('autopilot', null, cwd)) forgetAgents(cwd)
       const said = organise(next, cwd)
       save(name, next, cwd)
-      return `${show(next)}\n${said}`
+      const open = openIn([...next.criteria, ...next.steps.map((s) => ({ text: `step ${s.id}`, check: s.check, manual: s.manual }))]).filter((x) => /proves nothing/.test(x))
+      return `${show(next)}\n${said}${open.length ? `\nWeak checks, they pass for a wrong result too:\n${open.map((x) => `- ${x}`).join('\n')}` : ''}`
     })
   }
   if (!p) throw new Error('this branch has no plan; write one and "set" it')

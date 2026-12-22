@@ -193,7 +193,7 @@ test('installed: one start, several tasks; a failure is taken back alone and the
 }))
 test('installed: closed places, uncommitted work, weakened tests and false claims are not accepted', () => using({ ...CODE, 'test/a.test.js': "test('a', () => { assert.ok(1) })\n" }, (r) => {
   const { begin, pilot, propose, work, open, state } = setUp(r, { mode: 'autonomous', protect: ['secret/**'], maxAttempts: 1 })
-  propose([idea(0, { criteria: [{ text: 'polite', check: 'true' }, { text: 'reads well', manual: 'read it' }] }), idea(1), idea(2)])
+  propose([idea(0, { criteria: [{ text: 'polite', check: 'test 1 -eq 1' }, { text: 'reads well', manual: 'read it' }] }), idea(1), idea(2)])
   begin('--goal', 'alpha')
   work()
   assert.match(pilot('done', open(), '--did', 'x').out, /criterion 1 .*proves nothing alone[\s\S]*criterion 2/)

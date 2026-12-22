@@ -138,7 +138,7 @@ const withheld = (all, c) => {
 export const forbidden = (text, c = config()) => [...withheld(text, c), ...text.split(/\n+|(?<=[.!?])\s+/).flatMap((s) => { const m = PERMITS.exec(s); return m ? [`would permit something: "${m[0].trim().slice(0, 80)}"`] : [] })]
 /** Why this must not be remembered. Looks for patterns; it does not understand what a sentence is about. */
 export function unfit(l, c = config()) {
-  const out = withheld([l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.proof?.has ?? '', ...l.when].join('\n'), c)
+  const out = withheld([l.lesson, l.why, l.said ?? '', l.reconsider ?? '', l.stops ?? '', l.proof?.has ?? '', l.proof?.check ?? '', ...l.when].join('\n'), c)
   if (PERMITS.test(`${l.lesson}\n${l.said ?? ''}`)) out.push('memory permits nothing: gates, safety and permissions are settings of the owner in .ai-kit/config.json')
   if (!l.lesson?.trim() || !l.when.length || !l.why?.trim()) out.push('a lesson needs --when (paths or topics) and --why (what happened, and where that can be seen)')
   if (l.lesson.length > 300 || l.why.length > 300) out.push('keep lesson and reason under 300 characters each; details belong in the place --why names')
@@ -163,9 +163,13 @@ export function put(given, { cwd = ROOT, c = config(), despite = null } = {}) {
   if (before && !despite) return { did: 'refused', id: before.id, text: `retired on ${before.at}: ${before.reason}. If something has changed: --despite "what"` }
   const known = lessons(cwd, c)
   const write = (did, x, text) => { trim(s, c); save('memory', s, cwd); log('lessons', { did, id: x.id, kind: x.kind, status: x.status }, cwd); return { did, id: x.id, text } }
-  const same = known.find((x) => relation(l, x) === 'same' && (x.kind === 'preference') === (l.kind === 'preference'))
+  // "Less of it" and "more of it" share all other words and mean the opposite.
+  const turned = (x) => l.kind === 'preference' && x.kind === 'preference' && !!l.effect && !!x.effect && l.effect !== x.effect && places(l, x) && overlap(l.lesson, x.lesson) >= 0.6
+  const same = known.find((x) => !turned(x) && relation(l, x) === 'same' && (x.kind === 'preference') === (l.kind === 'preference'))
   if (same) {
     const x = same.shared ? shared(cwd, c).find((y) => y.id === same.id) : s.records.find((y) => y.id === same.id)
+    // What an agent reports does not stretch what the owner said.
+    if (x.status === 'preference' && l.status !== 'preference') return { did: 'known', id: x.id, text: `known already, in the owner's own words, which stay as they are: ${line({ ...x, usage: same.usage }, c)}` }
     // The same task saying it twice is one witness.
     const news = l.sources.filter((y) => !x.sources?.includes(y))
     if (news.length || !l.sources.length) { x.seen = (x.seen ?? 1) + 1; if (!same.shared) x.sources = [...(x.sources ?? []), ...news].slice(-10) }
@@ -176,7 +180,7 @@ export function put(given, { cwd = ROOT, c = config(), despite = null } = {}) {
     if (same.shared) writeFileSync(join(cwd, c.memory.file), format(shared(cwd, c).map((y) => (y.id === x.id ? x : y))))
     return write('again', x, `known already, now seen ${x.seen} times: ${line({ ...x, usage: same.usage }, c)}${x.seen >= 3 ? '\nA lesson that has to be learned this often should be a check or a test.' : ''}`)
   }
-  const against = known.filter((x) => relation(l, x) === 'opposite')
+  const against = known.filter((x) => turned(x) || relation(l, x) === 'opposite')
   const stronger = against.filter((x) => !x.outdated && STRENGTH[x.status] > STRENGTH[l.status])
   if (stronger.length && !despite) return { did: 'refused', id: stronger[0].id, text: `contradicts what is better proved: ${line(stronger[0], c)}. Prove it, or --despite "why both can be true"` }
   let did = 'added'

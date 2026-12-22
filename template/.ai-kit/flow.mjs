@@ -11,7 +11,9 @@
 //   node .ai-kit/flow.mjs drop --why "..."    it is not done; the reason is kept
 import { backlog } from './backlog.mjs'
 import { KIND_NAMES, choose, decide, factsOf, methodOf, prompt, specification, survey } from './discover.mjs'
+import { evidence, kept, openIn, probeText } from './evaluate.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
+import { SOURCE } from './hygiene.mjs'
 import { redact } from './integrity.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
 import { lessons, line, relevant, used } from './memory.mjs'
@@ -33,10 +35,12 @@ export function current(cwd = ROOT) {
 /** Which scripts this task needs, with the command. Most need none of them, and then nothing is said. */
 export function route(f, level) {
   const parts = groups(bare(f.files)).length
+  const code = bare(f.files).some((p) => SOURCE.test(p) && !isTest(p))
   const quoted = f.title.replace(/["`$\\]/g, '').slice(0, 80)
   return [
     methodOf(f.kind) === 'measure' ? `Measured: before the first change \`node .ai-kit/loop.mjs start "${quoted}" --score "<command that prints a number>" --better lower${f.files.length ? ` --scope "${bare(f.files).join(',')}"` : ''}\`; "end" it when it says STOP. Without a gain nothing is kept.` : '',
     f.effort >= 4 || (level !== 'direct' && f.effort === 3 && parts > 1) ? 'In steps: once the way is decided, `node .ai-kit/flow.mjs draft` prints the beginning of a plan. `plan.mjs set` then says whether agents are worth it, by time and tokens.' : '',
+    code && ['medium', 'high'].includes(f.risk) ? 'A mistake here is expensive, so see whether the checks would notice one, before the end: `node .ai-kit/evaluate.mjs probe`.' : '',
   ].filter(Boolean)
 }
 /** Folders stand for parts of the product; a test belongs to what it tests. Only a first guess for "does it have parts". */
@@ -194,7 +198,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const close = (state, why, more = {}) => {
     const { commits, files, lines } = changes(w, cwd)
     if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
-    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...outcome(w, cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
     if (state !== 'done') putAside(w.id, cwd)
     save(workOf(cwd), null, cwd)
     return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
@@ -228,8 +232,10 @@ export function main(argv, cwd = ROOT, c = config()) {
   for (const what of ['helped', 'misled']) used(names(o[what]), what, cwd)
   w.attempts.push({ did: say(o.did) })
   const came = outcome(w, cwd)
+  const { probe } = evidence(cwd)
+  const open = openIn(w.criteria ?? [], w.kind)
   const agreed = !w.asks || backlog(cwd).decisions[w.id]?.state === 'accepted'
   const learned = close('done', undefined, { skills: names(o.skills), checked })
-  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
+  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(probe?.missed.length ? [`Say so in your report: ${probeText(probe)}`] : []), ...(open.length ? [`The criteria leave open: ${open.join('; ')}`] : []), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

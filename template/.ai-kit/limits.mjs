@@ -177,7 +177,7 @@ export function barredShare(file, root, agent, c = config()) {
   const taken = mine.find((s) => !outside(s, file))
   return taken ? `step ${taken.id} is with an agent. Collect or cancel it first: node .ai-kit/team.mjs next` : null
 }
-const COORDINATES = /(^|\/)(autopilot|team|plan|discover|evolve|experiment|reason|memory|case|loop|flow)\.mjs$/i
+const COORDINATES = /(^|\/)(autopilot|team|plan|discover|evolve|experiment|reason|memory|case|loop|flow|evaluate)\.mjs$/i
 const LOOKS = /^(status|show|list|find|check|brief|record|methods|form)$/
 /** Why a delegated agent must not run this command (given as words), or null. */
 export function barredHelper(words, l) {

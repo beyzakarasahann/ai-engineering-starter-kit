@@ -27,7 +27,7 @@ All eight are built and tested. Joined does not mean proven, and not all of it w
 
 ## Known limits of this release
 - **Not proven in a product.** `intelligence` was tried on copies of this kit, by sessions that knew it. Nobody has shown yet that people work better or faster with it.
-- **Independent review is incomplete.** Reviewed were the hooks and limits of phase 2, and phases 7 and 8. The scripts of phases 1 and 3 to 6 were looked at only where those reviews touched them, and the last repairs (`872e750`) by nobody else.
+- **Reviews end somewhere.** Every phase up to 8 was reviewed once by somebody else. The repairs after the last review were looked at by nobody but their tests.
 - **The agent has to take the way.** `CLAUDE.md` and the skills ask for it; no hook forces `flow.mjs`, and nobody has seen a new session do it unasked. The checks and guards hold either way.
 - **Agents cost more than they look.** Measured on four plans: about 40% less time for 50% more tokens, the same result, too few to be sure. The coordinator's own time was not measured.
 - **Not seen live**: the guard with several agents at work, a second agent after a failed one, the light model, a run of `autopilot` that hands out steps, the modes `discovery` and `assisted`.
@@ -99,6 +99,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Collaborative Reasoning (phase 7) | `reason.mjs ask`, `view` | a live decision in which an independent proposal won by its evidence |
 | Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps |
 | Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
+| Advanced Evaluation (phase 9) | `evaluate.mjs`, `hollow` in `state.mjs` | a mistake in a product that `probe` showed and a review had missed; whether people act on what it names; `trust` on a reader |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -236,6 +237,13 @@ Limits that do not block:
 - One piece of work per branch.
 - `draft` guesses parts from imports and history. It leaves what to do and how to check it empty, and `plan.mjs` refuses it like that.
 - Expected and real cost of a plan are kept side by side in `plans.jsonl`. Nothing corrects the estimates by them yet, except the tokens per agent.
+
+### Phase 9, what was tried
+`probe` on the kit itself: of 40 deliberate mistakes in `compare.mjs` its tests noticed 35 in five seconds; of 14 in `evaluate.mjs` only 4, and the tests were extended for the important ones. Most of what was left were limits of numbers and wordings, so a low share is a list to read, not a grade.
+
+The outstanding independent review of phases 1 and 3 to 6 refused them: three blocking findings, eight important, three small. The heaviest: "improved" from three tasks, by a formula for large groups; checks of an experiment that could be exchanged; a serious objection that vanished when the same draft was handed in again. All are repaired, each with a test in `test/verdicts.test.mjs`. No test had covered any of them, which is what this phase is about.
+
+Not tried: `trust` with a real reader, `trend` and `hold` over weeks. The mistakes are small and textual: a wrong idea, a missing case or a race is none of them.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

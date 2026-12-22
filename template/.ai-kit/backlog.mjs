@@ -4,7 +4,7 @@
 import { config, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
 import { isLivingDoc } from './docs.mjs'
 import { wordsOf } from './memory.mjs'
-import { load, shortId } from './state.mjs'
+import { hollow, load, shortId } from './state.mjs'
 
 /** side: perspective. adds: more code to keep forever, so it has to prove that it is missing and that less would not do. */
 export const TYPES = {
@@ -53,7 +53,7 @@ export function untrue(x, repo, c = config()) {
       const { files, at } = present(repo, e, c)
       if (!files.length) out.push(`"${e.in}" matches no code, so nothing was searched for "${e.absent}"`)
       else if (at) out.push(`"${e.absent}" is said to be missing and stands in ${at}`)
-      continue
+      if (e.at === undefined && e.has === undefined) continue
     }
     const path = e.at?.replace(/:\d+$/, '')
     if (!path || !repo.paths.includes(path) || isPrivate(path, c)) out.push(`${e.at ?? 'evidence without "at"'}: no such file, or a private one`)
@@ -94,7 +94,7 @@ export function refusals(x, repo, c = config()) {
   if (!['low', 'medium', 'high'].includes(x.risk)) out.push('risk: low, medium or high')
   for (const name of ['evidence', 'files', 'requirements', 'criteria']) if (!Array.isArray(x[name]) || !x[name].length) out.push(`${name}: a list with at least one entry`)
   for (const name of ['requirements', 'files', 'notDoing']) if (Array.isArray(x[name]) && !x[name].every(text)) out.push(`${name}: a list of texts`)
-  if (Array.isArray(x.criteria)) for (const k of x.criteria) if (!text(k?.text) || !(text(k.check) || text(k.manual))) out.push(`criterion "${k?.text ?? '?'}": needs "check" with a command, or "manual" with what a person looks at`)
+  if (Array.isArray(x.criteria)) for (const k of x.criteria) if (!text(k?.text) || !(text(k.check) || text(k.manual))) out.push(`criterion "${k?.text ?? '?'}": needs "check" with a command, or "manual" with what a person looks at`); else if (text(k.check) && hollow(k.check) === 'it always passes') out.push(`criterion "${k.text}": its command always passes, so it proves nothing`)
   if (Array.isArray(x.files)) for (const f of x.files.filter(text)) if (!f.startsWith('new:') && !repo.paths.some((p) => p === f || p.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`files: ${f} does not exist; write new:${f} if the task creates it`)
   if (Array.isArray(x.evidence)) {
     for (const e of x.evidence) if (!text(e?.absent) && !(text(e?.at) && text(e?.has) && flat(e.has).length >= 8)) out.push('evidence: {"at": "file", "has": "exact text from one line, 8 characters or more", "says"} or {"absent": "word|other word", "in": "src/**", "says"}')

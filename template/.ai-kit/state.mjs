@@ -78,6 +78,14 @@ export function log(name, entry, cwd = ROOT) {
   } catch { /* history is a help, not a gate */ }
 }
 
+/** Why a command cannot tell right from wrong, seen from its words alone. */
+export function hollow(check) {
+  const t = check.trim()
+  if (/^(true|:|exit 0|echo\b[^|&;]*|printf\b[^|&;]*)$/.test(t) || /(\|\||;)\s*(true|:|exit 0)\s*$/.test(t)) return 'it always passes'
+  if (/^(!\s*)?(test|\[)\s+-[efds]\s|^ls\b[^|&;]*$/.test(t)) return 'it only sees that a file is there'
+  if (/^(!\s*)?(git grep|grep|rg)\b[^|&;]*$/.test(t)) return 'it only finds words in a file, not what the code does'
+  return null
+}
 /**
  * Runs a check that an agent wrote down earlier. Nobody is asked at that moment, so a command the guard
  * would refuse or ask about does not run here at all.
@@ -86,10 +94,11 @@ export function runCheck(command, { cwd = ROOT, minutes = 10 } = {}) {
   const verdict = judgeCommand(command, { root: cwd, cwd })
   if (verdict) return { ok: false, refused: true, output: `not run: ${verdict.reason}` }
   // No hook sees this command, so what a run may not do is refused here as well.
-  const run = load('autopilot', null, cwd)
+  let run = null
+  try { run = load('autopilot', null, cwd) } catch { run = load('autopilot') } // a folder outside of any repository
   const why = run && commandsIn(command).map((words) => barredCommand(words, run.limits)).find(Boolean)
   if (why) return { ok: false, refused: true, output: `not run: ${why}` }
-  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: minutes * 60_000, maxBuffer: 64 * 1024 * 1024 })
+  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.ceil(minutes * 60_000), maxBuffer: 64 * 1024 * 1024 })
   return { ok: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }
 }
 

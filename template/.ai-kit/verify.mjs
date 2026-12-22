@@ -59,21 +59,12 @@ function execute({ name, run, cwd = '', env = {} }, root = ROOT) {
   return { name, ok: r.status === 0, exit: r.status, seconds: Math.round((Date.now() - started) / 100) / 10, output }
 }
 
-/** Runs the changed tests against the old product code. A regression test must fail there. */
-export function redCheck(files, { cwd = ROOT, base = config().base, c = config() } = {}) {
-  if (!files.some((f) => isCode(f.path, c) && !isTest(f.path, c) && !isGate(f.path, c))) return { result: 'not needed', detail: 'no product code changed' }
-  const tests = files.filter((f) => f.status !== 'D' && isTest(f.path, c))
-  if (!tests.length) return { result: 'no test', detail: 'product code changed but no test did' }
-  const steps = changedTestSteps(files, c)
-  if (!steps.length) return { result: 'not configured', detail: 'no "changedTests" command matches the changed tests' }
+/** A temporary checkout of one commit, with the shared folders linked into it. Gone afterwards, whatever happens. */
+export function inCheckout(commit, work, { cwd = ROOT, c = config() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ai-kit-proof-'))
   const links = []
   try {
-    git(['worktree', 'add', '--detach', '--quiet', dir, mergeBase(base, 'HEAD', cwd)], { cwd })
-    for (const f of tests) {
-      mkdirSync(dirname(join(dir, f.path)), { recursive: true })
-      cpSync(join(cwd, f.path), join(dir, f.path))
-    }
+    git(['worktree', 'add', '--detach', '--quiet', dir, commit], { cwd })
     for (const link of c.proofLinks) {
       const to = join(dir, link)
       if (!existsSync(join(cwd, link)) || existsSync(to)) continue
@@ -81,14 +72,29 @@ export function redCheck(files, { cwd = ROOT, base = config().base, c = config()
       symlinkSync(join(cwd, link), to)
       links.push(to)
     }
-    const failing = steps.map((s) => execute(s, dir)).filter((r) => !r.ok)
-    const tail = failing.map((r) => r.output.trim().split('\n').slice(-3).join(' ').slice(-300)).join(' | ')
-    return failing.length ? { result: 'proved', detail: `fails on the old code: ${tail}` } : { result: 'not proved', detail: 'the changed tests also pass on the old code' }
+    return work(dir)
   } finally {
     for (const to of links) if (lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(to)
     git(['worktree', 'remove', '--force', dir], { cwd, allowFail: true })
     rmSync(dir, { recursive: true, force: true })
   }
+}
+/** Runs the changed tests against the old product code. A regression test must fail there. */
+export function redCheck(files, { cwd = ROOT, base = config().base, c = config() } = {}) {
+  if (!files.some((f) => isCode(f.path, c) && !isTest(f.path, c) && !isGate(f.path, c))) return { result: 'not needed', detail: 'no product code changed' }
+  const tests = files.filter((f) => f.status !== 'D' && isTest(f.path, c))
+  if (!tests.length) return { result: 'no test', detail: 'product code changed but no test did' }
+  const steps = changedTestSteps(files, c)
+  if (!steps.length) return { result: 'not configured', detail: 'no "changedTests" command matches the changed tests' }
+  return inCheckout(mergeBase(base, 'HEAD', cwd), (dir) => {
+    for (const f of tests) {
+      mkdirSync(dirname(join(dir, f.path)), { recursive: true })
+      cpSync(join(cwd, f.path), join(dir, f.path))
+    }
+    const failing = steps.map((s) => execute(s, dir)).filter((r) => !r.ok)
+    const tail = failing.map((r) => r.output.trim().split('\n').slice(-3).join(' ').slice(-300)).join(' | ')
+    return failing.length ? { result: 'proved', detail: `fails on the old code: ${tail}` } : { result: 'not proved', detail: 'the changed tests also pass on the old code' }
+  }, { cwd, c })
 }
 
 export function status(current, receipt, audit, c = config()) {
