@@ -128,7 +128,14 @@ const keep = (s, root) => { const keys = Object.keys(s.items); for (const k of k
 export const decisionOf = (key, root = ROOT) => all(root).items[key] ?? null
 const last = (item) => item.rounds.at(-1)
 /** The decision somebody began and has not made, or null. */
-export const unsettled = (root = ROOT) => { const s = all(root); const item = s.items[s.current]; return item && item.level !== 'direct' && !item.settled ? item : null }
+export const unsettled = (root = ROOT) => { const s = all(root); const item = s.items[s.current]; return item && item.level !== 'direct' && !item.settled && !item.dropped ? item : null }
+/** The work was given up, and its decision with it. What was thought stays for whoever begins it again. */
+export function putAside(key, root = ROOT) {
+  const s = all(root)
+  if (!s.items[key]) return
+  s.items[key].dropped = new Date().toISOString()
+  keep(s, root)
+}
 export const chosenOf = (item) => { const d = item && last(item)?.draft; return d ? d.options.find((o) => o.name === d.choice) : null }
 
 /** Begins a decision, or goes on with it. A level only rises: nobody talks an assessment down. */
@@ -138,6 +145,7 @@ export function open({ key, question, level, why = [], files = [], hard = false,
   const item = before ?? { key, question, files, at: new Date().toISOString(), rounds: [], failures: [], settled: null }
   const higher = !before || LEVELS.indexOf(level) > LEVELS.indexOf(before.level)
   if (higher && before?.settled) item.settled = null
+  delete item.dropped
   Object.assign(item, { level: higher ? level : before.level, why: higher ? why : before.why, hard: hard || !!before?.hard, tried: [...(before?.tried ?? []), ...tried].slice(-12) })
   delete s.items[key]
   s.items[key] = item
@@ -313,13 +321,13 @@ export function main(argv, root = ROOT) {
     const list = serious.map((f) => `- ${f.finding}  [${f.source}]`).join('\n')
     const left = c.reasoning.maxRounds - item.rounds.length
     if (fresh.length && left > 0) return { text: `REFINE, ${left} round(s) left. Change the approach or replace it, and "decide" again; an answer that only explains the objection away is none:\n${list}${note}`, code: 1 }
-    return { text: `STOP refining: ${fresh.length ? 'the rounds are used up' : 'the same objections again, so another round brings nothing'}.\n${list}\n${item.hard ? 'This cannot be undone easily: it goes to the owner. In a run: autopilot.mjs block, with the objection.' : 'Take an option without such an objection ("open" it as a new question), do less, or "settle --why" if the weakness can be borne and the work can be taken back. Otherwise block the task.'}${note}`, code: 1 }
+    return { text: `STOP refining: ${fresh.length ? 'the rounds are used up' : 'the same objections again, so another round brings nothing'}.\n${list}\n${item.hard ? 'This cannot be undone easily: it goes to the owner, with the objection and your recommendation. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their answer in the draft, or flow.mjs drop.' : 'Take an option without such an objection ("open" it as a new question), do less, or "settle --why" if the weakness can be borne and the work can be taken back. Otherwise block the task.'}${note}`, code: 1 }
   }
   if (command === 'settle') {
     if (item.settled) throw new Error(`${item.key} is settled`)
     if (!o.why) throw new Error('--why: why the objection can be borne')
     if (!last(item).critique) throw new Error('first the criticism: reason.mjs critique <file>')
-    if (item.hard && last(item).critique.findings.some((f) => f.serious)) throw new Error(`a serious objection stands and this is ${item.why[0]}: the owner decides. In a run: autopilot.mjs block`)
+    if (item.hard && last(item).critique.findings.some((f) => f.serious)) throw new Error(`a serious objection stands and this is ${item.why[0]}: the owner decides. In a run: autopilot.mjs block. Otherwise ask them, and "decide" again with their answer in the draft, or flow.mjs drop`)
     return settle(o.why)
   }
   throw new Error('commands: open, ask, view, decide, critique, settle, show, list')

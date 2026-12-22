@@ -122,7 +122,7 @@ Everyday work and the tasks of a run take the same way. `flow.mjs begin "<the ta
 | does it have parts | size and places | `draft`, then `plan.mjs`, which weighs time against tokens before it names an agent |
 | which skill helps | `skills.mjs` | one that leads |
 
-Most work gets one line: do it. `done` refuses while a decision, plan, loop or agent begun for it is still open, when the last measurement found no gain, and when nothing was checked on this content. `verify.mjs --quick` is enough for it; the full checks and the review stay at the end of the batch. Then the outcome goes to the same record as the tasks of a run (`attempts.jsonl`, there with `by: "session"`), with what the plan, the agents and the measurement came to, and `experience.mjs` learns from it at once.
+Most work gets one line: do it. `done` refuses while a decision, plan, loop or agent begun for it is still open, when the last measurement found no gain, and when nothing was checked on this content. `verify.mjs --quick` is enough for it; a full run that no check covers completely is too, and `done` says so; the full checks and the review stay at the end of the batch. Then the outcome goes to the same record as the tasks of a run (`attempts.jsonl`, there with `by: "session"`), with what the plan, the agents and the measurement came to, and `experience.mjs` learns from it at once.
 
 A session start and `flow.mjs` without a command name what is open, the innermost first, and one next step.
 

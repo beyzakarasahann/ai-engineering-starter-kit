@@ -25,7 +25,7 @@ import { assign, report as evolution } from './evolve.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
 import { lessons, used, wordsOf } from './memory.mjs'
 import { skillsFor } from './skills.mjs'
-import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
+import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside } from './reason.mjs'
 import { condense } from './run.mjs'
 import { noGain, outcome, route, thoughtOf, unfinished } from './flow.mjs'
 import { cancelAll, outOf } from './team.mjs'
@@ -196,6 +196,7 @@ function close(run, t, state, why) {
   const plan = load(`plans/${slug(run.branch)}`)
   if (plan?.started > t.started) { if (state !== 'done' || outOf(plan).length) cancelAll(`plans/${slug(run.branch)}`, `the task was closed: ${state}`) }
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
+  if (state !== 'done') putAside(t.id)
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
   log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...thoughtOf(t.id) })

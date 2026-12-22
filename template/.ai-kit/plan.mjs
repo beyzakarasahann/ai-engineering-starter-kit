@@ -81,7 +81,7 @@ export function main(argv, cwd = ROOT) {
       const lost = outOf(p).filter((id) => { const [a, b] = [p, next].map((q) => q.steps.find((x) => String(x.id) === String(id))); return !b || ['do', 'check', 'files'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) })
       if (lost.length) throw new Error(`step ${lost.join(', ')} is with an agent and would change under it: node .ai-kit/team.mjs cancel first`)
       // Failed attempts stay with the step in other words too. A finished step stays finished only while it still asks for the same thing.
-      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here', 'spent']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
+      for (const s of next.steps) { const old = p?.steps.find((x) => String(x.id) === String(s.id)); const same = old && old.do === s.do && old.check === s.check; for (const k of ['finished', 'work', 'tries', 'here', 'result', 'handed', 'spent', 'failed']) if (same && old[k]) s[k] = old[k]; else delete s[k]; for (const k of ['tries', 'here', 'spent']) if (old?.[k]) s[k] = old[k]; s.finished ??= null }
       // What a step cost stays with the plan, also when the step is gone.
       next.spent = added([p?.spent, ...(p?.steps ?? []).filter((x) => !next.steps.some((y) => String(y.id) === String(x.id))).map((x) => x.spent)])
       next.revisions = [...(p?.revisions ?? []), ...(o.why ? [o.why] : [])]

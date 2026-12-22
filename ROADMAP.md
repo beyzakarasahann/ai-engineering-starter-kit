@@ -201,7 +201,9 @@ With that, phase 7 is complete as far as it was asked for. Not seen yet: the lig
 
 Seen only in tests: a failed approach that raises the thinking and is shown to the next task, a draft that is filled in, a measurement without a gain.
 
-What this does not show: a new session that uses `flow.mjs` because `CLAUDE.md` names it; whether the assessment is right for work of a real product; whether anybody works better with it than without. Nobody else has reviewed phase 8 yet.
+What this does not show: a new session that uses `flow.mjs` because `CLAUDE.md` names it; whether the assessment is right for work of a real product; whether anybody works better with it than without.
+
+**The review of phase 8 and of the repairs before it**, by an independent agent, refused it once, for two dead ends in `flow.mjs`: after a full check that covered only a part, `done` could not be reached any more, and work that was given up stayed the next step of every session. Both are repaired with a test each, and so are its four notes, among them that a measurement of a failed approach was credited to the next one. It found no gate that became weaker, compared the coverage gate with both older versions on 200,000 random changes, and tried installing, updating and removing. Nobody has looked at the repairs again. It did not look at the guard with live agents, a really interrupted `collect`, or two sessions writing at once.
 
 Limits that do not block:
 - A task named in words has the effort and kind that the agent gives it, 2 and `task` when it says nothing. Failures of the kind `task` say little about a kind of work.

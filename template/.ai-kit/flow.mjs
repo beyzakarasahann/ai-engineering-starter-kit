@@ -9,12 +9,13 @@
 //   node .ai-kit/flow.mjs failed --did "<approach>" --why "<what was printed>" [--type limit|dependency|size|gate|criterion|checks]
 //   node .ai-kit/flow.mjs done --did "<approach>" [--skills a,b] [--helped id] [--misled id]
 //   node .ai-kit/flow.mjs drop --why "..."    it is not done; the reason is kept
+import { backlog } from './backlog.mjs'
 import { KIND_NAMES, choose, decide, factsOf, methodOf, prompt, specification, survey } from './discover.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
 import { redact } from './integrity.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
 import { lessons, line, relevant, used } from './memory.mjs'
-import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, unsettled } from './reason.mjs'
+import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside, unsettled } from './reason.mjs'
 import { skillLines } from './skills.mjs'
 import { cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
@@ -58,8 +59,10 @@ export function unfinished(w, cwd = ROOT) {
 /** What the plan and the loop of this work came to. They are closed by now, so it comes from their records. */
 export function outcome(w, cwd = ROOT) {
   const branch = currentBranch(cwd)
-  const mine = (name) => readLog(name, cwd).filter((x) => x.branch === branch && x.at > w.started).at(-1)
-  const [plan, loop] = [mine('plans'), mine('loops')]
+  const mine = (name, since) => readLog(name, cwd).filter((x) => x.branch === branch && x.at > since).at(-1)
+  // What was measured for an approach that failed is not the measure of the one that replaced it.
+  const failed = w.attempts?.at(-1)?.failed ? null : w.attempts?.findLast((a) => a.failed && a.at)?.at
+  const [plan, loop] = [mine('plans', w.started), mine('loops', failed ?? w.started)]
   const open = load(`plans/${slug(branch)}`, null, cwd)
   const team = open?.started > w.started ? summary(open) : plan?.team
   return {
@@ -161,7 +164,7 @@ function begin(o, cwd, c) {
   const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c })
   const item = deliberate({ key: x.id, question: x.title, files: x.files, ...thinking }, cwd)
   const spec = entry ? specification(x, s) : null
-  save(workOf(cwd), { id: x.id, title: x.title, kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  save(workOf(cwd), { id: x.id, title: x.title, kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
@@ -192,6 +195,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const { commits, files, lines } = changes(w, cwd)
     if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
     log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...outcome(w, cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    if (state !== 'done') putAside(w.id, cwd)
     save(workOf(cwd), null, cwd)
     return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
   }
@@ -214,16 +218,18 @@ export function main(argv, cwd = ROOT, c = config()) {
   const names = (t) => (t ?? '').split(',').map((n) => n.trim()).filter(Boolean)
   for (const what of ['helped', 'misled']) { const strange = names(o[what]).filter((i) => !w.lessons.includes(i)); if (strange.length) throw new Error(`--${what}: this work was not given ${strange.join(', ')}`) }
   const todo = unfinished(w, cwd)
-  const came = outcome(w, cwd)
   const useless = noGain(w, cwd)
   if (useless) todo.push(`${useless}: take the change back and "drop" it, or measure another idea`)
   const { id } = snapshot({ cwd })
   const checked = id ? readState(`verify-${id}`)?.result : 'nothing to check'
-  if (!['passed', 'quick', 'nothing to check'].includes(checked)) todo.push(`${checked ? `the checks on this content: ${checked}` : 'nothing was checked on this content'}: node .ai-kit/verify.mjs --quick`)
+  if (!checked) todo.push('nothing was checked on this content: node .ai-kit/verify.mjs --quick')
+  if (checked === 'failed') todo.push('the checks on this content failed: repair the cause, then node .ai-kit/verify.mjs')
   if (todo.length) return { text: `not done yet:\n${todo.map((x) => `- ${x}`).join('\n')}`, code: 1 }
   for (const what of ['helped', 'misled']) used(names(o[what]), what, cwd)
   w.attempts.push({ did: say(o.did) })
+  const came = outcome(w, cwd)
+  const agreed = !w.asks || backlog(cwd).decisions[w.id]?.state === 'accepted'
   const learned = close('done', undefined, { skills: names(o.skills), checked })
-  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : ''}`, ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
+  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

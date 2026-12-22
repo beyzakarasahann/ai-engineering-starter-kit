@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { route, standing } from '../template/.ai-kit/flow.mjs'
+import { outcome, route, standing } from '../template/.ai-kit/flow.mjs'
+import { open } from '../template/.ai-kit/reason.mjs'
 import { barredHelper } from '../template/.ai-kit/limits.mjs'
 import { using } from './helpers.mjs'
 
@@ -102,4 +103,52 @@ test('flow: an entry of the backlog is begun, closed there, and not counted as a
   t.flow('drop', '--why', 'it is used by the build')
   const { decisions } = JSON.parse(r.read('.git/ai-kit-learning/opportunities.json'))
   assert.deepEqual([decisions[x.id].state, decisions[x.id].by], ['dismissed', 'run'])
+}))
+test('flow: a full check that covers not everything is no dead end, and one that failed is not passed over', () => using(BASE, (r) => {
+  const t = project(r, { checks: [{ name: 'all', run: 'sh check.sh', when: ['**/*.js'] }] })
+  r.write('check.sh', '! grep -rq BROKEN src\n')
+  t.flow('begin', 'a script', '--files', 'new:src/a.py')
+  r.write('src/a.py', 'print(1)\n')
+  r.commit('script')
+  assert.match(r.node('.ai-kit/verify.mjs', []).out, /PARTIAL/)
+  assert.match(t.flow('done', '--did', 'wrote it').out, /^done: a script\. Checks on this content: partial; no check covers all of it/)
+  t.flow('begin', 'print less', '--files', 'src/print.js')
+  r.write('src/print.js', 'BROKEN\n')
+  r.node('.ai-kit/verify.mjs', [])
+  assert.match(t.flow('done', '--did', 'x').out, /the checks on this content failed/)
+}))
+test('flow: work that was given up is not the next step any more, and comes back with what was thought', () => using(BASE, (r) => {
+  const t = project(r)
+  t.flow('begin', 'stale one', '--files', 'src/total.js', '--risk', 'high')
+  assert.match(t.flow().out, /Open decision \(advanced\): stale one/)
+  t.flow('drop', '--why', 'the owner does not want it')
+  r.run('switch', '-qc', 'feat/other')
+  assert.match(t.flow().out, /nothing is open here/)
+  assert.doesNotMatch(r.hook('session.mjs', { session_id: 's', cwd: r.dir }, 'start').stdout, /stale one\. Go on/)
+  const id = t.log('attempts')[0].id
+  open({ key: id, question: 'stale one', level: 'advanced' }, r.dir)
+  assert.equal(standing(r.dir).length, 1)
+}))
+test('flow: a measurement belongs to the approach it was made for', () => using(BASE, (r) => {
+  const t = project(r)
+  t.flow('begin', 'less in n', '--kind', 'performance', '--files', 'n.txt')
+  t.loop('start', 'less in n', '--score', 'cat n.txt', '--better', 'lower', '--scope', 'n.txt')
+  t.loop('end')
+  const work = JSON.parse(r.read('.git/ai-kit-learning/work/feat-x.json'))
+  assert.equal(outcome(work, r.dir).measured.gain, false)
+  const at = new Date(Date.now() + 1000).toISOString()
+  assert.equal(outcome({ ...work, attempts: [{ at, did: 'a', failed: 'b' }] }, r.dir).measured.gain, false, 'it failed for that')
+  assert.equal(outcome({ ...work, attempts: [{ at, did: 'a', failed: 'b' }, { did: 'c' }] }, r.dir).measured, undefined)
+}))
+test('flow: what the owner has not agreed to is said when it is done', () => using({ ...BASE, 'src/auth/login.js': 'export function neverCalled() { return 1 }\n' }, (r) => {
+  const t = project(r, { risk: { access: ['src/auth/**'] } })
+  const list = JSON.parse(r.node('.ai-kit/discover.mjs', ['--json']).out)
+  const x = (list.list ?? list).find((y) => y.risk === 'high')
+  t.flow('begin', x.id)
+  t.reason('decide', t.put({}))
+  const store = JSON.parse(r.read('.git/ai-kit-learning/reasoning.json'))
+  store.items[x.id].settled = { at: new Date().toISOString() }
+  r.write('.git/ai-kit-learning/reasoning.json', store)
+  t.verify()
+  assert.match(t.flow('done', '--did', 'removed it').out, /THE OWNER HAS NOT AGREED TO THIS/)
 }))
