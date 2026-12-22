@@ -4,6 +4,17 @@ Adds a working method with enforcement to a repository that is developed with [C
 
 It is a set of plain files: Node built-ins only, no dependencies, no service, no background process.
 
+## Status
+Version 0.4.0 is the first release in which all parts work together. How far you can rely on each:
+
+| Part | State |
+|---|---|
+| Checks, guard hooks, documentation and integrity gates, review tied to the content, installer | on by default; the most used and most tested part |
+| `intelligence`: one way of working from task to result, with discovery, reasoning, planning, memory and bounded autonomy | **experimental**, off unless you ask for it. Covered by tests and tried on copies of this kit; not yet used for weeks in a real product |
+| `trial`: advice on models and parallel work | **experimental**, off, effect not shown |
+
+Known limits are in [ROADMAP.md](ROADMAP.md#known-limits-of-this-release). There is no licence yet (`UNLICENSED` in `package.json`): you can read it, and further use needs the owner's agreement.
+
 ## Requirements
 | Tool | Version | For |
 |---|---|---|
@@ -15,21 +26,52 @@ It is a set of plain files: Node built-ins only, no dependencies, no service, no
 Developed on macOS; CI runs the tests on Linux. Windows, and git with `core.autocrlf=true`, are not tested: other line endings make an update see changed files. The project you install into can be in any language.
 
 ## Quick start
-```bash
-node bin/ai-kit.mjs install /path/to/project --dry-run
-```
-```bash
-node bin/ai-kit.mjs install /path/to/project
-```
-Then, in that project:
-1. Look at `.ai-kit/config.json`. The installer fills in the checks it recognises (npm scripts, pytest, ruff, Go, Cargo); correct the commands and add `risk` patterns for the parts that matter most.
-2. Run `node .ai-kit/verify.mjs`.
-3. Commit, and start a new Claude Code session.
+The project has to be a git repository with nothing uncommitted. `<kit>` stands for `git+https://github.com/<owner>/ai-engineering-starter-kit.git`; add `#<tag, branch or commit>` to choose a version. In the project:
 
-Without a copy of the kit on this machine, npm can fetch it from its git repository; it needs read access there. `<kit>` is, for example, `git+ssh://git@github.com/<owner>/ai-engineering-starter-kit.git`, with `#<tag, branch or commit>` behind it to choose a version:
+1. See what would be written. Nothing is changed:
 ```bash
 npx --yes "<kit>" install . --dry-run
 ```
+2. Install, either the proven part alone:
+```bash
+npx --yes "<kit>" install .
+```
+   or with the experimental part:
+```bash
+npx --yes "<kit>" install . --with intelligence
+```
+3. Look at `.ai-kit/config.json`. The installer fills in the checks it recognises (npm scripts, pytest, ruff, Go, Cargo); correct the commands and add `risk` patterns for the parts that matter most.
+4. Try the checks:
+```bash
+node .ai-kit/verify.mjs
+```
+5. Commit, and start a new Claude Code session. Hooks and skills load only in a new one.
+
+With a copy of the kit on this machine it is `node bin/ai-kit.mjs install /path/to/project`, with the same options.
+
+## Daily use
+Work with Claude Code as before and say what you want in your own words. What happens by itself:
+
+- **While working**, dangerous commands are stopped or you are asked, and code that nobody checked is sent back once.
+- **At the end of a batch**, say "finish the batch": all checks, the documents, an independent review, a pull request. You decide about the merge.
+
+With `intelligence`, every larger piece of work takes one way:
+
+```
+task → what is known here → how much thinking → plan or measurement, if it needs one → build → check → what it taught → next
+```
+
+| You want | Say or run |
+|---|---|
+| something done | say it; the agent begins with `node .ai-kit/flow.mjs begin "<the task>"` |
+| to know what is open and what comes next | `node .ai-kit/flow.mjs` |
+| ideas for what to improve | "what should we improve?" |
+| a larger goal planned | `/plan-work <the goal>` |
+| something faster or smaller, with proof | `/optimize <what>` |
+| a batch without you, within limits you set | `/autopilot <what matters>`, after [Let it develop](#let-it-develop) |
+| to see or correct what it remembers | `node .ai-kit/memory.mjs list` |
+
+One agent does the work. More are started only when a plan shows that the time saved is worth the tokens.
 
 ## Updating
 Each project keeps the installed version, the chosen components and a hash of every kit file in `.ai-kit/manifest.json`. From a current copy of the kit:
@@ -42,7 +84,7 @@ node bin/ai-kit.mjs update /path/to/project --dry-run
 ```bash
 node bin/ai-kit.mjs update /path/to/project
 ```
-Or in the project: `npx --yes "<kit>" update .`
+Or in the project, without a copy of the kit: `npx --yes "<kit>" status .`, then `update . --dry-run`, then `update .`
 
 - It prints the notes of [CHANGELOG.md](CHANGELOG.md) since the installed version, and components that are new. New components are never switched on by themselves.
 - `config.json` and `PROGRESS.md` stay. A configuration the new version cannot read is a conflict.
@@ -79,7 +121,7 @@ How each part is enforced, every setting and the limits: [template/.ai-kit/READM
 | `ci`: GitHub workflow for the integrity and documentation gates | off |
 | `git-hooks`: pre-commit and pre-push for this clone | off |
 | `worktree-links`: new worktrees share the folders in `proofLinks`, such as `node_modules` | off |
-| `intelligence`: discovery, adaptive reasoning, hard questions, improvement loops, plans, bounded autonomous work; new, see [ROADMAP.md](ROADMAP.md) | off |
+| `intelligence`: one way from task to result, with discovery, reasoning, plans, improvement loops, memory, agents where they help and bounded autonomous work; experimental, see [ROADMAP.md](ROADMAP.md) | off |
 | `trial`: model choice, `parallel-work` skill, instructions for the compaction summary; not proven yet, see [ROADMAP.md](ROADMAP.md) | off |
 
 The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.

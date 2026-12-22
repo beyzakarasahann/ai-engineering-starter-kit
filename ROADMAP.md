@@ -2,14 +2,41 @@
 
 Goal: a system that finds what needs improvement, forms its own tasks, chooses a strategy, does the work, checks the result and learns from failures, with as little human help as is safe.
 
-A capability moves to "Available" when it is in `template/`, has a test that fails without it, and was seen working in a real session. Nothing under "Planned" exists in this repository yet.
+A capability moves to "Available" when it is in `template/`, has a test that fails without it, and was seen working in a real session. What is only planned is under "Next".
 
 ## Available
 Extracted from a system in use and made configurable: independent auditor, documentation maintenance, progressive disclosure, context forking, path-scoped rules, just-in-time retrieval, dynamic context injection, deterministic hooks, session continuity, batch workflow (0.1); hooks that follow the work into a worktree, conflict check between worktrees, file outlines, updates between versions (0.2). [README.md](README.md) says where each one is.
 
-The live sessions so far were in the source system. The kit's own version is covered by tests, and its installation, an update from 0.1 to 0.2 and its removal were tried on a small throwaway project. Its hooks, agent and skills have not run in a live session there yet; that is the first thing to do next.
+The live sessions behind this list were in the source system. The kit's own version is covered by tests. Installing it, updating it from 0.1 to 0.2 and from 0.3 to 0.4, and removing it were tried on small throwaway projects. One live session worked through a batch on a clone of this kit (phase 2, below). Weeks of use in another project are missing.
 
 Left out on purpose, because it depends on one project's frameworks: comparing API contracts with the documents, choosing browser tests from a page map, import rules between folders. An adapter per framework could bring these back.
+
+## The phases, and how they are joined
+| Phase | Brought | Where it stands in one piece of work |
+|---|---|---|
+| 1 Proactive intelligence | `discover.mjs`, backlog | where a task comes from, if you did not name one |
+| 2 Recursive development | `autopilot.mjs`, `limits.mjs` | task after task without you, within limits |
+| 3 Adaptive reasoning | `reason.mjs` | how much thinking, before anything is built |
+| 4 Learning and memory | `memory.mjs`, `experience.mjs` | what is known at the beginning, what was learned at the end |
+| 5 Improving the way of working | `evolve.mjs`, `skills.mjs` | which skill helps; what came back becomes a candidate |
+| 6 Experiments | `loop.mjs`, `experiment.mjs`, `compare.mjs` | whether it got better, by measurement |
+| 7 Several agents | `team.mjs`, `roles.mjs` | whether a plan is worth more than one agent |
+| 8 Integration | `flow.mjs` | the way through all of them, the same by hand and in a run |
+
+All eight are built and tested. Joined does not mean proven, and not all of it was reviewed by somebody else: see the next section.
+
+## Known limits of this release
+- **Not proven in a product.** `intelligence` was tried on copies of this kit, by sessions that knew it. Nobody has shown yet that people work better or faster with it.
+- **Independent review is incomplete.** Reviewed were the hooks and limits of phase 2, and phases 7 and 8. The scripts of phases 1 and 3 to 6 were looked at only where those reviews touched them, and the last repairs (`872e750`) by nobody else.
+- **The agent has to take the way.** `CLAUDE.md` and the skills ask for it; no hook forces `flow.mjs`, and nobody has seen a new session do it unasked. The checks and guards hold either way.
+- **Agents cost more than they look.** Measured on four plans: about 40% less time for 50% more tokens, the same result, too few to be sure. The coordinator's own time was not measured.
+- **Not seen live**: the guard with several agents at work, a second agent after a failed one, the light model, a run of `autopilot` that hands out steps, the modes `discovery` and `assisted`.
+- **Estimates are guesses**: efforts, urgency, weights and the limits between levels of thinking are not calibrated.
+- **Platforms**: developed on macOS, tested by CI on Linux; Windows is not tested.
+- **The guard is no sandbox.** It reads commands and stops mistakes, not somebody who sets out to get past it. Protect the main branch on the server too.
+- **Records stay in one clone** and are lost with it, except what you share or export.
+
+Limits of single scripts are in [template/.ai-kit/README.md](template/.ai-kit/README.md#limits), those of each phase in its section below.
 
 ## On trial
 In `template/`, but not proven. The component `trial` is off unless asked for.
@@ -24,7 +51,7 @@ In `template/`, but not proven. The component `trial` is off unless asked for.
 
 Tried and rejected: a limit on command output (`bashOutputMaxChars`). It saved context, but in a live test the failure and the last line of a failed command were gone. Instead, `run.mjs` keeps all of it in a file and prints the failing part.
 
-## Built in 0.3, not yet proven
+## Built in 0.3 and 0.4, experimental
 In the component `intelligence`, off unless asked for. Each has tests. What is missing before it counts as available:
 
 | Capability | Part | Missing |
@@ -32,7 +59,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Continuous Codebase Hygiene | `hygiene.mjs` | findings that led to verified changes; a periodic run that nobody has to start |
 | Advanced Reasoning | `hard-question`, `case.mjs` | hard questions with known answers, with and without it |
 | Multi-Agent Reasoning | agent `advisor`, views in `case.mjs` | the same questions, with the cost; it stays limited to three advisers until that shows a gain |
-| Evaluator-Optimizer Loops | `optimize`, `loop.mjs` | one real improvement |
+| Evaluator-Optimizer Loops | `optimize`, `loop.mjs` | more than the one real improvement so far (the session start, phase 8) |
 | Quality Intelligence | `quality.mjs` | a second measurement after some weeks of work, to see whether the trend says something |
 | Persistent Engineering Memory, Memory Quality (phase 4) | `memory.mjs` | some weeks of use: how many records are wrong, stale or never used |
 | Continuous Learning, Experience Extraction (phase 4) | `experience.mjs` | a real product; what it learns from reviews, runs of checks and reversals outside of tests |
@@ -65,14 +92,13 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Creative Product Reasoning (phase 3) | `basis` in `backlog.mjs`, questions in `perspectives.mjs` | an original idea that an owner wanted |
 | Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
 | Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
-| Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
-
 | Adaptive Orchestration, Task Scheduling, Parallel Execution (phase 7) | `size`, `schedule` in `team.mjs` | one comparison was made, see below: four plans, one repository. Larger plans, and the tokens of the coordinator, are not measured |
 | Dynamic Specialization, Context Isolation (phase 7) | `roles.mjs` | whether a role changes a result; a step whose agent lacked something it was not told |
 | Model and Skill Routing (phase 7) | `modelFor`, the guard | a step done by the light model. The guard sees to the model of the call; nothing changes the model of a session |
 | Result Integration, Failure Recovery (phase 7) | `collect` in `team.mjs` | a second agent that succeeds after a failure. A live result was refused once, by the gate, and taken over by hand |
 | Collaborative Reasoning (phase 7) | `reason.mjs ask`, `view` | a live decision in which an independent proposal won by its evidence |
 | Learning From Agent Performance (phase 7) | `record`, `caution`, `sharing` in `learn.mjs` | some dozens of handed-out steps |
+| Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -216,7 +242,6 @@ Limits that do not block:
 1. **Use it for real.** One batch in a real product with an owner, with at least one task that is hard enough to fail, so that another approach is needed. Compare its report with what the owner thinks of the changes.
 2. **Measure.** A few fixed tasks in throwaway repositories with time, tokens and result, so that two versions of the kit, and each capability on and off, can be compared. Skill evals belong here: does a skill load when it should, and is the result better with it?
 3. **Let it run by itself.** A periodic discovery run that reports only what is new and better than what is already on the list. The kit's own discovery put this first.
-4. **Take the backlog along.** Export and import of answers, for a new clone or a cloud session.
 
 Older entries that wait for the measurements: model choice by kind of task, output filter on whole tasks, skills that hand over without loading twice.
 
