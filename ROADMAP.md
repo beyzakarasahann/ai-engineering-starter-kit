@@ -106,6 +106,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Long-Horizon Planning (phase 13) | `roadmap.mjs`, joined with `flow.mjs`, `autopilot.mjs` and the start of a session | one objective of a product carried over a week and at least one revision that evidence forced |
 | Between projects (phase 14) | `exchange.mjs`, records in `memory.mjs` | a lesson of one real project that helped in another, counted there |
 | Self-evolution (phase 15) | `evolve.mjs`, `experiment.mjs`, `evolve-skills` | one change of the way of working that went through trial and activation in a real project, and was watched for at least five tasks after it |
+| Installation and entry points (phase 16) | `kit.mjs`, `bin/ai-kit.mjs` | somebody who has never seen the kit installs it, repairs a fault and takes an update back by these texts alone |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -274,6 +275,23 @@ Two throwaway projects in a test: three lessons marked, two taken, one confirmed
 
 ### Phase 15, what was tried
 The life of a change was there since phase 6; read again, five gaps were closed: the measure could change during a trial, harm in one kind of work was hidden by the sum, two changes could run into each other, nothing ended a series of failed attempts, and nobody looked at the whole. Tested with invented records. No change has gone from an observation to an activation in a real project, so nothing is known about whether the way of working improves by this.
+
+### Phase 16, what was tried
+Throwaway projects: each fault is made and has to be named, an update with other components is taken back and git sees no difference, a first installation as well. What a session pays was measured there and is in the README. Only Claude Code is supported; no other environment was tried, so none is named. No setting has been renamed yet, so the move of settings is tested with an invented one. Windows is still not tested.
+
+### Phases 9 to 16, how far each one is
+*Enforced*: a script or hook refuses. *Instruction*: the model is told to, and may forget. *In use*: seen in real work, not only in a test. Everything is implemented and has tests that fail without it.
+
+| Phase | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| 9 Evidence | evidence counts only for its content; a check that proves nothing is no evidence | judging a requirement, weighing findings | `evaluate.mjs` on this kit | whether better numbers mean fewer faults later |
+| 10 What people see | "done" on the interface without a look; a new serious fault as an improvement | taste, the comparison, who judges | test pages in a real browser | any page of a real product |
+| 11 What to read | the budget; stale answers are withheld; private files | reading what the list names, keeping an answer | replayed on 29 past commits: 67% of the changed files named, 41% by a simple guess | whether a session reads less |
+| 12 Time | reuse only on identical content, never for failures or high risk | following the advice | counted for the sessions of this kit | time saved in a product |
+| 13 Long objectives | budget, stop conditions, proof that cannot get weaker without the owner | cutting good milestones | tests only | one objective over real weeks |
+| 14 Between projects | off by default; names, places, code; the owner's yes | saying a lesson without its project | tests only | a lesson that helped elsewhere |
+| 15 Self-evolution | the measure is fixed; the owner's yes; harm in one kind; series of failures end | finding the cause, writing the text | tests only | one change that was activated and watched |
+| 16 Installation | conflicts, rollback only over unchanged files | - | throwaway projects | a stranger's first hour; Windows |
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

@@ -45,7 +45,11 @@ npx --yes "<kit>" install . --with intelligence
 ```bash
 node .ai-kit/verify.mjs
 ```
-5. Commit, and start a new Claude Code session. Hooks and skills load only in a new one.
+5. See whether everything is in place; what is broken is named with its repair:
+```bash
+node .ai-kit/kit.mjs
+```
+6. Commit, and start a new Claude Code session. Hooks and skills load only in a new one.
 
 With a copy of the kit on this machine it is `node bin/ai-kit.mjs install /path/to/project`, with the same options.
 
@@ -61,15 +65,20 @@ With `intelligence`, every larger piece of work takes one way:
 task → what is known here → how much thinking → plan or measurement, if it needs one → build → check → what it taught → next
 ```
 
+`node .ai-kit/kit.mjs can` lists what you can ask for here. The most used:
+
 | You want | Say or run |
 |---|---|
 | something done | say it; the agent begins with `node .ai-kit/flow.mjs begin "<the task>"` |
 | to know what is open and what comes next | `node .ai-kit/flow.mjs` |
 | ideas for what to improve | "what should we improve?" |
-| a larger goal planned | `/plan-work <the goal>` |
+| a screen designed or improved, and looked at | "improve this page" |
+| a larger goal planned, also over weeks | `/plan-work <the goal>` |
 | something faster or smaller, with proof | `/optimize <what>` |
 | a batch without you, within limits you set | `/autopilot <what matters>`, after [Let it develop](#let-it-develop) |
 | to see or correct what it remembers | `node .ai-kit/memory.mjs list` |
+| to know what time and reading were spent on | `node .ai-kit/efficiency.mjs` |
+| settings that fit this project better | `node .ai-kit/kit.mjs advise`: proposals with their numbers; you change the configuration, or not |
 
 One agent does the work. More are started only when a plan shows that the time saved is worth the tokens.
 
@@ -91,6 +100,8 @@ Or in the project, without a copy of the kit: `npx --yes "<kit>" status .`, then
 - A kit file you changed stays yours. It is a conflict only when the kit's version of it changed too; `--diff` shows the difference.
 - An older kit does not replace a newer one without `--allow-downgrade`.
 - When a step fails, everything written so far is put back.
+- `rollback` instead of `update` takes the last install or update of this clone back, file by file, and does nothing if one of them was changed since. In another clone revert the commit.
+- A setting that got another name moves with its value; the rest of the configuration is not touched.
 - Keep `manifest.json` in git. If it is lost, `install` takes over `.ai-kit/` again, but a later removal leaves the kit's agent, skills and rule, because they could be yours.
 - Afterwards run `node .ai-kit/verify.mjs`, commit, and start a new session. Updated gates count as high risk, so the project's own review applies.
 
@@ -139,7 +150,32 @@ node bin/ai-kit.mjs uninstall /path/to/project --dry-run
 ```bash
 node bin/ai-kit.mjs uninstall /path/to/project
 ```
-This removes the kit's files, hooks, marked block and receipts. Files you changed, such as your `config.json`, stay and are listed. Close running Claude Code sessions in that project first.
+This removes the kit's files, hooks, marked block and receipts. Files you changed, such as your `config.json`, stay and are listed. What was learned and planned stays in `.git/ai-kit-learning`, so that a new installation finds it; `--records` removes it for good. Close running Claude Code sessions in that project first.
+
+## What it costs
+Measured in an empty project with version 0.4.0 and the phases after it, in characters; four are about one token.
+
+| | Without options | With `intelligence` |
+|---|---|---|
+| Block in `CLAUDE.md`, read in every session | 1,700 | 2,200 |
+| Descriptions of skills and agents, in every session | 950 | 4,300 |
+| One look of the guard at a command | under 0.1 s | the same |
+| Files | 0.9 MB | the same |
+
+A skill costs its length only when it is opened. What a task costs beyond that depends on it: a review is one agent, a decision of level *expert* can take several, an experiment ten or more. `node .ai-kit/efficiency.mjs sessions` counts what your sessions really read and waited for.
+
+## When something does not work
+Begin with `node .ai-kit/kit.mjs`.
+
+| What you see | Usually |
+|---|---|
+| Nothing is stopped, no summary at the start | the session is older than the installation, or the folder was not trusted; start a new one |
+| "nothing can count as verified" | no `checks` in `.ai-kit/config.json`, or none whose `when` fits the changed files |
+| Every script stops with "unknown setting" | a spelling mistake; `kit.mjs` names the setting that was meant |
+| "does not exist here" for `base` | fetch the branch, or name the right one in `base` |
+| An update stops with a conflict | you and the kit changed the same file; `--diff` shows it, `--skip-conflicts` keeps yours |
+| The merge check refuses although the checks passed | they passed on other content; run them again after the last change |
+| A page cannot be looked at | no Chrome or Chromium was found: `interface.browser` |
 
 ## Intelligence
 With `--with intelligence` the agent also gets these. The scripts do the counting, remembering and refusing; the judgement stays with the model, and the skills say how.

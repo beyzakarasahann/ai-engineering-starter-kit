@@ -16,6 +16,9 @@ const SETTINGS = '.claude/settings.json'
 const START = '<!-- ai-kit:start (managed by the starter kit; edit outside these markers) -->'
 const END = '<!-- ai-kit:end -->'
 
+/** Settings that got another name: {'old.name': 'new.name'}. An update moves the value along; nothing else in the configuration is touched. */
+const MOVED = {}
+
 const COMPONENTS = {
   guard: 'hook that refuses or asks about dangerous commands, and merges without checks',
   session: 'hooks for the start summary, unverified work and audit verdicts',
@@ -107,6 +110,27 @@ export function detect(root, on) {
   return { $help: 'Every setting is explained in .ai-kit/README.md. Lists here replace the default lists.', ...out }
 }
 
+/** The configuration with renamed settings under their new name: {next, said}, or null when there is nothing to move. */
+export function migrate(own, moved = MOVED) {
+  const next = structuredClone(own)
+  const said = []
+  for (const [from, to] of Object.entries(moved)) {
+    const [a, b] = [from.split('.'), to.split('.')]
+    const holder = (parts, make) => parts.slice(0, -1).reduce((o, k) => (o && typeof o === 'object' ? (make ? (o[k] ??= {}) : o[k]) : undefined), next)
+    const old = holder(a)
+    if (!old || typeof old !== 'object' || !(a.at(-1) in old)) continue
+    const there = holder(b)
+    // Both are set: which one is meant, only the owner knows.
+    if (there && b.at(-1) in there) continue
+    const value = old[a.at(-1)]
+    delete old[a.at(-1)]
+    holder(b, true)[b.at(-1)] = value
+    if (a.length > 1 && !Object.keys(old).length && !(b[0] === a[0] && b.length === a.length)) delete next[a[0]]
+    said.push(`${from} is now ${to}`)
+  }
+  return said.length ? { next, said } : null
+}
+
 function withoutBlock(text) {
   const from = text.indexOf(START)
   const to = text.indexOf(END)
@@ -156,7 +180,7 @@ function withLinks(settings, on, created, folders) {
 const indentOf = (text) => text?.match(/^\{\r?\n([ \t]+)/)?.[1] ?? 2
 
 /** @returns steps: {do: create|update|delete|conflict|keep|run, path, text?, why?} - nothing is written here. */
-export function plan(root, { components, remove = false } = {}) {
+export function plan(root, { components, remove = false, moved = MOVED } = {}) {
   const manifest = JSON.parse(read(root, MANIFEST) ?? 'null')
   const on = remove ? [] : components
   const steps = []
@@ -246,7 +270,15 @@ export function plan(root, { components, remove = false } = {}) {
       else step('keep', path, { why: 'has your own content' })
     }
   }
-  if (!remove && read(root, '.ai-kit/config.json') !== null) try { merge(DEFAULTS, JSON.parse(read(root, '.ai-kit/config.json'))) } catch (error) { step('conflict', '.ai-kit/config.json', { why: error.message }) }
+  if (!remove && read(root, '.ai-kit/config.json') !== null) try {
+    const text = read(root, '.ai-kit/config.json')
+    const change = migrate(JSON.parse(text), moved)
+    if (change) {
+      const next = json(change.next, indentOf(text))
+      if (created.own['.ai-kit/config.json'] === sha(text)) created.own = { ...created.own, '.ai-kit/config.json': sha(next) }
+      put('.ai-kit/config.json', next, change.said.join('; '))
+    } else merge(DEFAULTS, JSON.parse(text))
+  } catch (error) { step('conflict', '.ai-kit/config.json', { why: error.message }) }
 
   const hooksPath = git(root, 'config', '--local', '--get', 'core.hooksPath')
   const mine = '.ai-kit/githooks'
@@ -310,6 +342,27 @@ function write(root, steps, undo) {
   }
 }
 
+const commonDir = (root) => resolve(root, git(root, 'rev-parse', '--git-common-dir'))
+const BEFORE = (root) => join(commonDir(root), 'ai-kit-before.json')
+/** What the files were before these steps, so that one update can be taken back. In .git: it is nobody else's business. */
+function remember(root, steps, from) {
+  const files = steps.filter((s) => ['create', 'update', 'delete'].includes(s.do)).map((s) => ({ path: s.path, before: read(root, s.path), after: s.do === 'delete' ? null : sha(s.text) }))
+  const hooks = steps.some((s) => s.do === 'run') ? { before: git(root, 'config', '--local', '--get', 'core.hooksPath') } : null
+  return { from: from ?? null, to: VERSION, at: new Date().toISOString(), files, hooks }
+}
+/** The way back as steps. A file that was changed since is a conflict: then nothing is taken back. */
+export function backward(root, b) {
+  const steps = b.files.flatMap(({ path, before, after }) => {
+    const now = read(root, path)
+    if (now === before) return []
+    if ((now === null ? null : sha(now)) !== after) return [{ do: 'conflict', path, why: 'was changed since' }]
+    if (before === null) return [{ do: 'delete', path }]
+    return [{ do: now === null ? 'create' : 'update', path, text: before }]
+  })
+  if (b.hooks && git(root, 'config', '--local', '--get', 'core.hooksPath') !== b.hooks.before) steps.push({ do: 'run', path: 'git config core.hooksPath', args: b.hooks.before ? ['config', 'core.hooksPath', b.hooks.before] : ['config', '--unset', 'core.hooksPath'] })
+  return steps
+}
+
 /** <0 when a is older. A version that is not three numbers counts as equal, so it never blocks. */
 export function compare(a, b) {
   const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)/.exec(v ?? '')?.slice(1).map(Number))
@@ -334,13 +387,15 @@ function difference(root, { path, theirs }) {
 const USAGE = `ai-kit ${VERSION}
   node bin/ai-kit.mjs install   <repository> [--dry-run] [--diff] [--without a,b] [--with a,b] [--skip-conflicts]
   node bin/ai-kit.mjs update    <repository> [the same options]
-  node bin/ai-kit.mjs uninstall <repository> [--dry-run]
+  node bin/ai-kit.mjs rollback  <repository> [--dry-run]      takes the last install or update back
+  node bin/ai-kit.mjs uninstall <repository> [--dry-run] [--records]
   node bin/ai-kit.mjs status    <repository>
 
 update is install for a repository that already has the kit. Both remember the components of the last time.
 --diff shows, for each conflict, what separates your file from the kit's.
 --skip-conflicts keeps every file that is in the way and installs the rest. A file you kept is a conflict
 again only when the kit's version of it changes.
+--records removes also what was learned and planned there (.git/ai-kit-learning). It cannot be brought back.
 --allow-downgrade installs an older version over a newer one.
 
 Components:
@@ -357,16 +412,17 @@ export function selection(previous, { without = [], including = [] }) {
 
 function main(argv) {
   const [command, target, ...rest] = argv
-  const options = { without: [], including: [], dry: false, skip: false, diff: false, down: false }
+  const options = { without: [], including: [], dry: false, skip: false, diff: false, down: false, records: false }
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dry-run') options.dry = true
     else if (rest[i] === '--skip-conflicts') options.skip = true
     else if (rest[i] === '--diff') options.diff = true
+    else if (rest[i] === '--records' && command === 'uninstall') options.records = true
     else if (rest[i] === '--allow-downgrade') options.down = true
     else if (['--without', '--with'].includes(rest[i]) && rest[i + 1]) options[rest[i] === '--with' ? 'including' : 'without'].push(...rest[++i].split(',').filter(Boolean))
     else throw new Error(`unknown option: ${rest[i]}\n\n${USAGE}`)
   }
-  if (!['install', 'update', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
+  if (!['install', 'update', 'rollback', 'uninstall', 'status'].includes(command) || !target || target.startsWith('-')) { console.log(USAGE); return command && command !== '--help' ? 2 : 0 }
   const root = resolve(target)
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${root} is not a folder`)
   const top = git(root, 'rev-parse', '--show-toplevel')
@@ -388,6 +444,18 @@ function main(argv) {
     if (off.length) console.log(`not installed: ${off.join(', ')}`)
     return 0
   }
+  if (command === 'rollback') {
+    if (!existsSync(BEFORE(root))) throw new Error('No install or update of this clone is recorded that could be taken back. Its commit can: git revert.')
+    const b = JSON.parse(readFileSync(BEFORE(root), 'utf8'))
+    const steps = backward(root, b)
+    for (const s of steps) console.log(`${s.do.padEnd(8)}  ${s.path}${s.why ? `  (${s.why})` : ''}`)
+    if (steps.some((s) => s.do === 'conflict')) { console.error('\nNothing was taken back. Commit or undo your changes to these files first; the commit of the update can be reverted with git.'); return 1 }
+    if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }
+    apply(root, steps)
+    rmSync(BEFORE(root), { force: true })
+    console.log(`\n${b.from ? `Back at ${b.from}` : 'As before the installation'}. Records of the work were not touched.`)
+    return 0
+  }
   const remove = command === 'uninstall'
   if (remove && !manifest) { console.log('not installed; nothing to remove'); return 0 }
   if (command === 'update' && !manifest) throw new Error('The kit is not installed there. Use install.')
@@ -405,11 +473,23 @@ function main(argv) {
     console.error(`\n${conflicts.length} conflict(s); nothing was written. Compare them with --diff and take over what you want. Then use --skip-conflicts to keep yours and install the rest, or leave the component out with --without.`)
     return 1
   }
+  const learned = join(commonDir(root), 'ai-kit-learning')
+  const kept = existsSync(learned) ? list(learned).length : 0
+  if (!remove && !manifest) {
+    const found = JSON.parse(steps.find((s) => s.path === '.ai-kit/config.json' && s.text)?.text ?? 'null')
+    if (found) console.log(`\nRecognised here: ${found.checks.length ? found.checks.map((x) => x.run).join(', ') : 'no tests or build; name them in "checks" of .ai-kit/config.json'}. Changes are compared with ${found.base}.`)
+    if (git(root, 'status', '--porcelain')) console.log('Note: there are uncommitted changes. Commit them first, so that the kit is a commit of its own.')
+  }
+  if (remove && options.records && kept) console.log(`delete    .git/ai-kit-learning  (${kept} files of records, for good)`)
   if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }
+  const before = remember(root, steps, manifest?.version)
   apply(root, steps)
+  if (!remove && before.files.length + (before.hooks ? 1 : 0)) writeFileSync(BEFORE(root), json(before))
   if (remove) {
-    rmSync(join(resolve(root, git(root, 'rev-parse', '--git-common-dir')), 'ai-kit-receipts'), { recursive: true, force: true })
-    console.log('\nRemoved.')
+    rmSync(join(commonDir(root), 'ai-kit-receipts'), { recursive: true, force: true })
+    rmSync(BEFORE(root), { force: true })
+    if (options.records) rmSync(learned, { recursive: true, force: true })
+    console.log(`\nRemoved.${kept && !options.records ? ` What was learned and planned is still in .git/ai-kit-learning (${kept} files): a new installation finds it again, --records removes it.` : ''}`)
     return 0
   }
   if (!steps.some((s) => ['create', 'update', 'delete', 'run'].includes(s.do))) { console.log('Already up to date.'); return 0 }
@@ -419,7 +499,7 @@ function main(argv) {
   if (conflicts.some((s) => s.path === SETTINGS)) console.log(`Note: no hook is active until you add these to ${SETTINGS}:\n${json(withHooks({}, components))}`)
   const skipped = conflicts.filter((s) => s.path.startsWith('.ai-kit/')).map((s) => s.path)
   if (skipped.length) console.log(`Note: kept your version of ${skipped.join(', ')}; it may not fit this version of the kit.`)
-  console.log('Next: check the commands in .ai-kit/config.json, run "node .ai-kit/verify.mjs", commit, and start a new Claude Code session.')
+  console.log('Next: check the commands in .ai-kit/config.json, run "node .ai-kit/verify.mjs", commit, and start a new Claude Code session.\nDoes it work here: node .ai-kit/kit.mjs   What can I ask for: node .ai-kit/kit.mjs can')
   return 0
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

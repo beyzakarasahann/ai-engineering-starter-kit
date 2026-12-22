@@ -96,6 +96,7 @@ Each script explains its commands in its first lines.
 | `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
 | `roadmap.mjs` | one objective over several branches and sessions: (none), `draft`, `set`, `next`, `review`, `reached`, `revise`, `agree`, `extend`, `finish`, `stop`, `history` |
 | `exchange.mjs` | lessons from one project to another, off until you turn it on: (none), `mark`, `unmark`, `offer`, `give`, `weigh`, `take`, `back` |
+| `kit.mjs` | the kit about itself: (none) what is broken here and how to repair it, `can` what you can ask for, `advise` settings the records speak for; changes nothing |
 | `efficiency.mjs` | where time and reading go, and what of it bought nothing: (none), `sessions`, `stalled` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
@@ -381,4 +382,4 @@ baseline → hypothesis → change → measure → judge → keep, refine or rej
 - `parallel.mjs` sees tracked files only: a new file that was never added is not compared.
 
 ## Turning it off
-One part: install again with `--without <component>`. Everything: `uninstall` from the starter kit. By hand: delete the entries that start a script in `.ai-kit/hooks/` from `.claude/settings.json`, and every hook stops.
+One part: install again with `--without <component>`. The last update: `rollback` from the starter kit. Everything: `uninstall`; `--records` also what was learned. By hand: delete the entries that start a script in `.ai-kit/hooks/` from `.claude/settings.json`, and every hook stops.
