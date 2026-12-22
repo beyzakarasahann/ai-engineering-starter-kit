@@ -30,6 +30,7 @@ import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instr
 import { condense } from './run.mjs'
 import { noGain, outcome, route, thoughtOf, unfinished } from './flow.mjs'
 import { cancelAll, outOf } from './team.mjs'
+import { wanted } from './roadmap.mjs'
 import { cli, currentBranch, load, log, options, ownersYes, readLog, runCheck, save, slug } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
 
@@ -80,11 +81,14 @@ export function ineligible(x, run, c = config()) {
 export function pick(list, run, c = config()) {
   const open = list.filter((x) => !ineligible(x, run, c))
   const goal = wordsOf(run.goal ?? '')
+  // What the present milestone of an objective waits for goes before what is only good.
+  const needed = wanted()
   const weight = (x) => x.score * 0.8 ** finished(run, 'done').filter((t) => t.side === sideOf(x.kind)).length
     * (finished(run, 'blocked', 'rejected').some((t) => t.files.some((f) => x.files.includes(f))) ? 0.5 : 1)
     * ([...wordsOf(`${x.title} ${x.idea?.problem ?? ''} ${x.files.join(' ')}`)].some((w) => goal.has(w)) ? 1.4 : 1)
     // Late in a run something small gets finished, and something large is begun for nothing.
     * ((x.idea?.effort ?? 0) >= 3 && minutesOf(run) > run.limits.maxMinutes * 0.7 ? 0.5 : 1)
+    * (needed.includes(x.id) ? 3 : 1)
     * (run.accepted.includes(x.id) ? 1000 : 1)
   const best = open.sort((a, b) => weight(b) - weight(a))[0] ?? null
   return (best?.first && open.find((x) => x.id === best.first)) || best

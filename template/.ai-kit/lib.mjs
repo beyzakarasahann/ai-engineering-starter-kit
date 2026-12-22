@@ -57,6 +57,8 @@ export const DEFAULTS = {
   // verify.mjs. parallel: checks at the same time; one with "alone": true always runs by itself. reuseMinutes: how long a
   // passed check counts for content that is identical in every file; 0 never, and never for high risk or "reuse": false.
   verify: { parallel: 1, reuseMinutes: 120 },
+  // roadmap.mjs: what one objective may use before the owner is asked. failures: in a row.
+  roadmap: { tasks: 20, days: 30, failures: 3 },
   // context.mjs: characters and files of one reading list, and answers kept for later.
   context: { maxChars: 40000, maxFiles: 8, maxAnswers: 100 },
   // interface.mjs. browser: path of a Chrome, Chromium or Edge; null looks for an installed one. widths in pixels.

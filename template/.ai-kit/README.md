@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `roadmap.tasks`, `roadmap.days`, `roadmap.failures` | what one objective may use before the owner is asked; failures are those in a row | 20, 30, 3 |
 | `verify.parallel`, `verify.reuseMinutes` | checks at the same time, and how long a passed check counts for content that is identical in every file (0: never) | 1, 120 |
 | `context.maxChars`, `context.maxFiles`, `context.maxAnswers` | size of one reading list in characters and files, and how many answers are kept for later | 40000, 8, 100 |
 | `interface.browser`, `interface.widths` | path of a Chrome, Chromium or Edge (`null` looks for an installed one), and the widths a page is looked at | `null`, `[375, 1280]` |
@@ -92,6 +93,7 @@ Each script explains its commands in its first lines.
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
 | `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
+| `roadmap.mjs` | one objective over several branches and sessions: (none), `draft`, `set`, `next`, `review`, `reached`, `revise`, `agree`, `extend`, `finish`, `stop`, `history` |
 | `efficiency.mjs` | where time and reading go, and what of it bought nothing: (none), `sessions`, `stalled` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
@@ -136,6 +138,16 @@ Most work gets one line: do it. `done` refuses while a decision, plan, loop or a
 A session start and `flow.mjs` without a command name what is open, the innermost first, and one next step.
 
 What the script cannot see: work that nobody begins with it, whether the named files are all of them, and how long somebody was away: minutes are from beginning to end. It judges and permits nothing.
+
+### An objective over several sessions
+A plan belongs to one branch. `roadmap.mjs` stands above it: an objective with its proof and its budget, milestones with what each rests on, and their tasks. It is no second list of work. A task is done when `flow.mjs`, a run or the backlog says so, a milestone when its criteria pass. Only the next milestone needs tasks; the far ones are cut when the last one has taught something.
+
+- `next` gives the task that could overturn the plan first, then the one most others wait for, with the `flow.mjs begin ... --for 1.2` that joins the two.
+- `review` runs the checks: what is reached, what passed before and does not any more, which assumption is no longer true, which tasks are not needed, and whether four tasks were finished without the goal moving.
+- It stops at the budget, after failures in a row, and where a milestone rests on something untrue, until it is revised. `revise` is free as long as the proof does not get weaker and the budget not larger; for that `agree` and `extend` ask the owner.
+- Every session starts with one line about it. A run of `autopilot` prefers entries the present milestone waits for, and can neither extend nor end the objective.
+
+One objective at a time in a clone. It lives in `.git`, so another machine does not see it.
 
 ### What to read, and what is known already
 `context.mjs "<the task>"` ranks the files by the words of the task, by who imports whom and by what changed together, names the lines worth opening, the tests, the documents and who else relies on them, and stops at a budget. What did not fit is named. `flow.mjs begin` prints it. It compares words and understands nothing: a file that is not named after what it does is missed. No service and no model; what is kept about each file is stored by content, so only new contents are read.

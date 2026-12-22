@@ -156,6 +156,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Ask how good the evidence itself is | all | `evaluate.mjs` | to call something measured that is only believed; evidence that belongs to other content |
 | Improve something in measured rounds | `optimize` | `loop.mjs` | a round that weakened a check, changed the measure or left its scope; a gain within the noise; more rounds when nothing improves |
 | Plan and follow a larger goal | `plan-work` | `plan.mjs` | a step without a check; "done" while the check fails |
+| Follow one objective over many branches and sessions | `plan-work` | `roadmap.mjs` | a goal without proof; to go on when the budget is used up, after failures in a row, or on an assumption that is not true; weaker proof or more budget without your yes |
 | Decide whether agents help, share a plan out, join what fits | `plan-work` | `team.mjs`, `roles.mjs` | agents that save too little; two owners of one file; an agent that starts agents or leaves its step; a result whose check fails, alone or with the rest; the same attempt twice |
 | Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
 | Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |

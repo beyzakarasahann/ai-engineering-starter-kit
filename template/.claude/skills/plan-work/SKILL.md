@@ -1,9 +1,11 @@
 ---
 name: plan-work
-description: Turns a goal into a plan whose steps are checked by commands, and follows it across sessions. Use for work of more than about three steps, several areas, or an outcome that is easy to misunderstand. Not for a fix or change that fits in one step.
+description: Turns a goal into a plan whose steps are checked by commands, and follows it across sessions. Use for work of more than about three steps, several areas, or an outcome that is easy to misunderstand. Also for an objective that takes several branches. Not for a fix or change that fits in one step.
 argument-hint: "[the goal, in the owner's words]"
 ---
 Goal: $ARGUMENTS
+
+**More than one branch or a few days?** Then first `node .ai-kit/roadmap.mjs draft "<objective>"`: fill in who notices it, the proof, and two to five milestones; the first shows whether the riskiest assumption is true. Only it gets tasks. `set` it, `next` gives the task, and each task that needs steps gets a plan as below. After every third task `review`; when it says NOT TRUE or that the goal does not move, `revise --why` before the next one. Weaker proof or more budget is the owner's: `agree`, `extend`.
 
 1. **Understand.** Write the goal as what will be different for whom. Search lessons first: `node .ai-kit/memory.mjs find <topic words>`. Read the code the work touches, or let `investigate` do it. `node .ai-kit/quality.mjs <path>` says what history knows about a file, such as files that always change with it.
 2. **Find the risky assumption.** What would make this plan worthless if it were wrong? Check that now, or make checking it step 1. A question only the owner can answer is asked now, all of them at once.

@@ -5,6 +5,7 @@
 // It judges no quality and permits nothing: that stays with verify.mjs, the auditor, the guard hook and the owner.
 //   node .ai-kit/flow.mjs                     where everything on this branch stands, and the one next step
 //   node .ai-kit/flow.mjs begin "<the task>" | <entry id> [--kind bug] [--files a,b] [--effort 1-5] [--impact 1-5] [--risk low|medium|high]
+//                                             [--for 1.2]   the task of roadmap.mjs that this is
 //   node .ai-kit/flow.mjs draft               the beginning of a plan for it, for plan.mjs set
 //   node .ai-kit/flow.mjs failed --did "<approach>" --why "<what was printed>" [--type limit|dependency|size|gate|criterion|checks]
 //   node .ai-kit/flow.mjs done --did "<approach>" [--skills a,b] [--helped id] [--misled id]
@@ -20,6 +21,7 @@ import { unlooked } from './interface.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
 import { lessons, line, relevant, used } from './memory.mjs'
 import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside, unsettled } from './reason.mjs'
+import { beginLine, headline, roadmap, states } from './roadmap.mjs'
 import { skillLines } from './skills.mjs'
 import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
@@ -119,6 +121,8 @@ export function standing(cwd = ROOT, now = Date.now()) {
   if (trial) add(`Experiment: ${trial.objective}, ${trial.jobs.filter((j) => j.result).length} of ${trial.jobs.length} jobs done`, 'node .ai-kit/experiment.mjs show')
   if (w && !w.run) add(`Work on this branch: ${w.title}${w.attempts.length ? `, ${w.attempts.length} approach(es) failed` : ''}`, 'node .ai-kit/flow.mjs done --did "..."')
   if (inRun) add(`A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it, nothing of it is lost and nothing has to be done twice`, `node .ai-kit/autopilot.mjs ${run.halted ? 'report' : 'status, then next'}`)
+  const far = headline(cwd)
+  if (far) add(far, 'node .ai-kit/roadmap.mjs')
   return out
 }
 export const standingText = (open) => [...open.map((x) => `${x.text}. ${x === open[0] ? 'Go on with' : 'After that'}: ${x.next}`)].join('\n')
@@ -166,6 +170,14 @@ function begin(o, cwd, c) {
   for (const k of ['effort', 'impact']) if (o[k] !== undefined && !/^[1-5]$/.test(o[k])) throw new Error(`--${k} is 1 to 5`)
   if (o.risk !== undefined && !['low', 'medium', 'high'].includes(o.risk)) throw new Error('--risk is low, medium or high')
   if (o.kind !== undefined && !KIND_NAMES.includes(o.kind)) throw new Error(`--kind is one of ${KIND_NAMES.join(', ')}`)
+  let goal = null
+  if (o.for !== undefined) {
+    const r = roadmap(cwd)
+    goal = r && states(r, { attempts: readLog('attempts', cwd), ...backlog(cwd) }).get(o.for)
+    if (!goal || goal.state !== 'open') throw new Error(`--for ${o.for}: ${goal ? `that task is ${goal.state}` : 'no such task'}. node .ai-kit/roadmap.mjs next`)
+    if (goal.task.entry && goal.task.entry !== entry?.id) throw new Error(`that task is an entry of the backlog: ${beginLine(goal)}`)
+    goal = { roadmap: o.for, objective: r.id }
+  }
   let x = entry
   if (!x) {
     const files = (o.files ?? '').split(',').map((f) => f.trim()).filter(Boolean)
@@ -183,7 +195,7 @@ function begin(o, cwd, c) {
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
   try { list = reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c, seeds: bare(x.files) }) } catch { /* no history, or nothing to read yet */ }
-  save(workOf(cwd), { id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
@@ -214,7 +226,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const close = (state, why, more = {}) => {
     const { commits, files, lines } = changes(w, cwd)
     if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
-    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    log('attempts', { by: 'session', ...(w.roadmap ? { roadmap: w.roadmap, objective: w.objective } : {}), id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
     if (state !== 'done') putAside(w.id, cwd)
     save(workOf(cwd), null, cwd)
     return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
