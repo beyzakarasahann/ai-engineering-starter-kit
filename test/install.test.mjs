@@ -115,6 +115,36 @@ test('the kit installs into its own repository only when asked, and works on its
   assert.equal(own('uninstall', '.', '--self').code, 0)
   assert.equal(r.run('status', '--porcelain'), '', 'nothing is left')
 }))
+test('work on the kit with the kit can begin: its own copy is no repeated text, what somebody copies still is', () => using({ 'README.md': '# x\n' }, (r) => {
+  for (const p of ['bin', 'template', 'package.json', 'CHANGELOG.md', 'ROADMAP.md']) cpSync(join(KIT, p), join(r.dir, p), { recursive: true })
+  r.merged()
+  r.run('checkout', '-q', '-b', 'self/first')
+  assert.equal(r.node('bin/ai-kit.mjs', ['install', '.', '--self']).code, 0)
+  const said = () => r.node('.ai-kit/docs.mjs').out
+  assert.doesNotMatch(said(), /WRONG/)
+  // Committed or not, the same answer.
+  r.commit('the kit works here')
+  assert.doesNotMatch(said(), /WRONG/)
+  // A branch is no missing file, a name that is neither still is one.
+  r.write('self/plan.md', 'The run works on `self/first`.\n')
+  assert.doesNotMatch(said(), /WRONG/)
+  r.write('self/plan.md', 'The run works on `self/second`.\n')
+  assert.match(said(), /self\/second does not exist/)
+  r.write('self/plan.md', 'See [the plan](first).\n')
+  assert.match(said(), /self\/first does not exist/)
+  r.write('self/plan.md', 'x\n')
+  // Somebody's own copy is refused: in a new document, beside the block of the kit, and in a file of the kit that was edited.
+  const long = r.read('template/.ai-kit/README.md').split('\n').find((l) => l.length > 200)
+  r.write('GUIDE.md', `${long}\n`)
+  assert.match(said(), /WRONG +GUIDE\.md: repeats a passage/)
+  r.run('clean', '-fdq', 'GUIDE.md')
+  const claude = r.read('CLAUDE.md')
+  r.write('CLAUDE.md', `${claude}\n${long}\n`)
+  assert.match(said(), /WRONG +CLAUDE\.md: repeats a passage/)
+  r.write('CLAUDE.md', claude)
+  r.write('.claude/skills/remember/SKILL.md', `${r.read('.claude/skills/remember/SKILL.md')}\n${long}\n`)
+  assert.match(said(), /WRONG +\.claude\/skills\/remember\/SKILL\.md: repeats a passage/)
+}))
 test('only the top folder of a git repository is accepted', () => using({ 'a/b.txt': 'x' }, (r) => {
   const plain = mkdtempSync(join(tmpdir(), 'ai-kit-plain-'))
   const cli = join(KIT, 'bin/ai-kit.mjs')

@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
 import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, unanswered, untrue, worth, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
-import { isLivingDoc, tree, wrong } from './docs.mjs'
+import { elsewhere, isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
 import { redact } from './integrity.mjs'
 import { gather, proposals } from './learn.mjs'
@@ -256,7 +256,7 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
   // That a file was repaired often, or changes together with another, is no task: it says nothing about what to do.
   // A look starts there (perspectives.mjs), and what it finds there is one.
   const repeated = proposals(data).filter((p) => p.kind !== 'repaired again and again')
-  const found = candidates({ findings, q, repeated, stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
+  const found = candidates({ findings, q, repeated, stale, falseStatements: wrong(repo, elsewhere(), c).filter((said) => !said.startsWith('.ai-kit/')) })
   return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c, wanted: kept.wanted, came: kept.came }), q, known, repo, c, findings, outdated, ...kept }
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */
