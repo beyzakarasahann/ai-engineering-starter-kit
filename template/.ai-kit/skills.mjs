@@ -103,3 +103,5 @@ export function skillsFor(f, level, root = ROOT, c = config()) {
   }
   return out.map(({ name, why, trial }, i) => ({ name, why, ...(i ? { supports: out[0].name } : {}), ...(trial ? { trial } : {}) }))
 }
+/** The same, as sentences for whoever does the work. */
+export const skillLines = (f, level, root = ROOT, c = config()) => skillsFor(f, level, root, c).map((k) => (k.trial ? `Skill \`${k.name}\`, a version on trial: ${k.why}. Read it with \`node .ai-kit/evolve.mjs show ${k.trial} --text\`, instead of an installed one of that name, and name it in --skills if you followed it.` : `Skill \`${k.name}\`: ${k.why}. ${k.supports ? `Only if \`${k.supports}\` leaves that open` : 'Load it when you get there, not before'}.`))

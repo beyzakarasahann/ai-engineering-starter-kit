@@ -80,6 +80,7 @@ Each script explains its commands in its first lines.
 
 | Script | Use |
 |---|---|
+| `flow.mjs` | the way through all of these for one piece of work: `begin`, `draft`, `failed`, `done`, `drop`; without a command, what is open here and the one next step |
 | `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`; `backlog`; `export` and `import <file>` carry it to another clone, without its yes. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
@@ -109,6 +110,23 @@ Scripts find what can be counted. An agent finds the rest, with the skill `impro
 The rank grows with the square of the gain and falls gently with effort, so a large improvement beats several trifles. Proof is counted by the script. An equal gain ranks higher when it comes from less code. An entry whose proof is no longer true leaves the list by itself.
 
 Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `version`, `id`, `risk`, `needsOwner`, `acceptance` (`check` is a command), `constraints`, `verification` and the finished `prompt`. `needsOwner` is true for high risk and for everything that adds a function, until the entry is accepted. Reading a task changes nothing; `done` and `dismiss` report the result back.
+
+### One way through
+Everyday work and the tasks of a run take the same way. `flow.mjs begin "<the task>" --files a,b`, or the id of a backlog entry, answers in one go what the other scripts know:
+
+| Asked | From | Leads to |
+|---|---|---|
+| what was learned here, and what failed here before | `memory.mjs`, `experience.mjs` | the lessons that fit, at most `memory.limit` |
+| how much thinking it deserves | `reason.mjs` | nothing for small work; a decision; independent proposals where a mistake is expensive |
+| does it have to be measured | the kind `performance` | `loop.mjs` |
+| does it have parts | size and places | `draft`, then `plan.mjs`, which weighs time against tokens before it names an agent |
+| which skill helps | `skills.mjs` | one that leads |
+
+Most work gets one line: do it. `done` refuses while a decision, plan, loop or agent begun for it is still open, when the last measurement found no gain, and when nothing was checked on this content. `verify.mjs --quick` is enough for it; the full checks and the review stay at the end of the batch. Then the outcome goes to the same record as the tasks of a run (`attempts.jsonl`, there with `by: "session"`), with what the plan, the agents and the measurement came to, and `experience.mjs` learns from it at once.
+
+A session start and `flow.mjs` without a command name what is open, the innermost first, and one next step.
+
+What the script cannot see: work that nobody begins with it, whether the named files are all of them, and how long somebody was away: minutes are from beginning to end. It judges and permits nothing.
 
 ### A development batch
 `/autopilot 3 tasks, only accessibility` starts one. You confirm the start once; the question shows the limits. Then, until a limit is reached or nothing is worth it:

@@ -127,6 +127,8 @@ const all = (root) => load('reasoning', { current: null, items: {} }, root)
 const keep = (s, root) => { const keys = Object.keys(s.items); for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) if (k !== s.current) delete s.items[k]; save('reasoning', s, root) }
 export const decisionOf = (key, root = ROOT) => all(root).items[key] ?? null
 const last = (item) => item.rounds.at(-1)
+/** The decision somebody began and has not made, or null. */
+export const unsettled = (root = ROOT) => { const s = all(root); const item = s.items[s.current]; return item && item.level !== 'direct' && !item.settled ? item : null }
 export const chosenOf = (item) => { const d = item && last(item)?.draft; return d ? d.options.find((o) => o.name === d.choice) : null }
 
 /** Begins a decision, or goes on with it. A level only rises: nobody talks an assessment down. */

@@ -116,7 +116,7 @@ function withoutBlock(text) {
 }
 function withBlock(text, on) {
   if (!on.includes('claude-md')) return withoutBlock(text)
-  const parts = ['claude-md.md', ...(on.includes('trial') ? ['claude-md-trial.md'] : [])].map((f) => readFileSync(join(TEMPLATE, f), 'utf8'))
+  const parts = ['claude-md.md', ...(on.includes('intelligence') ? ['claude-md-intelligence.md'] : []), ...(on.includes('trial') ? ['claude-md-trial.md'] : [])].map((f) => readFileSync(join(TEMPLATE, f), 'utf8'))
   const block = `${START}\n${parts.join('\n')}${END}\n`
   const from = text.indexOf(START)
   const to = text.indexOf(END)

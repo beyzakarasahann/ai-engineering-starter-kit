@@ -27,7 +27,8 @@ import { lessons, used, wordsOf } from './memory.mjs'
 import { skillsFor } from './skills.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate } from './reason.mjs'
 import { condense } from './run.mjs'
-import { cancelAll, outOf, summary } from './team.mjs'
+import { noGain, outcome, route, thoughtOf, unfinished } from './flow.mjs'
+import { cancelAll, outOf } from './team.mjs'
 import { cli, currentBranch, load, log, options, ownersYes, readLog, runCheck, save, slug } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
 
@@ -151,11 +152,7 @@ function evaluate(run, t, o) {
   const others = strangers(t.from, (sha) => commits.includes(sha)).filter((x) => x.files.some((f) => !run.foreign.includes(f)))
   if (others.length) todo.push(`commits that are not of this task: ${others.map((x) => `${x.sha.slice(0, 8)} "${x.subject}" (${x.files.slice(0, 5).join(', ')})`).join('; ')}. Yours: give them the line "Task: ${t.id}", they are judged like the rest. Somebody else's: --foreign with their files; the report names them`)
   if (!commits.length) todo.push(`no commit since the task began ends with the line "Task: ${t.id}". If nothing had to be changed, "skip" it with the reason`)
-  const thought = decisionOf(t.id)
-  const plan = load(`plans/${slug(run.branch)}`)
-  if (outOf(plan).length) todo.push(`agents still work on step ${outOf(plan).join(', ')}: node .ai-kit/team.mjs collect, or cancel what is not needed`)
-  if (thought && thought.level !== 'direct' && !thought.settled) todo.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${t.id}`)
-  if (thought?.settled && chosenOf(thought)?.kind === 'nothing') todo.push('it was decided to do nothing: "skip" the task with that reason, or decide again')
+  todo.push(...unfinished({ ...t, run: true }))
   if (t.attempts.at(-1)?.head === git(['rev-parse', 'HEAD']).trim()) todo.push('nothing was committed since the attempt that failed, so it would fail again')
   if (!o.did) todo.push('--did: the approach in one sentence, so that the next attempt or task can learn from it')
   const met = numbered(o.met)
@@ -169,6 +166,8 @@ function evaluate(run, t, o) {
   const packages = dependenciesChanged(t, files)
   if (packages.length) failures.push(`changes dependencies: ${packages.join(', ')}`)
   if (linesOf(run) + lines > run.limits.maxLines) failures.push(`${lines} changed lines; ${run.limits.maxLines - linesOf(run)} were left`)
+  const useless = noGain(t)
+  if (useless) failures.push(`criterion "${t.title}": ${useless}`)
   const gate = integrity({ base: t.from })
   failures.push(...gate.blockers, ...gate.weakened.map((w) => `weakens a check: ${w}`))
   const criteria = t.criteria.map((k, i) => {
@@ -193,20 +192,14 @@ function close(run, t, state, why) {
   t.ended = new Date().toISOString()
   run.open = null
   // A plan or loop made for this task would be in the way of the next one; an older one is the owner's.
+  Object.assign(t, outcome(t))
   const plan = load(`plans/${slug(run.branch)}`)
-  if (plan?.started > t.started) { t.team = summary(plan); if (state !== 'done' || outOf(plan).length) cancelAll(`plans/${slug(run.branch)}`, `the task was closed: ${state}`) }
+  if (plan?.started > t.started) { if (state !== 'done' || outOf(plan).length) cancelAll(`plans/${slug(run.branch)}`, `the task was closed: ${state}`) }
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...thoughtOf(t) })
+  log('attempts', { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, minutes: Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 60_000), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...thoughtOf(t.id) })
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
-}
-/** The decision behind a task, short, for whoever learns from it later. */
-function thoughtOf(t) {
-  const item = decisionOf(t.id)
-  // After a failure the decision is open again; what was thought then is what there is to learn from.
-  const d = (item?.rounds.at(-1) ?? item?.earlier?.at(-1))?.draft
-  return { level: item?.level, ...(d ? { choice: d.options.find((o) => o.name === d.choice).how, because: d.because, cause: d.cause, despite: item.settled?.despite, assumptions: d.assumptions.map(({ text, state, matters }) => ({ text, state, matters })) } : {}) }
 }
 /**
  * What Claude Code wrote down about this session's answers. Its format is not documented and helpers are not in
@@ -243,6 +236,7 @@ function finish(run, stop, code = 1) {
     part('Commits that belong to no task and were not judged', strangers(run.from, (sha) => judged.has(sha)).map((x) => `${x.sha.slice(0, 8)} ${x.subject}: ${x.files.slice(0, 6).map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f)).join(', ')}`)),
     part('Files the run called somebody else\'s', run.foreign.map((f) => (barred(f, l) ? `${f} (closed to the run: ${barred(f, l)})` : f))),
     part('Shared out', run.tasks.filter((t) => t.team?.handed || t.team?.failed).map((t) => `${t.id}: ${t.team.handed} step(s) by agents, ${t.team.failed} attempt(s) failed, ${t.team.conflicts} did not fit together`)),
+    part('Measured', finished(run, 'done').filter((t) => t.measured).map((t) => `${t.id}: ${t.measured.goal}, ${t.measured.from ?? 'judged by a reader'}${t.measured.to === null ? '' : ` -> ${t.measured.to}`} in ${t.measured.rounds} round(s)`)),
     part('Failed approaches', run.tasks.flatMap((t) => t.attempts.filter((a) => a.failed).map((a) => `${t.id}: ${a.did} -> ${a.failed}`))),
     part('Accepted without a command that proves it', unproved),
     part('Rests on something nobody proved', finished(run, 'done').flatMap((t) => doubts(decisionOf(t.id)).map((a) => `${t.id}: ${a.text}${a.then ? ` (${a.then})` : ''}`))),
@@ -294,7 +288,7 @@ function handOut(run, t, x, s) {
     commitsOf(t).length ? `Already committed for it: ${commitsOf(t).map((c) => c.slice(0, 8)).join(', ')}` : '',
     believed.length ? `Said about these places before. Only "verified" is a fact:\n${believed.map((a) => `- ${a.state}: ${a.text}`).join('\n')}` : '',
     prompt(x, { ...s, run: true }),
-    `# Think first\n${instructions(decisionOf(t.id) ?? consider(t, x, s))}`,
+    `# Think first\n${[instructions(decisionOf(t.id) ?? consider(t, x, s)), ...route(factsOf(x, s), decisionOf(t.id)?.level)].join('\n')}`,
     `# To finish\nCommit the work with the last line "Task: ${t.id}", then:\n\`node .ai-kit/autopilot.mjs done ${t.id} --did "<the approach in one sentence>"${t.criteria.map((k, i) => (!k.check || k.before === 'passed' ? ` --met "${i + 1}: <what you saw>"` : '')).join('')}\`\nIt runs the checks and prints the next task.${t.lessons?.length ? ' A lesson that helped or led you astray: --helped <id>, --misled <id>.' : ''} Skills you used: --skills a,b. Cannot be done within the limits: \`block ${t.id} --why\`. That is no failure; a forced change is.`,
   ].filter(Boolean).join('\n\n')
 }
@@ -310,7 +304,7 @@ function advance(run) {
   const s = survey({ until: run.from })
   const x = pick(s.list, run, s.c)
   if (x) {
-    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, score: x.score, state: 'open', from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
+    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, notDoing: x.idea?.notDoing, score: x.score, state: 'open', from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0

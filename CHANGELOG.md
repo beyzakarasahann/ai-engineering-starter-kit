@@ -4,6 +4,7 @@ Shown by the installer when an older installation is updated. One section per ve
 
 ## 0.3.0
 New component `intelligence`, off unless you add `--with intelligence`. Its scripts are installed in any case and do nothing by themselves.
+- `flow.mjs`: one way through all scripts for any piece of work. It says what is known, how much thinking, planning and measuring a task needs, refuses "done" while a part is open, and lets everyday work teach as much as a run. Three sentences in the block of `CLAUDE.md` name it.
 - `discover.mjs`: ranks what is worth doing, from dead and doubled code, untested hotspots, repeated failures and stale lessons, and writes the task for an entry. It learns from what you accept and dismiss.
 - `discover.mjs look` and `propose`: ideas for the product itself - features, workflows, user experience, innovation - from sides chosen for the project, checked, ranked together with the rest, and never suggested twice. `prompt` and `next --json` write the whole task.
 - `hygiene.mjs`, `quality.mjs`, `learn.mjs`: the parts behind it, each usable alone.
@@ -12,7 +13,8 @@ New component `intelligence`, off unless you add `--with intelligence`. Its scri
 - `evolve.mjs` and the skill `evolve-skills`: turn what came back in several tasks into a candidate for a better skill, instruction or wording, check its form, try it on every other fitting task, and activate or take it back with your yes. `skills.mjs` names fewer skills per task: one that leads, others only for a part it lacks.
 - `experiment.mjs`: does the same tasks with and without a change, under checks fixed before, and says improved, equivalent, worse or inconclusive by several measures at once. `loop.mjs` keeps to a scope, knows noise, watches other numbers, and can wait for an outside judgement; `round` now needs `--because`.
 - `parallel.mjs --json`; `discover.mjs export` and `import`: the backlog goes along to another clone, an accepted entry has to be accepted there again.
-- Records keep less of a secret: the whole private key, Turkish names of a password, a password with an @. `integrity.mjs` sees a coverage limit that sinks beside one that stays.
+- Records keep less of a secret: the whole private key, Turkish names of a password, a password with an @. `integrity.mjs` sees a coverage limit that sinks beside one that stays, also under the same name in another scope.
+- A session starts faster: git is asked once per folder where its shared part is.
 - What only you decide (`autopilot start`, `discover accept`, `memory forget-all`, `evolve trial`, `activate`, `rollback`) runs only right after the guard asked about exactly that, or in your own terminal.
 - `case.mjs`, `loop.mjs`, `plan.mjs`: records for hard questions, measured improvement and checked plans. They survive compaction.
 - `autopilot.mjs`: a development batch that goes from task to task - chooses, hands out, judges, keeps or takes back, looks for more - in the modes `discovery`, `assisted` and `autonomous`. It changes nothing until you set `autonomy.mode`. The guard refuses edits and commands outside the limits while it runs.

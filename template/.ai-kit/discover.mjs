@@ -22,7 +22,7 @@ import { leaning, lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
 import { about, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
-import { skillsFor, wording } from './skills.mjs'
+import { skillLines, wording } from './skills.mjs'
 import { cli, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
 
 /** What scripts find. value (for users), impact, technical, effort: 1 to 5. sure: how often it is true. */
@@ -42,6 +42,8 @@ const KINDS = {
   'stale lesson': { side: 'reliability', value: 1, impact: 2, technical: 2, effort: 1, sure: 0.9, why: 'an outdated lesson leads the next session astray', how: 'Check it against the code.', criteria: ['the lesson is confirmed from the code, changed, or dropped'] },
   'old marker': { side: 'architecture', value: 1, impact: 2, technical: 2, effort: 2, sure: 0.4, why: 'it was important enough to write down', how: 'Do it, or remove it.', criteria: ['it is done, or removed because it no longer matters'] },
 }
+/** Every kind of work there is a record for; "task" is what somebody asked for and did not name. */
+export const KIND_NAMES = ['task', ...Object.keys(TYPES), ...Object.keys(KINDS)]
 /** How work of one type goes wrong most often, as instructions. */
 export const METHOD = {
   add: 'Build the smallest version somebody can use from start to end, in the way neighbouring features are built. Reuse what is there before you write something new.',
@@ -118,7 +120,7 @@ const documents = (paths, repo, c) => repo.paths.filter((p) => isLivingDoc(p, c)
 export const failuresAt = (x, attempts = readLog('attempts')) => attempts.filter((a) => a.state !== 'done' && a.tries?.some((t) => t.failed) && (a.id === x.id || a.files?.some((f) => x.files.includes(f))))
 /** What reason.mjs needs to know to choose how much thinking a task deserves. */
 export function factsOf(x, { repo = null, c = config(), known = [] }) {
-  const rated = x.idea ?? KINDS[x.kind]
+  const rated = x.idea ?? x.rated ?? KINDS[x.kind]
   const criteria = x.idea?.criteria ?? []
   return {
     task: x.id, kind: x.kind, title: x.title, problem: x.idea?.problem ?? '', files: x.files, risk: x.risk, effort: rated.effort, impact: rated.impact,
@@ -132,7 +134,7 @@ export function factsOf(x, { repo = null, c = config(), known = [] }) {
  * The task as data: what a person reads in "brief", and what a program that hands out work relies on.
  * needsOwner: a risk, or a direction of the product, that nobody but the owner decides.
  */
-export function specification(x, { q, repo = null, c = config(), known = [], run = false }) {
+export function specification(x, { q, repo = null, c = config(), known = [], run = false, begun = false }) {
   const k = KINDS[x.kind]
   const idea = x.idea
   const paths = x.files.filter((f) => !f.startsWith('new:'))
@@ -166,7 +168,7 @@ export function specification(x, { q, repo = null, c = config(), known = [], run
       ...(idea?.notDoing ?? []).map((n) => `Not part of it: ${n}`),
       ...(x.first ? [`Entry ${x.first} simplifies the same place. Settle that first.`] : []),
       'No new dependency, service, cost or published change without the owner.',
-      `If the evidence turns out wrong, change nothing: \`node .ai-kit/${run ? 'autopilot.mjs skip' : 'discover.mjs dismiss'} ${x.id} --why "..."\`. That is a good result.`,
+      `If the evidence turns out wrong, change nothing: \`node .ai-kit/${run ? `autopilot.mjs skip ${x.id}` : begun ? 'flow.mjs drop' : `discover.mjs dismiss ${x.id}`} --why "..."\`. That is a good result.`,
       'If it needs more than one sitting or touches other areas, stop and report what you found.',
     ],
     acceptance,
@@ -212,11 +214,11 @@ export function prompt(x, context) {
     `## How to work\n${[
       'Read the named places first and decide whether the evidence is true and the proposal is still the best answer to it. If a smaller change reaches the objective, do that one and say so.',
       ...(METHOD[methodOf(x.kind)] ? [wording(`method:${methodOf(x.kind)}`, METHOD[methodOf(x.kind)], x.id)] : []),
-      ...(context.run ? [] : [`Thinking: ${s.thinking.level}${s.thinking.why.length ? ` (${s.thinking.why.join('; ')})` : ''}. ${s.thinking.level === 'direct' ? 'Do it without a plan or agents.' : `First: \`node .ai-kit/reason.mjs open "${s.title.replace(/["`$\\]/g, '')}" --for ${s.id}${s.context.files.length ? ` --files "${s.context.files.join(',')}"` : ''} --level ${s.thinking.level} --why "assessed"\`, which says how.`}`]),
-      ...skillsFor(factsOf(x, context), s.thinking.level).map((k) => (k.trial ? `Skill \`${k.name}\`, a version on trial: ${k.why}. Read it with \`node .ai-kit/evolve.mjs show ${k.trial} --text\`, instead of an installed one of that name, and name it in --skills if you followed it.` : `Skill \`${k.name}\`: ${k.why}. ${k.supports ? `Only if \`${k.supports}\` leaves that open` : 'Load it when you get there, not before'}.`)),
+      ...(context.run || context.begun ? [] : [`Thinking: ${s.thinking.level}${s.thinking.why.length ? ` (${s.thinking.why.join('; ')})` : ''}. First: \`node .ai-kit/flow.mjs begin ${s.id}\`, on your branch: it says how much thought, planning and measuring this needs, and remembers how it went.`]),
+      ...skillLines(factsOf(x, context), s.thinking.level),
       'Work on a branch that is not a main branch. Do not push, merge or publish unless you were told to.',
     ].map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
-    context.run ? '' : `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/discover.mjs done ${s.id}\`.`,
+    context.run || context.begun ? '' : `## Report\nWhat was true, what changed and why, what was verified with which command, what was not. Then \`node .ai-kit/flow.mjs done --did "<the approach in one sentence>"\`.`,
   ].filter(Boolean).join('\n\n')
 }
 
@@ -260,7 +262,7 @@ function decideNow(id, state, why, list, by) {
   log('opportunities', { id, kind, state, why })
 }
 const isText = (v) => typeof v === 'string' && v.trim().length > 0
-const maybe = (v, right) => v === undefined || right(v)
+const maybe = (v, right) => v === undefined || v === null || right(v)
 const listed = (v, right) => Array.isArray(v) && v.every(right)
 const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 // Only what every later command relies on. Whether an entry is true in this checkout is asked at each survey.

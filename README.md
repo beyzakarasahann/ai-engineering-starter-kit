@@ -104,6 +104,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 
 | Capability | Skill | Script | What the script refuses |
 |---|---|---|---|
+| Take any piece of work through all of the below, and only what it needs of them; learn from its outcome | all, by a line in `CLAUDE.md` | `flow.mjs` | "done" while a decision, plan, measurement or agent begun for it is open, or nothing was checked; a measured change without a gain |
 | Find what is worth building, improving or removing, keep it in a ranked backlog, and write the task | `improve-codebase` | `discover.mjs`, with `perspectives.mjs`, `backlog.mjs`, `hygiene.mjs` and `quality.mjs` | an idea without a true quote from the project, one that exists already, and one that was rejected or done |
 | Answer a hard question, alone or with independent advisers | `hard-question`, agent `advisor` | `case.mjs` | a conclusion without a tested rival or with a source that does not exist |
 | Think as much as a task deserves: compare ways, prove assumptions, criticise, decide | `weigh-options`, and every task of `autopilot` | `reason.mjs` | an assumption called verified without proof; a serious objection without a source; the approach that just failed; more rounds that repeat themselves |

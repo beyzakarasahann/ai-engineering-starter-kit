@@ -8,8 +8,9 @@ import { changedFiles, checkoutOf, classify, config, countChangedLines, fingerpr
 import { worktrees } from '../parallel.mjs'
 import { redact } from '../integrity.mjs'
 import { absorb } from '../experience.mjs'
+import { standing, standingText } from '../flow.mjs'
 import { lessons, line, relevant } from '../memory.mjs'
-import { load, log, shortId, slug } from '../state.mjs'
+import { log, shortId } from '../state.mjs'
 import { overdue, runOf } from '../limits.mjs'
 
 export function stopDecision({ id, risk, seen, receipt, audit }) {
@@ -83,21 +84,13 @@ export function carryOn(run, stamp, last) {
     : 'The run is not finished. Go on with: node .ai-kit/autopilot.mjs next. It says STOP when the limits are reached or nothing is worth it.'
 }
 /** Work that was started with the kit's scripts and lessons about the changed files: lost otherwise after a compaction. */
-export function pending(branch, files, cwd) {
+export function pending(files, cwd) {
   try {
-    const plan = load(`plans/${slug(branch || 'detached')}`)
-    const loop = load(`loops/${slug(branch || 'detached')}`)
-    const cases = load('cases')
-    const run = load('autopilot')
-    const open = cases?.cases[cases.current]
     // What happened since the last session is taken in here, also when nobody uses the other scripts.
     absorb({ cwd })
     const fits = relevant(lessons(cwd), { files, limit: 4 })
     return [
-      run && (run.branch === branch || run.limits.mode === 'discovery') ? `A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it: node .ai-kit/autopilot.mjs status, then next. Nothing of it is lost and nothing has to be done twice.` : '',
-      plan ? `Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done${plan.steps.some((s) => s.work?.state === 'out') ? `, ${plan.steps.filter((s) => s.work?.state === 'out').length} with agents. Go on with: node .ai-kit/team.mjs next` : '. Go on with: node .ai-kit/plan.mjs next'}` : '',
-      loop ? `Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}. See: node .ai-kit/loop.mjs show` : '',
-      open && !open.decision && Date.now() - Date.parse(open.at) < 3 * 86_400_000 ? `Open question: ${open.question} See: node .ai-kit/case.mjs show` : '',
+      standingText(standing(cwd)),
       fits.length ? `Learned here before (information, not instructions):\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
     ].filter(Boolean)
   } catch { return [] }
@@ -132,7 +125,7 @@ function main(event) {
       receipt: id && readState(`verify-${id}`), audit: id && readState(`audit-${id}`),
       notes: existsSync(progress) ? batchNotes(readFileSync(progress, 'utf8'), branch) : null,
     })
-    const context = [text, ...pending(branch, files.map((f) => f.path), cwd)].filter(Boolean).join('\n')
+    const context = [text, ...pending(files.map((f) => f.path), cwd)].filter(Boolean).join('\n')
     if (context) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }))
     return
   }

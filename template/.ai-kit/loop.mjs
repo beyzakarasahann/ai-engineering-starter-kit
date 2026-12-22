@@ -168,7 +168,7 @@ export function main(argv, cwd = ROOT) {
   }
   if (command === 'end') {
     const top = best(loop)
-    log('loops', { goal: loop.goal, rounds: loop.rounds.length - 1, from: loop.rounds[0].score, to: top?.score ?? null, met: verdict(loop).why === 'the criteria are met', ...(loop.score && top?.n ? { helped: top.note, because: top.because, useless: loop.rounds.filter((r) => r.n && r !== top && !(r.score !== null && gained(r.score, loop.rounds[0].score, loop))).map((r) => r.note).slice(0, 5) } : { useless: loop.rounds.filter((r) => r.n && r !== top).map((r) => r.note).slice(0, 5) }), ...(loop.scope?.length ? { scope: loop.scope } : {}), minutes: Math.round((Date.now() - Date.parse(loop.rounds[0].at)) / 60_000) }, cwd)
+    log('loops', { goal: loop.goal, branch, rounds: loop.rounds.length - 1, from: loop.rounds[0].score, to: top?.score ?? null, met: verdict(loop).why === 'the criteria are met', ...(loop.score && top?.n ? { helped: top.note, because: top.because, useless: loop.rounds.filter((r) => r.n && r !== top && !(r.score !== null && gained(r.score, loop.rounds[0].score, loop))).map((r) => r.note).slice(0, 5) } : { useless: loop.rounds.filter((r) => r.n && r !== top).map((r) => r.note).slice(0, 5) }), ...(loop.scope?.length ? { scope: loop.scope } : {}), minutes: Math.round((Date.now() - Date.parse(loop.rounds[0].at)) / 60_000) }, cwd)
     for (const r of loop.rounds) if (r !== top) git(['update-ref', '-d', `refs/ai-kit/loop/${slug(loop.branch)}/${r.n}`], { cwd, allowFail: true })
     save(name, null, cwd)
     return `${show(loop)}\nended`

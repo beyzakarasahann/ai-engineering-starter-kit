@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+// One way through the other scripts, for any piece of work. "begin" looks up what is known, says how much thinking it
+// deserves and which of the scripts it needs, and which not. "done" asks whether all of them came to an end, and hands
+// the outcome to the same records that a run of autopilot.mjs writes, so that everyday work teaches as much as a run.
+// It judges no quality and permits nothing: that stays with verify.mjs, the auditor, the guard hook and the owner.
+//   node .ai-kit/flow.mjs                     where everything on this branch stands, and the one next step
+//   node .ai-kit/flow.mjs begin "<the task>" | <entry id> [--kind bug] [--files a,b] [--effort 1-5] [--impact 1-5] [--risk low|medium|high]
+//   node .ai-kit/flow.mjs draft               the beginning of a plan for it, for plan.mjs set
+//   node .ai-kit/flow.mjs failed --did "<approach>" --why "<what was printed>" [--type limit|dependency|size|gate|criterion|checks]
+//   node .ai-kit/flow.mjs done --did "<approach>" [--skills a,b] [--helped id] [--misled id]
+//   node .ai-kit/flow.mjs drop --why "..."    it is not done; the reason is kept
+import { KIND_NAMES, choose, decide, factsOf, methodOf, prompt, specification, survey } from './discover.mjs'
+import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
+import { redact } from './integrity.mjs'
+import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
+import { lessons, line, relevant, used } from './memory.mjs'
+import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, unsettled } from './reason.mjs'
+import { skillLines } from './skills.mjs'
+import { cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
+import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
+
+const workOf = (cwd) => `work/${slug(currentBranch(cwd))}`
+const bare = (files) => (files ?? []).map((f) => f.replace(/^new:/, ''))
+const loopAt = (l) => l?.rounds[0]?.at ?? ''
+
+/** What is being worked on here: the open task of a run, or what "begin" noted. */
+export function current(cwd = ROOT) {
+  const run = load('autopilot', null, cwd)
+  const task = run?.branch === currentBranch(cwd) && run.tasks.find((t) => t.id === run.open)
+  return task ? { ...task, run: true } : load(workOf(cwd), null, cwd)
+}
+/** Which scripts this task needs, with the command. Most need none of them, and then nothing is said. */
+export function route(f, level) {
+  const parts = groups(bare(f.files)).length
+  const quoted = f.title.replace(/["`$\\]/g, '').slice(0, 80)
+  return [
+    methodOf(f.kind) === 'measure' ? `Measured: before the first change \`node .ai-kit/loop.mjs start "${quoted}" --score "<command that prints a number>" --better lower${f.files.length ? ` --scope "${bare(f.files).join(',')}"` : ''}\`; "end" it when it says STOP. Without a gain nothing is kept.` : '',
+    f.effort >= 4 || (level !== 'direct' && f.effort === 3 && parts > 1) ? 'In steps: once the way is decided, `node .ai-kit/flow.mjs draft` prints the beginning of a plan. `plan.mjs set` then says whether agents are worth it, by time and tokens.' : '',
+  ].filter(Boolean)
+}
+/** Folders stand for parts of the product; a test belongs to what it tests. Only a first guess for "does it have parts". */
+const groups = (files) => [...new Set(files.filter((p) => !isTest(p)).map((p) => p.split('/').slice(0, -1).join('/')))]
+
+/** Everything begun for this work that did not come to an end. Asked before it counts as done, by a run too. */
+export function unfinished(w, cwd = ROOT) {
+  const out = []
+  const branch = slug(currentBranch(cwd))
+  const plan = load(`plans/${branch}`, null, cwd)
+  const loop = load(`loops/${branch}`, null, cwd)
+  if (outOf(plan).length) out.push(`agents still work on step ${outOf(plan).join(', ')}: node .ai-kit/team.mjs collect, or cancel what is not needed`)
+  else if (plan?.started > w.started) out.push(`the plan made for this is not finished (${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps): node .ai-kit/plan.mjs ${plan.steps.every((s) => s.finished) ? 'finish' : 'next'}, or "drop" it if another way was taken`)
+  if (loopAt(loop) > w.started) out.push('the loop that measures this is open: node .ai-kit/loop.mjs show, then "end"')
+  const thought = decisionOf(w.id, cwd)
+  if (thought && thought.level !== 'direct' && !thought.settled) out.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${w.id}`)
+  if (thought?.settled && chosenOf(thought)?.kind === 'nothing') out.push(`it was decided to do nothing: "${w.run ? 'skip" the task' : 'drop" it'} with that reason, or decide again`)
+  return out
+}
+/** What the plan and the loop of this work came to. They are closed by now, so it comes from their records. */
+export function outcome(w, cwd = ROOT) {
+  const branch = currentBranch(cwd)
+  const mine = (name) => readLog(name, cwd).filter((x) => x.branch === branch && x.at > w.started).at(-1)
+  const [plan, loop] = [mine('plans'), mine('loops')]
+  const open = load(`plans/${slug(branch)}`, null, cwd)
+  const team = open?.started > w.started ? summary(open) : plan?.team
+  return {
+    ...(team ? { team } : {}), ...(plan ? { plan: { steps: plan.steps, revisions: plan.revisions, retries: plan.retries } } : {}),
+    ...(loop ? { measured: { goal: loop.goal, from: loop.from, to: loop.to, rounds: loop.rounds, gain: loop.from === null ? null : !!loop.helped } } : {}),
+  }
+}
+/** The approach at hand was measured and brought nothing. What an earlier attempt measured says nothing about it. */
+export function noGain(w, cwd = ROOT) {
+  const { measured: m } = outcome({ ...w, started: w.attempts?.findLast((a) => a.failed && a.at)?.at ?? w.started }, cwd)
+  return m?.gain === false ? `measured, and nothing was better than before (${m.goal}: ${m.from} -> ${m.to ?? '-'})` : null
+}
+/** The decision behind a task, short, for whoever learns from it later. */
+export function thoughtOf(id, cwd = ROOT) {
+  const item = decisionOf(id, cwd)
+  // After a failure the decision is open again; what was thought then is what there is to learn from.
+  const d = (item?.rounds.at(-1) ?? item?.earlier?.at(-1))?.draft
+  return { level: item?.level, ...(d ? { choice: d.options.find((o) => o.name === d.choice).how, because: d.because, cause: d.cause, despite: item.settled?.despite, assumptions: d.assumptions.map(({ text, state, matters }) => ({ text, state, matters })) } : {}) }
+}
+
+/**
+ * All that is open here, the innermost first: what has to end before the rest can go on. The first is the next step.
+ * @returns {{text, next}[]}
+ */
+export function standing(cwd = ROOT, now = Date.now()) {
+  const out = []
+  const add = (text, next) => out.push({ text, next })
+  const recent = (at) => now - Date.parse(at) < 3 * 86_400_000
+  const branch = currentBranch(cwd)
+  const run = load('autopilot', null, cwd)
+  const inRun = run && (run.branch === branch || run.limits.mode === 'discovery')
+  const w = current(cwd)
+  const cases = load('cases', null, cwd)
+  const question = cases?.cases[cases.current]
+  if (question && !question.decision && recent(question.at)) add(`Open question: ${question.question}`, 'node .ai-kit/case.mjs show')
+  const thought = unsettled(cwd)
+  if (thought && (thought.key === w?.id || recent(thought.at))) add(`Open decision (${thought.level}): ${thought.question}`, `node .ai-kit/reason.mjs show ${thought.key}`)
+  const loop = load(`loops/${slug(branch)}`, null, cwd)
+  if (loop) add(`Improvement loop on this branch: ${loop.goal}, round ${loop.rounds.length - 1}`, 'node .ai-kit/loop.mjs show')
+  const plan = load(`plans/${slug(branch)}`, null, cwd)
+  if (plan) add(`Plan on this branch: ${plan.goal} - ${plan.steps.filter((s) => s.finished).length} of ${plan.steps.length} steps done${outOf(plan).length ? `, ${outOf(plan).length} with agents` : ''}`, outOf(plan).length || plan.team?.agents ? 'node .ai-kit/team.mjs next' : 'node .ai-kit/plan.mjs next')
+  const trial = load('experiment', null, cwd)
+  if (trial) add(`Experiment: ${trial.objective}, ${trial.jobs.filter((j) => j.result).length} of ${trial.jobs.length} jobs done`, 'node .ai-kit/experiment.mjs show')
+  if (w && !w.run) add(`Work on this branch: ${w.title}${w.attempts.length ? `, ${w.attempts.length} approach(es) failed` : ''}`, 'node .ai-kit/flow.mjs done --did "..."')
+  if (inRun) add(`A run of the skill autopilot is open here (${run.limits.mode}${run.goal ? `, goal: ${run.goal}` : ''}): ${run.tasks.filter((t) => t.state === 'done').length} tasks done${run.halted ? ', HALTED by the owner' : run.open ? `, ${run.open} is open` : ''}. If this session works on it, nothing of it is lost and nothing has to be done twice`, `node .ai-kit/autopilot.mjs ${run.halted ? 'report' : 'status, then next'}`)
+  return out
+}
+export const standingText = (open) => [...open.map((x) => `${x.text}. ${x === open[0] ? 'Go on with' : 'After that'}: ${x.next}`)].join('\n')
+
+/** What git knows about the work since it began: committed or not. */
+function changes(w, cwd) {
+  const commits = git(['rev-list', '--no-merges', '--reverse', `${w.from}..HEAD`], { cwd, allowFail: true }).split('\n').filter(Boolean)
+  const rows = git(['diff', '--numstat', '--no-renames', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean).map((l) => l.split('\t'))
+  return { commits, files: rows.map((r) => r[2]), lines: rows.filter(([, , f]) => !isTest(f)).reduce((n, [a, b]) => n + (Number(a) || 0) + (Number(b) || 0), 0) }
+}
+/** A plan to be filled in. Files that belong together are one step; whoever writes it knows better and may cut otherwise. */
+function draft(w, cwd, c) {
+  const f = teamFacts(cwd, c)
+  const files = w.files ?? []
+  const sets = []
+  for (const file of files) {
+    const near = sets.filter((s) => s.some((g) => conflict({ files: [g] }, { files: [file] }, f)))
+    for (const s of near) sets.splice(sets.indexOf(s), 1)
+    sets.push([...near.flat(), file])
+  }
+  const thought = decisionOf(w.id, cwd)
+  const chosen = chosenOf(thought)
+  const criteria = (w.criteria ?? []).map(({ text, check, manual }) => ({ text, ...(check ? { check } : manual ? { manual } : { check: '' }) }))
+  return JSON.stringify({
+    goal: w.title, urgency: 'normal', criteria: criteria.length ? criteria : [{ text: '', check: '' }],
+    steps: (sets.length ? sets : [[]]).map((s, i) => ({ id: i + 1, do: '', files: s, check: '', effort: Math.max(1, (w.effort ?? 2) - (sets.length > 1 ? 1 : 0)), ...(chosen ? { needs: chosen.how } : {}) })),
+    assumptions: doubts(thought).map((a) => a.text), notDoing: w.notDoing ?? [],
+  }, null, 1)
+}
+
+function begin(o, cwd, c) {
+  if (load('autopilot', null, cwd)) throw new Error('a run is open and chooses its tasks itself: node .ai-kit/autopilot.mjs next')
+  const now = load(workOf(cwd), null, cwd)
+  if (now) throw new Error(`open on this branch: ${now.title}. First "done" or "drop"`)
+  const said = o._.join(' ').trim()
+  if (!said) throw new Error('begin "<the task>", or the id of an entry of discover.mjs')
+  const s = survey({ c })
+  const entry = s.list.find((x) => x.id === said)
+  if (!entry && /^[0-9a-f]{8}$/.test(said)) throw new Error(`no open entry ${said}`)
+  for (const k of ['effort', 'impact']) if (o[k] !== undefined && !/^[1-5]$/.test(o[k])) throw new Error(`--${k} is 1 to 5`)
+  if (o.risk !== undefined && !['low', 'medium', 'high'].includes(o.risk)) throw new Error('--risk is low, medium or high')
+  if (o.kind !== undefined && !KIND_NAMES.includes(o.kind)) throw new Error(`--kind is one of ${KIND_NAMES.join(', ')}`)
+  let x = entry
+  if (!x) {
+    const files = (o.files ?? '').split(',').map((f) => f.trim()).filter(Boolean)
+    // What the files say about the risk holds; words can only raise it.
+    const seen = files.length ? classify(bare(files).map((path) => ({ path, status: 'M' })), 0, c).level : 'low'
+    const order = ['none', 'low', 'medium', 'high']
+    const title = redact(said).replace(/\s+/g, ' ').slice(0, 160)
+    x = { id: shortId(`${title}\0${Date.now()}`), kind: o.kind ?? 'task', title, files, items: [], risk: order[Math.max(1, order.indexOf(seen), order.indexOf(o.risk ?? 'low'))], rated: { effort: Number(o.effort ?? 2), impact: Number(o.impact ?? 3) } }
+  }
+  const f = factsOf(x, s)
+  const thinking = assess(f, c)
+  const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c })
+  const item = deliberate({ key: x.id, question: x.title, files: x.files, ...thinking }, cwd)
+  const spec = entry ? specification(x, s) : null
+  save(workOf(cwd), { id: x.id, title: x.title, kind: x.kind, files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  used(known.map((l) => l.id), 'given', cwd)
+  const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
+  return [
+    ...(entry ? [prompt(x, { ...s, begun: true })] : [`${x.title} (${x.id}), ${x.risk} risk${x.files.length ? '' : '. No --files: what history and lessons say about places is missing'}`, ...known.map((l) => `lesson ${line(l, c)}`), ...past, ...skillLines(f, thinking.level)]),
+    instructions(item, c), ...route(f, item.level),
+    `At the end: node .ai-kit/flow.mjs done --did "<the approach in one sentence>"${known.length ? '; a lesson that helped or led you astray: --helped <id>, --misled <id>' : ''}. An approach that failed: node .ai-kit/flow.mjs failed`,
+  ].join('\n')
+}
+
+export function main(argv, cwd = ROOT, c = config()) {
+  const [command, ...rest] = argv
+  const o = options(rest)
+  if (!command) {
+    const open = standing(cwd)
+    if (open.length) return standingText(open)
+    const s = survey({ c })
+    const next = choose(s.list, { count: 3 })
+    return `nothing is open here.\n${next.length ? `Worth doing next:\n${next.map((x) => `- ${x.id} ${x.title}${x.state === 'accepted' ? ', accepted by the owner' : ` (${x.risk} risk)`}`).join('\n')}\nBegin one, or something else: node .ai-kit/flow.mjs begin <id> | "<the task>"` : 'The list is empty: node .ai-kit/discover.mjs look'}`
+  }
+  if (command === 'begin') return begin(o, cwd, c)
+  const w = current(cwd)
+  if (!['draft', 'failed', 'done', 'drop'].includes(command)) throw new Error('commands: (none), begin, draft, failed, done, drop')
+  if (!w) throw new Error('nothing was begun on this branch')
+  if (command === 'draft') return draft(w, cwd, c)
+  if (w.run) throw new Error(`this is the task of a run: node .ai-kit/autopilot.mjs ${command === 'drop' ? 'skip' : 'done'} ${w.id}`)
+  const say = (t) => redact(t).replace(/\s+/g, ' ').trim().slice(0, 300)
+  const close = (state, why, more = {}) => {
+    const { commits, files, lines } = changes(w, cwd)
+    if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
+    log('attempts', { by: 'session', id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...outcome(w, cwd), ...more, ...thoughtOf(w.id, cwd) }, cwd)
+    save(workOf(cwd), null, cwd)
+    return absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
+  }
+  if (command === 'drop') {
+    if (!o.why) throw new Error('--why: the next attempt learns from it')
+    const left = unfinished({ ...w, id: '' }, cwd)
+    if (left.length) return { text: `not yet:\n${left.map((x) => `- ${x}`).join('\n')}`, code: 1 }
+    return [`dropped: ${w.title}. The code stays as it is`, ...close(w.attempts.length ? 'blocked' : 'rejected', say(o.why))].join('\n')
+  }
+  if (!o.did) throw new Error('--did: the approach in one sentence, so that the next one can learn from it')
+  if (command === 'failed') {
+    if (!o.why) throw new Error('--why: what was printed or seen')
+    if (o.type !== undefined && !STRATEGY[o.type]) throw new Error(`--type is one of ${Object.keys(STRATEGY).join(', ')}`)
+    const tried = { at: new Date().toISOString(), did: say(o.did), failed: say(o.why), type: o.type ?? 'other' }
+    const before = recall({ id: w.id, files: w.files, kind: w.kind, ...tried }, readLog('attempts', cwd))
+    const thought = rethink(w.id, { ...tried, before }, cwd)
+    save(workOf(cwd), { ...w, attempts: [...w.attempts, tried] }, cwd)
+    return [recallText(before), instructions(thought, c)].filter(Boolean).join('\n\n')
+  }
+  const names = (t) => (t ?? '').split(',').map((n) => n.trim()).filter(Boolean)
+  for (const what of ['helped', 'misled']) { const strange = names(o[what]).filter((i) => !w.lessons.includes(i)); if (strange.length) throw new Error(`--${what}: this work was not given ${strange.join(', ')}`) }
+  const todo = unfinished(w, cwd)
+  const came = outcome(w, cwd)
+  const useless = noGain(w, cwd)
+  if (useless) todo.push(`${useless}: take the change back and "drop" it, or measure another idea`)
+  const { id } = snapshot({ cwd })
+  const checked = id ? readState(`verify-${id}`)?.result : 'nothing to check'
+  if (!['passed', 'quick', 'nothing to check'].includes(checked)) todo.push(`${checked ? `the checks on this content: ${checked}` : 'nothing was checked on this content'}: node .ai-kit/verify.mjs --quick`)
+  if (todo.length) return { text: `not done yet:\n${todo.map((x) => `- ${x}`).join('\n')}`, code: 1 }
+  for (const what of ['helped', 'misled']) used(names(o[what]), what, cwd)
+  w.attempts.push({ did: say(o.did) })
+  const learned = close('done', undefined, { skills: names(o.skills), checked })
+  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : ''}`, ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
+}
+if (isMain(import.meta.url)) cli((argv) => main(argv))

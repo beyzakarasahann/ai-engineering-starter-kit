@@ -200,19 +200,25 @@ export function snapshot(options = {}) {
 }
 export const needsAudit = (risk, c = config()) => c.audit.required && (risk.level === 'medium' || risk.level === 'high')
 
+const commons = new Map()
+/** The .git folder that all checkouts share. It does not move while a script runs, and a session start asks two dozen times. */
+export function commonDir(cwd = ROOT) {
+  if (!commons.has(cwd)) commons.set(cwd, resolve(cwd, git(['rev-parse', '--git-common-dir'], { cwd }).trim()))
+  return commons.get(cwd)
+}
 /**
  * The checkout a hook is asked about. Hook commands stay with the folder the session started in, also
  * after it moved into a worktree; the input's cwd says where the work is. Another repository is not ours.
  */
 export function checkoutOf(cwd, root = ROOT) {
   if (!cwd || !existsSync(cwd)) return root
-  const common = (dir) => realpathSync(resolve(dir, git(['rev-parse', '--git-common-dir'], { cwd: dir }).trim()))
+  const common = (dir) => realpathSync(commonDir(dir))
   try { return common(cwd) === common(root) ? git(['rev-parse', '--show-toplevel'], { cwd }).trim() : root } catch { return root }
 }
 /** Receipts live inside .git: never committed, and closed to agent edits by the guard. */
 export const RECEIPTS = 'ai-kit-receipts'
 export function stateDir(cwd = ROOT) {
-  const dir = resolve(cwd, git(['rev-parse', '--git-common-dir'], { cwd }).trim(), RECEIPTS)
+  const dir = join(commonDir(cwd), RECEIPTS)
   mkdirSync(dir, { recursive: true })
   return dir
 }

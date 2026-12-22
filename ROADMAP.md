@@ -65,6 +65,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Creative Product Reasoning (phase 3) | `basis` in `backlog.mjs`, questions in `perspectives.mjs` | an original idea that an owner wanted |
 | Strategy and Skill Selection (phase 3) | `skillsFor` | sessions that load what was named, and nothing else |
 | Failure-Aware Reasoning (phase 3) | `failed` in `reason.mjs`, `failureOf` in `autopilot.mjs` | a live task whose second, different approach succeeds |
+| Integrated Autonomous Engineering (phase 8) | `flow.mjs` | a session that takes this way by itself; some weeks of everyday work in a real product; a comparison with and without |
 
 | Adaptive Orchestration, Task Scheduling, Parallel Execution (phase 7) | `size`, `schedule` in `team.mjs` | one comparison was made, see below: four plans, one repository. Larger plans, and the tokens of the coordinator, are not measured |
 | Dynamic Specialization, Context Isolation (phase 7) | `roles.mjs` | whether a role changes a result; a step whose agent lacked something it was not told |
@@ -189,7 +190,24 @@ The results are part of the kit: blocks with `~~~` and decorators in `where.mjs`
 
 **What followed for the decision.** `team.mjs size` now weighs time against tokens: 52,000 for each agent that reads itself in and 6,300 for a unit of work, both from the sums above. A plan like the four measured ones (two steps of middle size) comes out as about a third shorter for half as many tokens again: alone normally, together at `urgency: high`. Larger steps are shared out also without hurry, and with `low` nothing is, for speed. These start values rest on four plans of one repository; how well they predict has not been tried on a plan that was not used for them.
 
-Phase 8 is not begun. For it: `team.mjs status --json` (steps, dependencies, owners, results, limits) and `record --json`, beside `discover.mjs next --json` and `experiment.mjs jobs --json`.
+**The review of what came after `deeff81`**, by an independent agent, refused it once: a coverage limit that sank could hide behind a lower one of the same name in another scope, which made that gate weaker than before, and the cost of a failed agent disappeared when its step was reworded. Both are repaired, each with a test. Its five smaller notes are closed too, without tests of their own. Nobody has looked at the repairs again. The review only read `experiment.mjs enter`, `compare.mjs`, `case.mjs` and `where.mjs`, and did not look at the guard or the installer.
+
+With that, phase 7 is complete as far as it was asked for. Not seen yet: the light model, a second agent after a failure, agents inside a run of `autopilot`, and the guard with live agents.
+
+### Phase 8, what was tried
+**What was missing.** The parts knew of each other only inside a run of `autopilot`. Everyday work got no assessment, taught nothing (`attempts.jsonl` was written by runs alone) and could be called done with an open loop or plan; a plan that was finished before its task lost what its agents had cost; a measurement was not part of the outcome; a session start did not name open decisions and experiments, and gave three next steps at once. `flow.mjs` closes these, and `autopilot.mjs` uses its functions, so there is one set of rules for both.
+
+**Two real pieces of work** on a clone of this kit, with the kit installed there, by the session that wrote phase 8. An entry of the backlog: an export that nobody used, begun, refused once because nothing was checked, done. Then "make the session start faster": the way named a measurement, the loop found 306 ms, the script had asked git the same question 26 times; asked once per folder it is 172 ms (median of three times nine starts on one machine). `done` refused while the loop was open. The next task of that kind was shown what had helped. Both changes are part of this repository.
+
+Seen only in tests: a failed approach that raises the thinking and is shown to the next task, a draft that is filled in, a measurement without a gain.
+
+What this does not show: a new session that uses `flow.mjs` because `CLAUDE.md` names it; whether the assessment is right for work of a real product; whether anybody works better with it than without. Nobody else has reviewed phase 8 yet.
+
+Limits that do not block:
+- A task named in words has the effort and kind that the agent gives it, 2 and `task` when it says nothing. Failures of the kind `task` say little about a kind of work.
+- One piece of work per branch.
+- `draft` guesses parts from imports and history. It leaves what to do and how to check it empty, and `plan.mjs` refuses it like that.
+- Expected and real cost of a plan are kept side by side in `plans.jsonl`. Nothing corrects the estimates by them yet, except the tokens per agent.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

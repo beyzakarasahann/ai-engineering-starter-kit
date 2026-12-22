@@ -1,0 +1,2 @@
+### Every piece of work
+`node .ai-kit/flow.mjs begin "<the task>" --files a,b` on its branch, unless it is done in a few minutes: it shows what was learned here, how much thinking the task deserves, and which of plan, measurement and agents it needs, mostly none. `flow.mjs done --did "..."` at the end, `flow.mjs failed` when an approach did not work. `flow.mjs` alone says what is open and what comes next.

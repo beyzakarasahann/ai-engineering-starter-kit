@@ -3,13 +3,13 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { ROOT, git } from './lib.mjs'
+import { dirname, join } from 'node:path'
+import { ROOT, commonDir, git } from './lib.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
 import { barredCommand } from './limits.mjs'
 
 const KEEP = 2000
-export const learningDir = (cwd = ROOT) => resolve(cwd, git(['rev-parse', '--git-common-dir'], { cwd }).trim(), 'ai-kit-learning')
+export const learningDir = (cwd = ROOT) => join(commonDir(cwd), 'ai-kit-learning')
 export const shortId = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8)
 export const today = () => new Date().toISOString().slice(0, 10)
 export const daysSince = (date, now = Date.now()) => Math.floor((now - Date.parse(date)) / 86_400_000)

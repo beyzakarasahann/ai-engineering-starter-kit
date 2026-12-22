@@ -253,7 +253,6 @@ const FAILS = {
   blocked: { again: true, what: 'It says what was missing. Add that, or do it yourself; the same words again bring the same answer.' },
   check: { again: true, what: 'Find out why before anybody tries again. The same agent still knows its work.' },
 }
-export const failureKind = (type) => FAILS[type]
 
 const planOf = (cwd) => { const name = `plans/${slug(currentBranch(cwd))}`; return { name, p: load(name, null, cwd) } }
 const stepOf = (p, id) => p.steps.find((x) => String(x.id) === String(id))
