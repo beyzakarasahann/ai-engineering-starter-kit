@@ -150,8 +150,7 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
 export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.at.replace(/:\d+$/, '')))).size)]
 
-/** How an entry is known, from strongest to weakest. Read from its evidence, not from what somebody calls it. */
-export const GRADES = ['reproduced', 'observed', 'code-supported', 'inferred', 'speculative']
+/** How an entry is known: reproduced, observed, code-supported, inferred or speculative. Read from its evidence, not from what somebody calls it. */
 export function gradeOf(x) {
   if (!x.idea) return 'code-supported'
   const basis = basisOf(x.idea)
