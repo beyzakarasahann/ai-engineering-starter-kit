@@ -162,10 +162,14 @@ export function barredShare(file, root, agent, c = config()) {
     const claims = readLog('claims', root)
     const holder = claims.find((x) => x.token === step.work.token)?.agent
     if (holder ? holder !== agent : claims.some((x) => x.agent === agent && handed(plan).some((s) => s.work.token === x.token))) return `this is the checkout of another agent, for step ${step.id}`
-    if (!holder) log('claims', { token: step.work.token, agent }, root)
   }
   if (step && classify([{ path: file, status: 'M' }], 0, c).level === 'high') return 'it is high risk, which stays with the session that gave you this work'
-  if (step) return outside(step, file) && (!isTest(file, c) || handed(plan).some((s) => s !== step && !outside(s, file))) ? `it is not part of step ${step.id}. Say so under "blocked" if the step cannot do without it` : null
+  if (step) {
+    const why = outside(step, file) && (!isTest(file, c) || handed(plan).some((s) => s !== step && !outside(s, file))) ? `it is not part of step ${step.id}. Say so under "blocked" if the step cannot do without it` : null
+    // Only an edit that is allowed claims the checkout: a mistake must not take it from its agent.
+    if (!why && agent && !readLog('claims', root).some((x) => x.token === step.work.token)) log('claims', { token: step.work.token, agent }, root)
+    return why
+  }
   const mine = handed(plan)
   if (agent && mine.length) return 'an agent works in the checkout it was given, not here'
   const taken = mine.find((s) => !outside(s, file))

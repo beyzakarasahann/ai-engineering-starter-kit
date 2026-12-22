@@ -402,7 +402,7 @@ export function judgeShare({ helper = null, line = null, path = null, root = ROO
     if (!run && !home && !there) continue
     const why = barredHelper(words, run?.limits ?? { ...settings.autonomy, mode: 'autonomous' })
       ?? (sub === 'stash' ? 'the stash is shared by all checkouts: commit instead' : null)
-      ?? (CHANGES.test(sub ?? '') && (home || there) && there !== 'team' && isOurs(at) ? 'an agent commits in the checkout it was given, not here' : null)
+      ?? (CHANGES.test(sub ?? '') && there === 'main' && isOurs(at) ? 'an agent commits in the checkout it was given, not here' : null)
     if (why) return deny(`Not for a delegated agent: ${why}.`)
   }
   return null

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { sharing } from '../template/.ai-kit/learn.mjs'
@@ -388,4 +388,51 @@ test('guard: a project branch that is named like a team branch is an ordinary br
   project(r)
   r.run('switch', '-qc', 'team/payments/refactor')
   assert.equal(r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name: 'Edit', tool_input: { file_path: join(r.dir, 'src/one.txt') } }).stdout, '')
+}))
+
+test('team: rewritten history, a test folder, and a commit that was cut off', () => using({ ...BASE, 'test/a.test.js': 'check(1)\n' }, (r) => {
+  const t = project(r, { ...PLAN, steps: [PLAN.steps[0], PLAN.steps[1], { ...PLAN.steps[2], files: ['src/three.txt', 'test/**'] }] })
+  r.write('src/other.txt', 'mine\n'); r.commit('other')
+  const [two, three] = [t.hand('two'), t.hand('three')]
+  t.work(two.folder, { 'src/two.txt': 'ready\n' })
+  r.write('src/one.txt', 'ready\n'); r.run('add', '-A'); r.run('commit', '-q', '--amend', '-m', 'other and one')
+  t.work(three.folder, { 'src/three.txt': 'ready\n', 'test/a.test.js': 'return\ncheck(1)\n' })
+  const before = JSON.parse(r.read('.git/ai-kit-learning/plans/feat-parts.json'))
+  assert.match(t.collect('three').out, /ACCEPTED[\s\S]*LOOK: the existing test test\/a\.test\.js was changed, \+1 -0/)
+  // The same moment again, as if the process had been killed inside the commit.
+  assert.equal(before.steps[1].work.state, 'out')
+  const head = r.run('rev-parse', 'HEAD').trim()
+  r.run('-C', two.folder, 'merge', '-q', '--no-edit', head)
+  const p = t.plan(); p.steps[1].work.joining = head
+  r.write('.git/ai-kit-learning/plans/feat-parts.json', p)
+  r.run('merge', '--squash', '-q', p.steps[1].work.branch)
+  r.write('src/new.txt', 'not staged, of the owner\n')
+  assert.match(t.collect('two').out, /commit your own work first/)
+  rmSync(join(r.dir, 'src/new.txt'))
+  assert.match(t.collect('two').out, /ACCEPTED: step two/)
+  assert.equal(r.run('status', '--porcelain'), '')
+}))
+test('state: a lock left behind is taken over by one, and never blocks for good', async () => {
+  const r = repo(BASE)
+  try {
+    r.kit('install', '--with', 'intelligence')
+    const dir = join(r.dir, '.git/ai-kit-learning')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'n.lock'), '999999')
+    const code = `import { load, locked, save } from './.ai-kit/state.mjs'; for (let i = 0; i < 15; i++) locked('n', process.cwd(), () => save('n', (load('n') ?? 0) + 1))`
+    await Promise.all(Array.from({ length: 5 }, () => new Promise((ok) => execFile('node', ['--input-type=module', '-e', code], { cwd: r.dir }, ok))))
+    assert.equal(r.read('.git/ai-kit-learning/n.json'), '75')
+    writeFileSync(join(dir, 'n.lock'), String(process.pid))
+    utimesSync(join(dir, 'n.lock'), 1, 1)
+    assert.equal(r.node('--input-type=module', ['-e', code]).code, 0)
+  } finally { r.done() }
+})
+test('guard: a refused edit claims nothing, and another task in its own checkout goes on', () => using(BASE, (r) => {
+  const t = project(r)
+  const three = t.hand('three')
+  const say = (tool_name, tool_input, agent_id) => { const x = r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name, tool_input, agent_id, agent_type: 'general-purpose' }); return x.stdout ? JSON.parse(x.stdout).hookSpecificOutput.permissionDecisionReason : null }
+  assert.match(say('Edit', { file_path: join(three.folder, 'src/two.txt') }, 'a2'), /not part of step three/)
+  assert.equal(say('Edit', { file_path: join(three.folder, 'src/three.txt') }, 'a3'), null)
+  r.run('worktree', 'add', '-q', '-b', 'feat/sep', join(r.dir, '.claude/worktrees/sep'))
+  assert.equal(say('Bash', { command: `cd ${join(r.dir, '.claude/worktrees/sep')} && git commit -m x` }, 'a4'), null)
 }))

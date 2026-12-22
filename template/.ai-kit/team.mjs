@@ -194,7 +194,7 @@ const FAILS = {
   environment: { again: false, what: 'The checkout lacks something; another agent would lack it too. Do it here.' },
   conflict: { again: false, what: 'Whoever sees both sides joins them: you. The kept commits show what was meant.' },
   combination: { again: false, what: 'It works alone and not with the rest. Only you see the rest.' },
-  scope: { again: true, what: 'It changed files that were not its own. Say why it must not, or revise the plan when it has to.' },
+  scope: { again: true, what: 'It changed files that were not its own. Say why it must not. When it has to: revise the files of the step.' },
   nothing: { again: true, what: 'Nothing was made. The words were not clear enough: say what is missing.' },
   answer: { again: true, what: 'What it says has no place where it can be seen.' },
   blocked: { again: true, what: 'It says what was missing. Add that, or do it yourself; the same words again bring the same answer.' },
@@ -214,6 +214,8 @@ function change(name, cwd, work) {
     return out
   })
 }
+/** Changes that are not staged, or files git does not know. */
+const dirtyBeside = (cwd) => git(['status', '--porcelain'], { cwd }).split('\n').some((l) => l && (l[1] !== ' ' || l.startsWith('??')))
 const clean = (cwd) => !git(['status', '--porcelain'], { cwd }).trim()
 const read = (path) => { const raw = readFileSync(path === '-' ? 0 : path, 'utf8'); const m = /\{[\s\S]*\}/.exec(raw); try { return JSON.parse(m?.[0] ?? '') } catch { throw new Error('the result is not JSON. Ask the agent for the form at the end of its task') } }
 const texts = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => redact(x).replace(/\s+/g, ' ').trim().slice(0, 300)).slice(0, 8)
@@ -333,17 +335,20 @@ function judge(p, s, r, f, cwd, head) {
   const at = { cwd: w.folder }
   if (git(['branch', '--show-current'], at).trim() !== w.branch) return { type: 'scope', text: 'it left its branch' }
   // Not w.base: after an interrupted collect the work of others is in here already, and it is not this agent's.
-  const base = git(['merge-base', head, 'HEAD'], at).trim()
+  // And not the common commit when the coordinator rewrote history: that one lies before the agent began.
+  const common = git(['merge-base', head, 'HEAD'], { ...at, allowFail: true }).trim()
+  const base = !common || git(['merge-base', common, w.base], at).trim() === common ? w.base : common
   const files = git(['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean)
   if (!files.length) return { type: 'nothing', text: 'no change was committed' }
   const others = p.steps.filter((x) => x !== s)
   const foreign = files.filter((x) => !covers(s, x) && !(isTest(x, c) && !others.some((y) => covers(y, x))))
   if (foreign.length) return { type: 'scope', text: `changed ${foreign.slice(0, 6).join(', ')}` }
   // Lines taken out of a test that was there can turn a wrong result into a right one.
-  const lost = git(['diff', '--numstat', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean).map((l) => l.split('\t')).filter(([, gone, x]) => gone !== '0' && isTest(x, c)).map(([, , x]) => x)
-  const touched = lost.find((x) => !paths(s).includes(x))
-  if (touched) return { type: 'scope', text: `changed or removed lines of an existing test, ${touched}. New tests are fine; an old one has to be named in the files of the step` }
-  r.look = lost.map((x) => `lines of the existing test ${x} were changed`)
+  const old = new Set(git(['ls-tree', '-r', '--name-only', '-z', base], at).split('\0'))
+  const tests = git(['diff', '--numstat', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean).map((l) => l.split('\t')).filter(([, , x]) => isTest(x, c) && old.has(x))
+  const touched = tests.find(([, gone, x]) => gone !== '0' && !covers(s, x))?.[2]
+  if (touched) return { type: 'scope', text: `changed or removed lines of an existing test, ${touched}. New tests are fine; an old one has to be in the files of the step` }
+  r.look = tests.map(([added, gone, x]) => `the existing test ${x} was changed, +${added} -${gone}`)
   const hidden = files.find((x) => existsSync(join(cwd, x)) && !git(['ls-files', '--', x], { cwd }).trim())
   if (hidden) return { type: 'conflict', text: `${hidden} exists in your checkout, not under version control, and would be overwritten` }
   const shut = files.map((x) => [x, central(x, c) ? 'has one writer, the coordinator' : levelOf([x], c).level === 'high' ? 'high risk' : run ? barred(x, run.limits, c) : isGate(x, c) || isPrivate(x, c) ? 'closed to agents' : null]).find(([, why]) => why)
@@ -395,6 +400,9 @@ function collect(name, id, o, f, cwd) {
   const mine = (q) => { const t = stepOf(q, id); if (t?.work?.token !== token) throw new Error(`step ${id} was cancelled or collected meanwhile`); if (o.tokens !== undefined) t.work.tokens = Number(o.tokens); return t }
   const own = 'commit your own work first, or put it away: the result is joined with the last commit'
   let commit = reads ? null : joined(s, cwd)
+  // An earlier collect was stopped inside the commit: exactly its content is staged here, and nothing else changed.
+  if (!reads && !commit && s.work.joining === git(['rev-parse', 'HEAD'], { cwd }).trim() && !clean(cwd) && !dirtyBeside(cwd)
+    && git(['write-tree'], { cwd }).trim() === git(['rev-parse', '--verify', '--quiet', `${s.work.branch}^{tree}`], { cwd, allowFail: true }).trim()) git(['reset', '--merge', '--quiet'], { cwd })
   if (!reads && !r.blocked && !commit) {
     if (!clean(cwd)) throw new Error(own)
     if (there(s.work) && !clean(folder)) throw new Error(`not everything in ${folder} is committed. Ask its agent to commit or remove the rest`)
@@ -404,7 +412,7 @@ function collect(name, id, o, f, cwd) {
     const bad = commit ? null : judge(p, s, r, f, cwd, head)
     if (bad) {
       const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
-      return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${git(['merge-base', 'HEAD', kept], { cwd }).trim().slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now. The other steps go on.`}`, code: 1 }
+      return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${git(['merge-base', 'HEAD', kept], { cwd }).trim().slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now, also in other words; only a step with a new id is a new one. The other steps go on.`}`, code: 1 }
     }
     const done = change(name, cwd, (q) => {
       const t = mine(q)
@@ -413,8 +421,11 @@ function collect(name, id, o, f, cwd) {
         if (git(['rev-parse', 'HEAD'], { cwd }).trim() !== head) return null
         if (!clean(cwd)) throw new Error(own)
         const task = load('autopilot', null, cwd)?.open
+        t.work.joining = head
+        save(name, q, cwd)
         git(['merge', '--ff', '--squash', '--quiet', t.work.branch], { cwd, timeout: 300_000 })
-        try { git(['commit', '--quiet', '-F', '-'], { cwd, timeout: COMMIT, input: `${t.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${t.id} (${token})${task ? `\nTask: ${task}` : ''}\n` }) } catch (error) { git(['reset', '--merge', '--quiet'], { cwd }); throw error }
+        // Nothing left to add: the same content was committed here by hand.
+        if (!clean(cwd)) try { git(['commit', '--quiet', '-F', '-'], { cwd, timeout: COMMIT, input: `${t.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${t.id} (${token})${task ? `\nTask: ${task}` : ''}\n` }) } catch (error) { git(['reset', '--merge', '--quiet'], { cwd }); throw error }
         commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
       }
       t.result = r

@@ -2,7 +2,7 @@
 // is shared by all worktrees and is never committed. Lessons worth sharing go into the lessons file.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { ROOT, git } from './lib.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
@@ -40,12 +40,22 @@ export function locked(name, cwd, work) {
   for (const until = Date.now() + 20_000; ;) {
     try { writeFileSync(file, String(process.pid), { flag: 'wx' }); break } catch (error) { if (error.code !== 'EEXIST') throw error }
     let gone = false
+    let said = ''
     try {
-      const pid = Number(readFileSync(file, 'utf8'))
+      said = readFileSync(file, 'utf8')
+      const pid = Number(said)
       if (pid) try { process.kill(pid, 0) } catch (error) { gone = error.code === 'ESRCH' } else gone = Date.now() - statSync(file).mtimeMs > 10_000
+      // The number may belong to another program by now. Nothing here takes this long.
+      gone ||= Date.now() - statSync(file).mtimeMs > 30 * 60_000
     } catch { continue }
-    if (gone) { rmSync(file, { force: true }); continue }
-    if (Date.now() > until) throw new Error('another command is changing the same record. Try again when it is done')
+    if (gone) {
+      // Taken away under a name of its own. When somebody else was faster, this is their new lock, and it goes back.
+      const mine = `${file}.${process.pid}`
+      try { renameSync(file, mine); if (readFileSync(mine, 'utf8') !== said) linkSync(mine, file) } catch { /* taken or replaced meanwhile */ }
+      rmSync(mine, { force: true })
+      continue
+    }
+    if (Date.now() > until) throw new Error(`another command is changing the same record. Try again when it is done. If none runs: delete ${file}`)
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
   }
   held.add(file)
