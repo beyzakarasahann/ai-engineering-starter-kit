@@ -92,6 +92,14 @@ test('backlog: the same idea in other words is refused, also after it was reject
   assert.equal(twin({ title: 'Take back a purchase', problem: 'Somebody bought by mistake.', solution: 'A button.', files: [] }, on()), null)
   assert.ok(twin({ ...other, title: 'CSV export of all orders for tax' }, [{ ...other, id: 'x' }]))
 })
+test('two ideas about the same few things in a small product are two; the same one in other words is one', () => {
+  const since = { id: 'x', title: 'The list says since when each book is away, longest first', problem: 'the list names book and friend only, although the date is stored', solution: 'list prints the days since lending and sorts the oldest first', files: ['src/shelf.js'] }
+  assert.equal(twin({ title: 'Lending a book that is already away asks first', problem: 'the same book can be lent twice and then disappears twice with one back', solution: 'lend refuses a book that is away and says who has it', files: ['src/shelf.js'] }, [since]), null)
+  assert.ok(twin({ title: 'Show since when each book is away', problem: 'the list leaves out the date that is stored', solution: 'print the days since lending in the list', files: ['src/shelf.js'] }, [since]))
+})
+test('the purpose is read also when no empty line follows the heading', () => {
+  assert.match(profile(repo({ 'README.md': '# Shelf\nA command for people who lend books to friends.\n## Use\nx' }), { c: DEFAULTS }).purpose, /^A command for people who lend books to friends\.$/)
+})
 test('ranking: meaning before ease, proof and aims count, removing beats adding at equal gain', () => {
   const x = { value: 3, impact: 3, innovation: 2, technical: 2, effort: 2, risk: 'low', sure: 0.8, aligned: true }
   const w = (change) => worth({ ...x, ...change }, { weights: DEFAULTS.discovery.weights })

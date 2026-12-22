@@ -129,8 +129,9 @@ export function twin(x, list) {
     const t = shared / Math.max(1, Math.min(title.size, other.size))
     const b = (2 * common(body, otherBody)) / Math.max(1, body.size + otherBody.size)
     const sameTitle = title.size === other.size && shared === title.size
+    // In a small product every title names the same things and files: the texts have to agree a little too.
     const samePlace = (y.files ?? []).some((f) => places.has(f))
-    if (sameTitle || (shared >= 2 && t > 0.7) || b >= 0.6 || (samePlace && ((shared >= 2 && t >= 0.5) || b >= 0.45))) { const score = t + b; if (!best || score > best.score) best = { y, score } }
+    if (sameTitle || (shared >= 2 && t > 0.7) || b >= 0.6 || (samePlace && ((shared >= 2 && t >= 0.5 && b >= 0.35) || b >= 0.45))) { const score = t + b; if (!best || score > best.score) best = { y, score } }
   }
   return best?.y ?? null
 }

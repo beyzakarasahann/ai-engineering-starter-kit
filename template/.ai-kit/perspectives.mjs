@@ -59,7 +59,7 @@ export function profile(repo, { c = config() } = {}) {
   else if (traits.cli && (traits.ui || traits.server) && traits.cli.length < 3) delete traits.cli
   const docs = readable.filter((p) => isLivingDoc(p, c) && !matches(p, KIT))
   const readme = docs.find((p) => /^readme\.md$/i.test(p)) ?? docs.find((p) => !/(^|\/)(CLAUDE|AGENTS)\.md$/.test(p))
-  const said = readme ? repo.text(readme).split(/\n\s*\n/).map((s) => s.trim()).find((s) => /^[\p{L}*_]/u.test(s) && s.length > 40)?.replace(/\s+/g, ' ').slice(0, 400) : null
+  const said = readme ? repo.text(readme).replace(/^#{1,6} .*$/gm, '\n').split(/\n\s*\n/).map((s) => s.trim()).find((s) => /^[\p{L}*_]/u.test(s) && s.length > 40)?.replace(/\s+/g, ' ').slice(0, 400) : null
   const purpose = [pkg.description, said].filter(Boolean).join(' / ') || null
   // Files near the top speak for the project; a roadmap deep inside belongs to an example.
   const depth = (x) => x.split('/').length
