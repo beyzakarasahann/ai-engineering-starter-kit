@@ -23,7 +23,9 @@ export function keyLines(json) {
   const path = []
   json.split('\n').forEach((line, i) => {
     const m = line.match(/^\s*"((?:[^"\\]|\\.)+)":\s*(\{\s*$)?/)
-    if (m) { path.push(m[1]); out.set(path.join('.'), i + 1); if (!m[2]) path.pop() } else if (/^\s*\}/.test(line)) path.pop()
+    let key = m?.[1]
+    try { if (m) key = JSON.parse(`"${m[1]}"`) } catch { /* as it is written */ }
+    if (m) { path.push(key); out.set(path.join('.'), i + 1); if (!m[2]) path.pop() } else if (/^\s*\}/.test(line)) path.pop()
   })
   return out
 }
