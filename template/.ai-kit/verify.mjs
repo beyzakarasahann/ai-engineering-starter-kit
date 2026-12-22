@@ -9,7 +9,7 @@
 //   node .ai-kit/verify.mjs --batch       the same, with the commits and changed files of this branch
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ROOT, config, git, isCode, isGate, isMain, isTest, matches, mergeBase, needsAudit, readState, snapshot, writeState } from './lib.mjs'
@@ -98,8 +98,8 @@ export async function runSteps(steps, { parallel = 1, report = () => true, root 
   return ok
 }
 /**
- * Every file as it is now, tracked or not, and when the installed packages and other ignored files last changed. Two
- * equal values mean the same inputs, as far as they are in this folder: a database or a service is not in it.
+ * Every file as it is now, tracked, untracked or ignored, the installed packages and the environment. Two equal values
+ * mean the same inputs, as far as they are on this machine: a database or a service is not in it. null: too much to say.
  */
 export function inputs(cwd = ROOT, c = config()) {
   const all = new Map(git(['ls-files', '-s', '-z'], { cwd }).split('\0').filter(Boolean).map((l) => { const [meta, path] = l.split('\t'); const [mode, id] = meta.split(' '); return [path, `${mode} ${id}`] }))
@@ -109,14 +109,31 @@ export function inputs(cwd = ROOT, c = config()) {
     const body = at.isSymbolicLink() ? Buffer.from(readlinkSync(join(cwd, path))) : at.isFile() ? readFileSync(join(cwd, path)) : Buffer.from('')
     all.set(path, `${at.isSymbolicLink() ? '120000' : at.mode & 0o100 ? '100755' : '100644'} ${createHash('sha1').update(`blob ${body.length}\0`).update(body).digest('hex')}`)
   }
-  const made = c.guard.safeToDelete.filter((d) => !c.proofLinks.includes(d))
-  const ignored = git(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { cwd }).split('\0').filter((p) => p && !made.includes(p.replace(/\/$/, '').split('/').pop()))
-  const when = (p) => { const s = statSync(join(cwd, p), { throwIfNoEntry: false }); return s ? `${s.mtimeMs} ${s.isDirectory() ? '' : s.size}` : '' }
-  const hash = createHash('sha256').update(`${process.version} ${process.platform}`)
+  // An ignored file can decide a check as well: built output, a local setting, generated code. Installed packages are
+  // known by the record of the package manager; what a tool keeps only for its own speed decides nothing.
+  const hash = createHash('sha256').update(`${process.version} ${process.platform}\0${surroundings()}`)
   for (const [path, id] of [...all].sort(([a], [b]) => (a < b ? -1 : 1))) hash.update(`${path}\0${id}\0`)
-  for (const p of ignored.sort()) hash.update(`${p}\0${when(p)}\0${/node_modules\/$/.test(p) ? when(`${p}.package-lock.json`) : ''}\0`)
-  return hash.digest('hex')
+  let left = 20_000
+  let bytes = 64 * 1024 * 1024
+  const take = (path) => {
+    const at = lstatSync(join(cwd, path), { throwIfNoEntry: false })
+    const name = path.replace(/\/$/, '').split('/').pop()
+    if (!at || CACHES.has(name)) return true
+    if (at.isDirectory()) {
+      if (name === 'node_modules' || name === '.venv' || name === 'venv') { const mark = (p) => { const s = statSync(join(cwd, path, p), { throwIfNoEntry: false }); return s ? `${s.mtimeMs} ${s.size}` : '' }; hash.update(`${path}\0${at.mtimeMs}\0${['.package-lock.json', '.yarn-integrity', '.modules.yaml', 'pyvenv.cfg'].map(mark).join('\0')}\0`); return true }
+      return readdirSync(join(cwd, path)).sort().every((f) => take(`${path.replace(/\/$/, '')}/${f}`))
+    }
+    // More than can be read in a moment: then nothing is known to be the same.
+    if (--left < 0 || (bytes -= at.size) < 0) return false
+    hash.update(`${path}\0${at.isSymbolicLink() ? readlinkSync(join(cwd, path)) : at.isFile() ? createHash('sha1').update(readFileSync(join(cwd, path))).digest('hex') : ''}\0`)
+    return true
+  }
+  const ignored = git(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { cwd }).split('\0').filter(Boolean)
+  return ignored.sort().every(take) ? hash.digest('hex') : null
 }
+const CACHES = new Set(['.git', '.pytest_cache', '.mypy_cache', '.ruff_cache', '__pycache__', '.eslintcache', '.DS_Store'])
+/** The environment a check sees, without what differs between two calls and decides nothing. */
+const surroundings = () => JSON.stringify(Object.entries(process.env).filter(([k]) => !/^(_|PWD|OLDPWD|SHLVL|COLUMNS|LINES|WINDOWID|TERM.*|COLORTERM|SSH_.*|XPC_.*|TMPDIR|CLAUDE.*|NODE_TEST_CONTEXT)$/.test(k)).sort(([a], [b]) => (a < b ? -1 : 1)))
 const passKey = (step, tree) => createHash('sha256').update(JSON.stringify([tree, step.name, step.run, step.cwd ?? '', step.env ?? {}])).digest('hex').slice(0, 24)
 
 /** A temporary checkout of one commit, with the shared folders linked into it. Gone afterwards, whatever happens. */
@@ -208,10 +225,11 @@ async function main(argv) {
   const passes = readState('passes') ?? {}
   const since = Date.now() - c.verify.reuseMinutes * 60_000
   const may = !argv.includes('--fresh') && !argv.includes('--full') && c.verify.reuseMinutes > 0 && current.risk.level !== 'high'
-  const tree = inputs(ROOT, c)
+  const tree = may || c.verify.reuseMinutes > 0 ? inputs(ROOT, c) : null
+  const fresh = {}
   const todo = []
   for (const step of failed ? [] : steps) {
-    const was = may && !step.builtin && step.reuse !== false ? passes[passKey(step, tree)] : null
+    const was = may && tree && !step.builtin && step.reuse !== false ? passes[passKey(step, tree)] : null
     if (!was || !(Date.parse(was.at) > since)) { todo.push(quick && step.builtin ? { ...step, reminds: true } : step); continue }
     console.log(`SAME  ${step.name}  passed at ${was.at.slice(11, 16)} UTC on identical content (${was.seconds}s then)`)
     results.push({ name: step.name, ok: true, exit: 0, seconds: 0, reused: was.seconds, at: was.at, summary: 'passed before on identical content' })
@@ -226,7 +244,7 @@ async function main(argv) {
       console.log(part.text)
     }
     results.push({ name: r.name, ok: r.ok, exit: r.exit, seconds: r.seconds, summary: r.output.trim().split('\n').slice(-2).join(' ').slice(0, 200) })
-    if (!r.ok) { failed = true; reason ??= { failed: r.name, signature: signature(r.name, r.output) } } else if (!step.builtin) passes[passKey(step, tree)] = { at: new Date().toISOString(), seconds: r.seconds }
+    if (!r.ok) { failed = true; reason ??= { failed: r.name, signature: signature(r.name, r.output) } } else if (!step.builtin && tree) fresh[passKey(step, tree)] = { at: new Date().toISOString(), seconds: r.seconds }
   }
   await runSteps(todo, { parallel: c.verify.parallel, report })
   let red = { result: 'skipped', detail: quick ? 'quick run' : 'an earlier check failed' }
@@ -239,6 +257,8 @@ async function main(argv) {
   missing.forEach((m) => console.log(`NOT RUN  ${m}`))
   // A check that edits files, or an edit made meanwhile, must not inherit this result.
   if (snapshot().id !== current.id) { console.log('FAIL  the code changed while the checks ran; run verify again'); return 1 }
+  // Something else changed meanwhile, or a check wrote files: then nobody knows on what it passed.
+  if (tree && Object.keys(fresh).length && inputs(ROOT, c) === tree) Object.assign(passes, fresh)
   writeState('passes', Object.fromEntries(Object.entries(passes).filter(([, p]) => Date.parse(p.at) > since).slice(-100)))
   const result = failed ? 'failed' : quick ? 'quick' : skip.length || !planned.proves ? 'partial' : 'passed'
   if (!quick || !keepsReceipt(readState(`verify-${current.id}`))) writeState(`verify-${current.id}`, { id: current.id, result, quick, risk: current.risk, steps: results, notRun: missing, weakened: gate.weakened, regressionProof: red, at: new Date().toISOString() })

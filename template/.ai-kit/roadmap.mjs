@@ -12,7 +12,8 @@
 //   node .ai-kit/roadmap.mjs reached <milestone> [--seen "<what you saw>"]
 //   node .ai-kit/roadmap.mjs revise <file> --why "..."     what was learned. Less proof or more budget: agree <file> --why "...", which asks the owner
 //   node .ai-kit/roadmap.mjs extend --tasks 5 --days 14 --why "..."     asks the owner
-//   node .ai-kit/roadmap.mjs finish [--seen "..."] | stop --why "..." | history
+//   node .ai-kit/roadmap.mjs finish [--seen "..."] | history
+//   node .ai-kit/roadmap.mjs stop --why "..."     ends it. Asks the owner
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { basisOf, untrue } from './backlog.mjs'
@@ -87,15 +88,19 @@ export function states(r, { attempts = [], decisions = {}, outdated = [] } = {})
 }
 export const current = (r) => r.milestones.filter((m) => !m.reached && (m.after ?? []).every((a) => r.milestones.find((x) => String(x.id) === String(a))?.reached))
 
+/** Tasks that were paid for, by their words: taking one out of the plan afterwards does not give its share back. */
+const wordsIn = (t) => shortId(t.do ?? t.entry ?? '')
+const usedIn = (r, st) => new Set([...(r.used ?? []), ...[...st.values()].filter((x) => x.state === 'done' || (x.state === 'gone' && x.minutes)).map((x) => wordsIn(x.task))])
+
 /** @returns {task} whose turn it is, or {stop: why} . What could overturn the plan first, then what most waits for. */
 export function turn(r, st, now = Date.now()) {
   const all = [...st.values()]
-  const spent = { tasks: all.filter((x) => x.state === 'done' || (x.state === 'gone' && x.minutes)).length, days: daysSince(r.started, now), failures: 0 }
+  const spent = { tasks: usedIn(r, st).size, days: daysSince(r.started, now), failures: 0 }
   // Failures in a row, not in all: a long way has some, and three without a success in between say something.
   for (const e of [...(r.trail ?? [])].reverse()) { if (e.state === 'done') break; if (e.state !== 'rejected') spent.failures++ }
-  for (const k of ['tasks', 'days', 'failures']) if (spent[k] >= r.budget[k]) return { stop: `the budget is used up: ${spent[k]} of ${r.budget[k]} ${k === 'failures' ? 'failures in a row. Something the plan rests on is probably wrong: review, then revise' : k}. More is the owner's to give: extend`, spent }
+  for (const k of ['tasks', 'days', 'failures']) if (spent[k] >= r.budget[k]) return { hard: true, stop: `the budget is used up: ${spent[k]} of ${r.budget[k]} ${k === 'failures' ? 'failures in a row. Something the plan rests on is probably wrong: review, then revise' : k}. More is the owner's to give: extend`, spent }
   const broken = (r.review?.broken ?? []).filter((b) => current(r).some((m) => String(m.id) === b.milestone))
-  if (broken.length) return { stop: `milestone ${broken[0].milestone} rests on something that is not true: ${broken[0].text} (${broken[0].why}). Revise the way to it first`, spent }
+  if (broken.length) return { hard: true, stop: `milestone ${broken[0].milestone} rests on something that is not true: ${broken[0].text} (${broken[0].why}). Revise the way to it first`, spent }
   const here = current(r)
   if (!here.length) return { stop: 'every milestone is reached: finish', spent }
   for (const m of here) {
@@ -115,8 +120,10 @@ const facts = (cwd) => { const b = load('opportunities', {}, cwd); return { atte
 /** Takes in what was closed since the last look, in the order it happened. */
 function follow(r, f) {
   const st = states(r, { ...f, outdated: r.review?.outdated ?? [] })
-  const mine = new Map([...st.values()].flatMap((x) => [[`${r.id}\0${x.key}`, x.key], ...(x.task.entry ? [[x.task.entry, x.key]] : [])]))
-  r.trail = f.attempts.filter((a) => a.at >= r.started).flatMap((a) => { const k = mine.get(`${a.objective}\0${a.roadmap}`) ?? mine.get(a.id); return k ? [{ key: k, state: a.state, at: a.at }] : [] }).filter((e) => e.at > (r.cleared ?? '')).slice(-100)
+  // Also of tasks that are no longer in the plan: taking one out does not undo that it failed.
+  r.entries = { ...r.entries, ...Object.fromEntries([...st.values()].filter((x) => x.task.entry).map((x) => [x.task.entry, x.key])) }
+  r.trail = f.attempts.filter((a) => a.at >= r.started).flatMap((a) => { const k = a.objective === r.id ? a.roadmap : r.entries[a.id]; return k ? [{ key: k, state: a.state, at: a.at }] : [] }).filter((e) => e.at > (r.cleared ?? '')).slice(-100)
+  r.used = [...usedIn(r, st)]
   return st
 }
 const what = (x, ideas) => x.task.do ?? ideas[x.task.entry]?.title ?? x.task.entry
@@ -130,10 +137,16 @@ export function headline(cwd = ROOT) {
   const st = [...states(r, { ...facts(cwd), outdated: r.review?.outdated ?? [] }).values()].filter((x) => here.includes(x.milestone))
   return `Objective over several sessions: ${r.objective} - ${r.milestones.filter((m) => m.reached).length} of ${r.milestones.length} milestones reached${here[0] ? `, now "${here[0].goal}" with ${st.filter((x) => x.state === 'done').length} of ${st.filter((x) => x.state !== 'gone').length} tasks done` : ''}`
 }
+/** Why this task may not be begun now, or null. The same stops as for "next", for whoever does not ask it. */
+export function barredTask(r, x, cwd = ROOT) {
+  const t = turn(r, follow(r, facts(cwd)))
+  if (t.hard) return t.stop
+  return current(r).includes(r.milestones.find((m) => m.id === x.milestone.id)) ? null : `milestone ${x.milestone.id} waits for ${(x.milestone.after ?? []).join(', ')}`
+}
 /** Entries of the backlog that the present milestone needs: a run prefers them. */
 export function wanted(cwd = ROOT) {
   const r = roadmap(cwd)
-  return r ? current(r).flatMap((m) => (m.tasks ?? []).map((t) => t.entry).filter(Boolean)) : []
+  return r && !turn(r, follow(r, facts(cwd))).hard ? current(r).flatMap((m) => (m.tasks ?? []).map((t) => t.entry).filter(Boolean)) : []
 }
 
 function show(r, st, ideas) {
@@ -234,6 +247,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const r = read()
     r.budget = { ...c.roadmap, ...r.budget }
     const bad = flaws(r, { ideas: f.ideas, paths: tree(cwd).paths, c })
+    for (const k of ['tasks', 'days', 'failures']) if (r.budget[k] > c.roadmap[k]) bad.push(`budget.${k}: ${r.budget[k]}, and roadmap.${k} allows ${c.roadmap[k]}. More is the owner's to give, later with extend or in the settings`)
     if (bad.length) return { text: `it cannot be followed yet:\n${bad.map((b) => `- ${b}`).join('\n')}`, code: 1 }
     for (const m of r.milestones) { delete m.reached; for (const t of m.tasks ?? []) delete t.dropped }
     const next = { version: 1, ...r, id: shortId(`${r.objective}\0${Date.now()}`), started: new Date().toISOString(), from: git(['rev-parse', 'HEAD'], { cwd, allowFail: true }).trim(), revisions: [], review: null, trail: [] }
@@ -281,16 +295,23 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (soft.length && command === 'revise') throw new Error(`the owner decides this: ${soft.join('; ')}. With their yes: node .ai-kit/roadmap.mjs agree ${o._[0] ?? '<file>'} --why "..."`)
     if (command === 'agree') ownersYes('roadmap', 'agree', o._[0] ?? '', cwd)
     // What is done was done for the words it had. Another task under its id would be done without anybody doing it.
-    const taken = next.milestones.flatMap((m) => (m.tasks ?? []).filter((t) => { const x = st.get(keyOf(m, t)); return x?.state === 'done' && (x.task.do !== t.do || x.task.entry !== t.entry) }).map((t) => keyOf(m, t)))
-    if (taken.length) throw new Error(`${taken.join(', ')} is done and would become another task: give the new one its own id`)
+    const taken = next.milestones.flatMap((m) => (m.tasks ?? []).filter((t) => { const x = st.get(keyOf(m, t)); return x && x.state !== 'open' && !x.milestone.reached && (x.task.do !== t.do || x.task.entry !== t.entry) }).map((t) => keyOf(m, t)))
+    if (taken.length) throw new Error(`${taken.join(', ')} is closed and would become another task: give the new one its own id`)
+    // Failures are forgotten once, for a way that is another one. The second time without a success between is no plan any more.
+    const streak = []
+    for (const e of [...r.trail].reverse()) { if (e.state === 'done') break; if (e.state !== 'rejected') streak.push(e.key) }
+    const words = new Map(next.milestones.flatMap((m) => (m.tasks ?? []).map((t) => [keyOf(m, t), wordsIn(t)])))
+    const same = [...new Set(streak)].filter((k) => st.get(k) && words.get(k) === wordsIn(st.get(k).task))
+    const again = r.forgiven && !f.attempts.some((a) => a.state === 'done' && a.objective === r.id && a.at > r.forgiven)
+    const clear = streak.length && !same.length && !again
+    const judged = next.milestones.filter((m) => { const old = r.milestones.find((x) => String(x.id) === String(m.id)); return old && !old.reached && JSON.stringify(old.criteria) !== JSON.stringify(m.criteria) }).map((m) => String(m.id))
     for (const m of next.milestones) { const old = r.milestones.find((x) => String(x.id) === String(m.id)); if (old?.reached) { m.reached = old.reached; if (old.seen) m.seen = old.seen } else delete m.reached }
     Object.assign(r, { objective: next.objective, for: next.for, success: next.success, budget: next.budget, milestones: next.milestones, notDoing: next.notDoing ?? [] })
-    r.revisions.push({ at: new Date().toISOString(), why: o.why.slice(0, 300), ...(soft.length ? { owner: soft } : {}) })
-    // A new way starts with a clean count; what failed on the old one stays in the records of the work.
-    r.cleared = new Date().toISOString()
+    r.revisions.push({ at: new Date().toISOString(), why: o.why.slice(0, 300), ...(soft.length ? { owner: soft } : {}), ...(judged.length ? { judged } : {}) })
+    if (clear) r.cleared = r.forgiven = new Date().toISOString()
     r.review = review(r, f, { cwd, c, outdated: r.review?.outdated ?? [] })
     const now = follow(r, f)
-    return `${show(r, now, f.ideas)}\n\n${nextText(r, now, f.ideas)}`
+    return [show(r, now, f.ideas), judged.length ? `Milestone ${judged.join(', ')} is judged in another way than before. The proof of the objective itself is unchanged.` : '', streak.length && !clear ? `The failures still count: ${same.length ? `${same.join(', ')} failed and is planned in the same words` : 'they were forgotten once already, and nothing succeeded since'}` : '', nextText(r, now, f.ideas)].filter(Boolean).join('\n\n')
   })
   if (command === 'extend') return change((r) => {
     const more = Object.fromEntries(['tasks', 'days', 'failures'].filter((k) => o[k] !== undefined).map((k) => [k, Number(o[k])]))
@@ -304,6 +325,8 @@ export function main(argv, cwd = ROOT, c = config()) {
     const all = [...st.values()]
     const results = command === 'stop' ? [] : r.success.map((k) => ({ ...k, ok: k.check ? runCheck(k.check, { cwd }).ok : null }))
     if (command === 'stop' && !o.why) throw new Error('--why: the next plan learns from it')
+    // Ended, it could be set again with less proof and a new budget.
+    if (command === 'stop') ownersYes('roadmap', 'stop', '', cwd)
     const no = results.filter((k) => k.ok === false)
     if (no.length) return { text: `not reached:\n${no.map((k) => `- ${k.text} (${k.check})`).join('\n')}\nGo on, or "stop --why"`, code: 1 }
     const look = results.filter((k) => k.ok === null)

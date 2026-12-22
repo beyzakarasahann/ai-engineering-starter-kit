@@ -15,14 +15,15 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { tree } from './docs.mjs'
 import { MANIFESTS, ROOT, config, git, isMain, isPrivate } from './lib.mjs'
-import { forbidden, lessons, put, wordsOf } from './memory.mjs'
+import { loosens, risky } from './evolve.mjs'
+import { forbidden, lessons, put, relation, wordsOf } from './memory.mjs'
 import { profile } from './perspectives.mjs'
 import { cli, daysSince, load, locked, options, ownersYes, save, shortId, today } from './state.mjs'
 
 const VERSION = 1
 const LANGUAGES = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', go: 'go', rs: 'rust', rb: 'ruby', java: 'java', kt: 'kotlin', cs: 'csharp', php: 'php', swift: 'swift', dart: 'dart', vue: 'vue', svelte: 'svelte', sql: 'sql' }
 const list = (t) => (t ?? '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean)
-const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/[\n\r]/.test(v)
+const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/\p{C}|\p{Zl}|\p{Zp}/u.test(v)
 
 /** What kind of project this is. tools stay here: they are compared with what a lesson needs, and never written into a file. */
 export function kind(repo, c = config(), cwd = ROOT) {
@@ -37,28 +38,29 @@ export function kind(repo, c = config(), cwd = ROOT) {
 }
 export const has = (need, k) => [...k.languages, ...k.shape, k.size, k.age].includes(need) || k.tools.has(need) || [...k.tools].some((t) => t.split(/[/._-]/).includes(need))
 
+/** Words that name a part of nearly every project, and nobody's in particular. */
+const PLAIN = new Set('mail gmail users noreply github example test tests project template starter code main claude anthropic com org net the bot app apps dev web api core util utils ui lib libs cli docs tools server client common shared types config admin root user package packages name'.split(' '))
 /** Names that would say whose project this is. */
-function names(cwd, c) {
-  const out = new Set(c.exchange.names)
-  let pkg = {}
-  try { pkg = JSON.parse(readFileSync(resolve(cwd, 'package.json'), 'utf8')) } catch { /* another language, or none */ }
+function names(cwd, c, repo = tree(cwd)) {
+  const out = new Set()
+  const own = repo.paths.filter((p) => /(^|\/)(package\.json|pyproject\.toml|Cargo\.toml|composer\.json|go\.mod)$/.test(p)).slice(0, 200).map((p) => (/go\.mod$/.test(p) ? /^module\s+(\S+)/m : /^\s*"?name"?\s*[:=]\s*"([^"]+)"/m).exec(repo.text(p))?.[1])
   const remote = git(['config', '--get', 'remote.origin.url'], { cwd, allowFail: true }).trim().replace(/\.git$/, '')
-  for (const n of [basename(cwd), pkg.name, ...remote.split(/[/:@]/).slice(-2)]) for (const part of [n, ...String(n ?? '').split('/')]) if (part) out.add(part.replace(/^@/, ''))
-  for (const who of git(['log', '-n', '2000', '--format=%an%n%ae'], { cwd, allowFail: true }).split('\n')) for (const part of who.split(/[\s@.]+/)) if (part.length > 3) out.add(part)
-  const plain = new Set(['mail', 'gmail', 'users', 'noreply', 'github', 'example', 'test', 'project', 'template', 'starter', 'code', 'main', 'claude', 'anthropic'])
-  return [...out].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2 && !plain.has(n))
+  for (const n of [basename(cwd), ...own, ...remote.split(/[/:@]/).slice(-2)]) for (const part of [n, ...String(n ?? '').split('/')]) if (part) out.add(part.replace(/^@/, ''))
+  for (const who of git(['log', '-n', '2000', '--format=%an%n%ae%n%cn%n%ce'], { cwd, allowFail: true }).split('\n')) { if (!who.includes('@')) out.add(who); for (const part of who.split(/[\s@.]+/)) if (part.length > (who.includes('@') ? 3 : 2)) out.add(part) }
+  // What the owner lists counts as it stands, also an everyday word.
+  return [...new Set([...c.exchange.names.map((n) => String(n).toLowerCase()), ...[...out].map((n) => String(n).toLowerCase()).filter((n) => n.length > 2 && !PLAIN.has(n))])].filter(Boolean)
 }
-const DEFINED = (w) => new RegExp(`(?:function\\*?|const|let|var|class|def|type|interface|enum|struct|func|fn|trait|module|TABLE)\\s+["\`]?${w.replace(/\$/g, '\\$')}(?![\\w$])`, 'i')
+const DEFINED = (w, flags = 'i') => new RegExp(`(?:function\\*?|const|let|var|class|def|type|interface|enum|struct|func|fn|trait|module|TABLE)\\s+["\`]?${w.replace(/\$/g, '\\$')}(?![\\w$])`, flags)
 /** Why these words must not leave. Looks for names, places and code; whether a sentence gives away an idea, a person has to see. */
-export function revealing(words, { cwd = ROOT, c = config(), repo = tree(cwd), who = names(cwd, c) } = {}) {
+export function revealing(words, { cwd = ROOT, c = config(), repo = tree(cwd), who = names(cwd, c, repo) } = {}) {
   const out = [...forbidden(words, c)]
   const low = words.toLowerCase()
-  for (const n of who) if (new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(low)) out.push(`names "${n}"`)
+  for (const n of who) if (new RegExp(`(^|[^\\p{L}\\p{N}])${n.split(/[-_.\s]+/).filter(Boolean).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[-_.\\s]*')}($|[^\\p{L}\\p{N}])`, 'u').test(low)) out.push(`names "${n}"`)
   if (/https?:\/\/|\bwww\.|\b\d{1,3}(\.\d{1,3}){3}\b/.test(words)) out.push('contains an address')
   if (/(^|\s)(~|\.{1,2})?\/[\w.-]+\/|[A-Za-z]:\\|\\\\\w/.test(words)) out.push('contains a path')
   for (const [w] of words.matchAll(/[\w@.-]*\/[\w@./-]+|\b[\w-]+\.[a-z]{1,5}\b/g)) if (repo.paths.some((p) => p === w || p.endsWith(`/${w}`) || p.startsWith(`${w.replace(/\/$/, '')}/`))) out.push(`names the place ${w}`)
-  const own = [...new Set(words.match(/\b(?:[a-z]+[A-Z]\w*|[A-Z][a-z]+[A-Z]\w*|\w+_\w+|[A-Z]{2,}\d*)\b/g) ?? [])]
-  if (own.length) { const code = repo.paths.filter((p) => /\.\w+$/.test(p) && !/\.(md|json|lock|svg)$/.test(p) && !isPrivate(p, c)).map((p) => repo.text(p)).filter((t) => t.length < 400_000); for (const w of own) if (code.some((t) => DEFINED(w).test(t))) out.push(`names ${w}, which is defined in this project`) }
+  const own = [...new Set(words.match(/\b(?:[a-z]+[A-Z]\w*|[A-Z][a-z]+[A-Z]\w*|\w+_\w+|[A-Z]{2,}\d*|[A-Z][a-z]{2,})\b/g) ?? [])]
+  if (own.length) { const code = repo.paths.filter((p) => /\.\w+$/.test(p) && !/\.(md|json|lock|svg)$/.test(p) && !isPrivate(p, c)).map((p) => repo.text(p)).filter((t) => t.length < 400_000); for (const w of own) if (code.some((t) => DEFINED(w, /^[A-Z][a-z]+$/.test(w) ? '' : 'i').test(t))) out.push(`names ${w}, which is defined in this project`) }
   if (/`[^`]{40,}`|=>|[{};]\s*$|\bcommit [0-9a-f]{7,}|\b[0-9a-f]{12,40}\b/.test(words)) out.push('contains code or a commit')
   return [...new Set(out)]
 }
@@ -68,7 +70,7 @@ const book = (cwd) => ({ origin: null, marked: {}, came: {}, ...load('exchange',
 export function offer(cwd = ROOT, c = config()) {
   const b = book(cwd)
   const repo = tree(cwd)
-  const who = names(cwd, c)
+  const who = names(cwd, c, repo)
   const known = new Map(lessons(cwd, c).map((l) => [l.id, l]))
   const go = []; const held = []
   for (const [id, m] of Object.entries(b.marked)) {
@@ -88,7 +90,8 @@ export function offer(cwd = ROOT, c = config()) {
 export function unsuited(l, k, c = config()) {
   if (!l || !text(l.lesson, 300) || !Array.isArray(l.when) || !l.when.length || l.when.length > 12 || !l.when.every((w) => text(w, 60)) || !Array.isArray(l.needs) || !l.needs.every((w) => text(w, 40))) return 'incomplete'
   if (l.when.some((w) => w === '*' || /[/*]/.test(w))) return 'claims to hold everywhere, or for places it cannot know'
-  const bad = forbidden([l.lesson, ...l.when].join('\n'), c)
+  // Written by somebody nobody here knows, and read by an agent.
+  const bad = [...new Set([l.lesson, ...l.when, ...l.needs].flatMap((t) => [...loosens(t, c), ...risky(t), ...(/https?:\/\/|\bwww\./.test(t) ? ['contains an address'] : [])]))]
   if (bad.length) return bad.join('; ')
   const lacks = l.needs.filter((n) => !has(n.toLowerCase(), k))
   if (lacks.length) return `needs ${lacks.join(', ')}, which is not used here`
@@ -99,8 +102,15 @@ export function unsuited(l, k, c = config()) {
 function parse(path, cwd) {
   let d
   try { d = JSON.parse(readFileSync(resolve(cwd, path), 'utf8')) } catch { throw new Error('a file written by "give"') }
-  if (d?.format !== 'ai-kit experience' || d.version !== VERSION || !/^[0-9a-f]{12}$/.test(d.origin ?? '') || !Array.isArray(d.lessons)) throw new Error(`no experience of version ${VERSION}`)
+  if (!d || typeof d !== 'object' || typeof d.origin !== 'string' || d.format !== 'ai-kit experience' || d.version !== VERSION || !/^[0-9a-f]{12}$/.test(d.origin ?? '') || !Array.isArray(d.lessons)) throw new Error(`no experience of version ${VERSION}`)
   return d
+}
+/** What is known here is not touched by what comes from elsewhere: neither made surer nor put in doubt. */
+function known(l, own) {
+  const x = own.find((y) => relation(l, y) === 'same')
+  if (x) return `known here already: ${x.id}`
+  const y = own.find((z) => relation(l, z) === 'opposite')
+  return y ? `contradicts what is known here: ${y.id} ${y.lesson}` : null
 }
 /** How well the project it comes from resembles this one: only for the reader; a different one can teach as well. */
 const alike = (from, k) => { const same = [...(Array.isArray(from?.languages) ? from.languages : []).filter((l) => k.languages.includes(l)), ...(Array.isArray(from?.shape) ? from.shape : []).filter((s) => k.shape.includes(s))]; return same.length ? `alike in ${same.join(', ')}` : 'a different kind of project' }
@@ -165,9 +175,10 @@ export function main(argv, cwd = ROOT, c = config()) {
     const b = book(cwd)
     if (d.origin === b.origin) throw new Error('this file was written here')
     const k = kind(tree(cwd), c, cwd)
-    const judged = d.lessons.slice(0, 100).map((l) => ({ l, no: unsuited(l, k, c) }))
+    const own = lessons(cwd, c)
+    const judged = d.lessons.slice(0, 100).map((l) => ({ l, no: unsuited(l, k, c) ?? known(l, own) }))
     const fits = judged.filter((x) => !x.no)
-    const said = judged.map(({ l, no }) => (no ? `not taken  ${String(l?.lesson ?? '?').slice(0, 100)}\n  ${no}` : `fits  ${l.lesson}\n  when: ${l.when.join(', ')}; ${['proved in its project', 'observed'].includes(l.proof) ? l.proof : 'a guess'} there`))
+    const said = judged.map(({ l, no }) => (no ? `not taken  ${(typeof l?.lesson === 'string' ? l.lesson : '?').replace(/\p{C}/gu, '?').slice(0, 100)}\n  ${no}` : `fits  ${l.lesson}\n  when: ${l.when.join(', ')}; ${['proved in its project', 'observed'].includes(l.proof) ? l.proof : 'a guess'} there`))
     if (command === 'weigh') return [`${alike(d.from, k)}`, ...said, `${fits.length} of ${judged.length} would be taken, each as a guess`].join('\n')
     allowed('in', c)
     if (!fits.length) return { text: [...said, 'nothing of it fits here'].join('\n'), code: 1 }

@@ -89,8 +89,10 @@ export function hollow(check) {
 /**
  * Runs a check that an agent wrote down earlier. Nobody is asked at that moment, so a command the guard
  * would refuse or ask about does not run here at all.
+ * alone: in a group of its own, which ends with it. For code that may never end: the shell can be stopped, what it
+ * started would go on.
  */
-export function runCheck(command, { cwd = ROOT, minutes = 10 } = {}) {
+export function runCheck(command, { cwd = ROOT, minutes = 10, alone = false } = {}) {
   const verdict = judgeCommand(command, { root: cwd, cwd })
   if (verdict) return { ok: false, refused: true, output: `not run: ${verdict.reason}` }
   // No hook sees this command, so what a run may not do is refused here as well.
@@ -98,7 +100,8 @@ export function runCheck(command, { cwd = ROOT, minutes = 10 } = {}) {
   try { run = load('autopilot', null, cwd) } catch { run = load('autopilot') } // a folder outside of any repository
   const why = run && commandsIn(command).map((words) => barredCommand(words, run.limits)).find(Boolean)
   if (why) return { ok: false, refused: true, output: `not run: ${why}` }
-  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.ceil(minutes * 60_000), maxBuffer: 64 * 1024 * 1024 })
+  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: Math.ceil(minutes * 60_000), maxBuffer: 64 * 1024 * 1024, ...(alone && process.platform !== 'win32' ? { detached: true } : {}) })
+  if (alone && r.pid && process.platform !== 'win32') try { process.kill(-r.pid, 'SIGKILL') } catch { /* all of it has ended */ }
   return { ok: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` }
 }
 

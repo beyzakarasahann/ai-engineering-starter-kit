@@ -123,7 +123,7 @@ export function probe(o, cwd = ROOT, c = config()) {
     return inCheckout(now, (dir) => {
       const run = (seconds) => {
         for (const s of steps) {
-          const r = runCheck(s.run, { cwd: join(dir, s.cwd ?? ''), minutes: seconds / 60 })
+          const r = runCheck(s.run, { cwd: join(dir, s.cwd ?? ''), minutes: seconds / 60, alone: true })
           if (r.refused) throw new Error(`${s.run}: ${r.output}`)
           if (!r.ok) return { ok: false, output: r.output }
         }
@@ -321,7 +321,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const o = options(rest, { many: ['check'], flags: ['json', 'form'] })
   const json = () => { if (!o._[0]) throw new Error(`${command} needs a file`); return JSON.parse(readFileSync(resolve(cwd, o._[0]), 'utf8')) }
   if (!command || command === '--json') { const a = assessment(cwd, c); return command ? JSON.stringify(a, null, 1) : assessmentText(a) }
-  if (command === 'probe') { const p = probe(o, cwd, c); keepEvidence('probe', p, cwd); return { text: probeText(p), code: p.unusable || p.missed.length ? 1 : 0 } }
+  if (command === 'probe') { const before = contentOf(cwd); const p = probe(o, cwd, c); if (contentOf(cwd) !== before) return { text: `${probeText(p)}\nThe code changed meanwhile, so this is not kept: it belongs to the content before.`, code: 1 }; keepEvidence('probe', p, cwd); return { text: probeText(p), code: p.unusable || p.missed.length ? 1 : 0 } }
   if (command === 'criteria') {
     const w = current(cwd)
     const plan = o._[0] ? json() : load(`plans/${slug(currentBranch(cwd))}`, null, cwd)

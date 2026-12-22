@@ -33,9 +33,11 @@ export function foreign(url, root) {
 
 /**
  * looks: [{width, height}]. Returns for each {value, picture} - what the expression returned and a PNG as a Buffer.
+ * root: the project; then the page may lead nowhere foreign() would refuse. A page the server answers with an error, or
+ * one that leads away, is no look at the view.
  * settle: milliseconds without anything loading before it counts as ready.
  */
-export async function visit(url, looks, expression, { path, seconds = 40, settle = 400, dark = false } = {}) {
+export async function visit(url, looks, expression, { path, root = null, seconds = 40, settle = 400, dark = false } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'ai-kit-browser-'))
   const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--mute-audio', '--hide-scrollbars', '--force-color-profile=srgb']
   const child = spawn(path, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
@@ -63,23 +65,39 @@ export async function visit(url, looks, expression, { path, seconds = 40, settle
     let last = Date.now()
     let loaded = false
     let broken = null
+    let refused = null
+    let answer = null
     listeners.add((m) => {
+      if (m.method === 'Page.javascriptDialogOpening') tell('Page.handleJavaScriptDialog', { accept: false }).catch(() => {})
+      if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === targetId) answer = m.params.response.status
+      if (m.method === 'Fetch.requestPaused') {
+        const { requestId, frameId, request } = m.params
+        const no = root && frameId === targetId ? foreign(request.url, root) : null
+        if (no) refused ??= `it leads to ${request.url.slice(0, 120)}: ${no}`
+        tell(...(no ? ['Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }] : ['Fetch.continueRequest', { requestId }])).catch(() => {})
+      }
       if (m.method === 'Network.requestWillBeSent') { loading.add(m.params.requestId); last = Date.now() }
       if (['Network.loadingFinished', 'Network.loadingFailed'].includes(m.method)) { loading.delete(m.params.requestId); last = Date.now() }
       if (m.method === 'Page.loadEventFired') { loaded = true; last = Date.now() }
       if (m.method === 'Runtime.exceptionThrown') broken ??= m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text
     })
     for (const d of ['Page', 'Network', 'Runtime']) await tell(`${d}.enable`)
+    if (root) await tell('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] })
     if (dark) await tell('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
     const out = []
     for (const { width, height } of looks) {
-      loaded = false; loading.clear(); broken = null
+      loaded = false; loading.clear(); broken = null; answer = null
       // A narrow window and not a phone: a phone zooms out until a page that is too wide fits, which hides the fault.
       await tell('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       const went = await tell('Page.navigate', { url })
+      if (refused) throw new Error(`${url} is not looked at: ${refused}`)
       if (went.errorText) throw new Error(`${url}: ${went.errorText}`)
       // A page that keeps a connection open never becomes quiet, so quiet is waited for five seconds at most.
       for (let since = null; ;) { if (loaded) since ??= Date.now(); if (loaded && ((!loading.size && Date.now() - last >= settle) || Date.now() - since > 5000)) break; await Promise.race([gone, late, new Promise((r) => setTimeout(r, 50))]) }
+      const { frameTree } = await tell('Page.getFrameTree')
+      const away = root && !refused ? foreign(frameTree.frame.url, root) : null
+      if (refused || away) throw new Error(`${url} is not looked at: ${refused ?? `it leads to ${frameTree.frame.url.slice(0, 120)}: ${away}`}`)
+      if (answer >= 400) throw new Error(`${url} answers with ${answer}, so this is the page of an error and not the view`)
       const r = await tell('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
       if (r.exceptionDetails) throw new Error(`the page did not answer: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`)
       const shot = await tell('Page.captureScreenshot', { format: 'png' })

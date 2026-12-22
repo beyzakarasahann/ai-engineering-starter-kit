@@ -169,7 +169,7 @@ export function changedFiles({ base = config().base, head = null, cwd = ROOT } =
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : 1))
 }
-const untracked = (cwd) => git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd }).split('\0').filter(Boolean)
+export const untracked = (cwd) => git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd }).split('\0').filter(Boolean)
 
 /** One id for the exact content of every changed code file. Any edit gives another id. */
 export function fingerprint(files) {

@@ -179,21 +179,24 @@ function withLinks(settings, on, created, folders) {
 }
 const indentOf = (text) => text?.match(/^\{\r?\n([ \t]+)/)?.[1] ?? 2
 
+/** True when writing there would end outside of the repository. */
+function leadsOut(root, path) {
+  const real = realpathSync(root)
+  let at = join(root, path)
+  while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at)
+  let there
+  // A link to nothing would be followed when the file is written.
+  try { there = realpathSync(at) } catch { return true }
+  return there !== real && !there.startsWith(real + sep)
+}
+
 /** @returns steps: {do: create|update|delete|conflict|keep|run, path, text?, why?} - nothing is written here. */
 export function plan(root, { components, remove = false, moved = MOVED } = {}) {
   const manifest = JSON.parse(read(root, MANIFEST) ?? 'null')
   const on = remove ? [] : components
   const steps = []
   const step = (kind, path, extra = {}) => steps.push({ do: kind, path, ...extra })
-  const real = realpathSync(root)
-  const outside = (path) => {
-    let at = join(root, path)
-    while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at)
-    let there
-    // A link to nothing would be followed when the file is written.
-    try { there = realpathSync(at) } catch { return true }
-    return there !== real && !there.startsWith(real + sep)
-  }
+  const outside = (path) => leadsOut(root, path)
   const put = (path, text, why) => {
     const now = read(root, path)
     if (outside(path)) step('conflict', path, { why: 'leads outside the repository through a link' })
@@ -347,19 +350,22 @@ const BEFORE = (root) => join(commonDir(root), 'ai-kit-before.json')
 /** What the files were before these steps, so that one update can be taken back. In .git: it is nobody else's business. */
 function remember(root, steps, from) {
   const files = steps.filter((s) => ['create', 'update', 'delete'].includes(s.do)).map((s) => ({ path: s.path, before: read(root, s.path), after: s.do === 'delete' ? null : sha(s.text) }))
-  const hooks = steps.some((s) => s.do === 'run') ? { before: git(root, 'config', '--local', '--get', 'core.hooksPath') } : null
+  const run = steps.find((s) => s.do === 'run')
+  const hooks = run ? { before: git(root, 'config', '--local', '--get', 'core.hooksPath'), after: run.args[0] === 'config' && run.args[1] !== '--unset' ? run.args[2] : '' } : null
   return { from: from ?? null, to: VERSION, at: new Date().toISOString(), files, hooks }
 }
 /** The way back as steps. A file that was changed since is a conflict: then nothing is taken back. */
 export function backward(root, b) {
   const steps = b.files.flatMap(({ path, before, after }) => {
+    if (leadsOut(root, path)) return [{ do: 'conflict', path, why: 'leads outside the repository through a link' }]
     const now = read(root, path)
     if (now === before) return []
     if ((now === null ? null : sha(now)) !== after) return [{ do: 'conflict', path, why: 'was changed since' }]
     if (before === null) return [{ do: 'delete', path }]
     return [{ do: now === null ? 'create' : 'update', path, text: before }]
   })
-  if (b.hooks && git(root, 'config', '--local', '--get', 'core.hooksPath') !== b.hooks.before) steps.push({ do: 'run', path: 'git config core.hooksPath', args: b.hooks.before ? ['config', 'core.hooksPath', b.hooks.before] : ['config', '--unset', 'core.hooksPath'] })
+  const hooks = b.hooks && git(root, 'config', '--local', '--get', 'core.hooksPath')
+  if (b.hooks && hooks !== b.hooks.before) steps.push(hooks !== b.hooks.after ? { do: 'conflict', path: 'git config core.hooksPath', why: 'was changed since' } : { do: 'run', path: 'git config core.hooksPath', args: b.hooks.before ? ['config', 'core.hooksPath', b.hooks.before] : ['config', '--unset', 'core.hooksPath'] })
   return steps
 }
 
@@ -446,10 +452,13 @@ function main(argv) {
   }
   if (command === 'rollback') {
     if (!existsSync(BEFORE(root))) throw new Error('No install or update of this clone is recorded that could be taken back. Its commit can: git revert.')
-    const b = JSON.parse(readFileSync(BEFORE(root), 'utf8'))
+    let b = null
+    try { b = JSON.parse(readFileSync(BEFORE(root), 'utf8')) } catch { /* said below */ }
+    if (!Array.isArray(b?.files) || !b.files.every((f) => typeof f?.path === 'string' && !f.path.split('/').includes('..') && (f.before === null || typeof f.before === 'string'))) throw new Error('The record of the last update (.git/ai-kit-before.json) is damaged, so it cannot be taken back with this. Its commit can: git revert.')
     const steps = backward(root, b)
     for (const s of steps) console.log(`${s.do.padEnd(8)}  ${s.path}${s.why ? `  (${s.why})` : ''}`)
     if (steps.some((s) => s.do === 'conflict')) { console.error('\nNothing was taken back. Commit or undo your changes to these files first; the commit of the update can be reverted with git.'); return 1 }
+    if (!steps.length) { console.log('Nothing to take back here: the files are as they were before. The record stays, for the branch or worktree that has the update.'); return 0 }
     if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }
     apply(root, steps)
     rmSync(BEFORE(root), { force: true })
@@ -457,6 +466,12 @@ function main(argv) {
     return 0
   }
   const remove = command === 'uninstall'
+  if (remove && !manifest && options.records && existsSync(join(commonDir(root), 'ai-kit-learning'))) {
+    console.log('delete    .git/ai-kit-learning  (what was learned and planned, for good)')
+    if (options.dry) { console.log('\nDry run: nothing was written.'); return 0 }
+    rmSync(join(commonDir(root), 'ai-kit-learning'), { recursive: true, force: true })
+    return 0
+  }
   if (remove && !manifest) { console.log('not installed; nothing to remove'); return 0 }
   if (command === 'update' && !manifest) throw new Error('The kit is not installed there. Use install.')
   if (!remove && manifest && compare(manifest.version, VERSION) > 0 && !options.down) throw new Error(`${manifest.version} is installed and this copy of the kit is ${VERSION}. Update this copy first, or use --allow-downgrade.`)

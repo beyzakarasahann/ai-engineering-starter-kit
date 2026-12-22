@@ -115,7 +115,7 @@ test('failures in a row stop it, and a done task cannot become another one', () 
   for (let i = 0; i < 2; i++) assert.match(work1('1.a', 'write the exporter', true).out, /^dropped/)
   assert.match(m('next').out, /STOP: the budget is used up: 2 of 2 failures in a row/)
   const p = PLAN(); p.milestones[0].tasks[1].do = 'something else'
-  assert.match(m('revise', put(p), '--why', 'x').out, /1\.b is done and would become another task/)
+  assert.match(m('revise', put(p), '--why', 'x').out, /1\.b is closed and would become another task/)
   const q = PLAN(); q.milestones[0].tasks[0] = { id: 'd', do: 'a smaller exporter' }; q.milestones[0].tasks[2].after = ['d']
   assert.match(m('revise', put(q), '--why', 'the first way failed twice').out, /1\.d a smaller exporter {2}\(milestone/)
 }))
@@ -132,6 +132,31 @@ test('only the owner gives more budget or takes less proof', () => project(({ r,
   assert.match(m('extend', '--tasks', '5', '--why', 'more to do').out, /1\.b/, 'a person in a terminal is the owner')
   assert.equal(judgeCommand('node .ai-kit/roadmap.mjs next'), null)
   assert.match(barredCommand(['node', '.ai-kit/roadmap.mjs', 'extend'], { mode: 'autonomous' }), /the owner gives/)
+}))
+test('neither a changed plan nor a new one gives back what was used', () => project(({ r, m, flow, put, work1 }) => {
+  const p = PLAN(); p.budget.tasks = 1
+  assert.match(m('set', put({ ...p, budget: { tasks: 150 } })).out, /budget\.tasks: 150, and roadmap\.tasks allows 20/)
+  m('set', put(p))
+  work1('1.b', 'try the format')
+  assert.match(m('next').out, /STOP[^\n]*1 of 1 tasks/)
+  assert.match(flow('begin', 'write', '--for', '1.a').out, /--for 1\.a: the budget is used up/, 'nor does going round "next"')
+  const q = structuredClone(p); q.milestones[0].tasks = [{ id: 'd', do: 'a new one' }]
+  assert.match(m('revise', put(q), '--why', 'x').out, /used: 1 of 1 tasks[\s\S]*STOP/)
+  const agent = spawnSync('node', ['.ai-kit/roadmap.mjs', 'stop', '--why', 'x'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CLAUDECODE: '1' } })
+  assert.match(agent.stderr, /nobody asked them/)
+  assert.match(r.hook('guard.mjs', { session_id: 's', cwd: r.dir, tool_name: 'Bash', tool_input: { command: 'node .ai-kit/roadmap.mjs stop --why x' } }).stdout, /"ask"/)
+}))
+test('failures are forgotten once, for another way, and not for the same words', () => project(({ m, flow, put, work1 }) => {
+  m('set', put(PLAN()))
+  assert.match(flow('begin', 'x', '--for', '2.a').out, /no such task/)
+  for (let i = 0; i < 2; i++) work1('1.a', 'write the exporter', true)
+  assert.match(m('revise', put(PLAN()), '--why', 'same').out, /The failures still count: 1\.a failed and is planned in the same words[\s\S]*STOP/)
+  const way = (id) => { const p = PLAN(); p.milestones[0].tasks[0] = { id, do: `way ${id}` }; p.milestones[0].tasks[2].after = [id]; p.milestones[0].criteria[0].check = `node -e "process.exit(${id.length})"`; return put(p) }
+  const first = m('revise', way('d'), '--why', 'another way').out
+  assert.match(first, /0 failures in a row[\s\S]*Milestone 1 is judged in another way/)
+  for (let i = 0; i < 2; i++) work1('1.d', 'way d', true)
+  assert.match(m('revise', way('e'), '--why', 'a third way').out, /forgotten once already[\s\S]*STOP/)
+  assert.match(m('extend', '--failures', '1', '--why', 'one more').out, /1\.b/)
 }))
 test('a goal that does not move is named, and a run prefers what the milestone needs', () => project(({ r, m, put }) => {
   const p = PLAN(); p.milestones[0].tasks = [1, 2, 3, 4, 5].map((id) => ({ id, do: `piece ${id}` }))

@@ -120,3 +120,20 @@ test('agents read, and do not write', () => {
   assert.match(barredHelper(['node', '.ai-kit/context.mjs', 'keep', 'x']), /one writer/)
   assert.equal(barredHelper(['node', '.ai-kit/context.mjs', 'refund'], { mode: 'full' }), null)
 })
+test('the same words at a second place are not the place that was meant', () => using({ 'src/o.js': 'export function net(o) {\n  return o.total * 2\n}\nexport function gross(o) {\n  return o.total * 2\n}\nexport const only = (o) => o.vat\n' }, (r) => {
+  keep({ question: 'How is the net total made', answer: 'It is doubled', sources: ['src/o.js:2'] }, r.dir, c)
+  keep({ question: 'Where does the vat come from', answer: 'From the order', sources: ['src/o.js:7'] }, r.dir, c)
+  r.write('src/o.js', `// moved\n${r.read('src/o.js').replace('* 2', '* 3')}`)
+  const state = (q) => answers(r.dir, q, c)[0].state
+  assert.equal(state('net total made'), 'outdated')
+  assert.match(state('where the vat comes from'), /cited lines unchanged/)
+  r.kit('install')
+  assert.doesNotMatch(r.node('.ai-kit/where.mjs', ['net total made']).out, /It is doubled/)
+}))
+test('any word can be asked for, and the budget holds for the first file too', () => using(FILES, (r) => {
+  assert.equal(reading('constructor of the refund order', { cwd: r.dir, c }).read[0].path, reading('refund order', { cwd: r.dir, c }).read[0].path)
+  const big = (n) => `export function refundPart${n}(order) {\n${'  // refund the order\n'.repeat(250)}}\n`
+  r.write('src/orders/refund.js', [1, 2, 3, 4].map(big).join('\n')); r.commit('x')
+  const small = reading('refund order', { cwd: r.dir, c, chars: 7000 })
+  assert.ok(small.size <= 7000 && small.read.length, `${small.size}`)
+}))

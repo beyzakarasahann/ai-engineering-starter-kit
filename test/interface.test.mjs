@@ -1,11 +1,12 @@
 // Whether what people see is measured in a real page, and whether work on it is refused when nobody looked.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { refusals } from '../template/.ai-kit/backlog.mjs'
-import { browser, foreign } from '../template/.ai-kit/browser.mjs'
+import { browser, foreign, visit } from '../template/.ai-kit/browser.mjs'
 import { difference, reading } from '../template/.ai-kit/interface.mjs'
 import { barredHelper } from '../template/.ai-kit/limits.mjs'
 import { leads, profile } from '../template/.ai-kit/perspectives.mjs'
@@ -107,3 +108,28 @@ test('identity, pages nobody links to, and who may write', () => {
   assert.ok(barredHelper(['node', '.ai-kit/interface.mjs', 'judged']))
   assert.ok(!barredHelper(['node', '.ai-kit/interface.mjs', 'identity'], { mode: 'full' }))
 })
+test('an error page, or one that leads to another machine, is no look; a dialog stops nothing', need, async () => {
+  const server = createServer((q, a) => {
+    if (q.url === '/away') return a.writeHead(302, { location: 'http://192.0.2.1/x' }).end()
+    if (q.url === '/script') return a.writeHead(200, { 'content-type': 'text/html' }).end('<script>location.href = "http://192.0.2.1/x"</script>')
+    if (q.url === '/hop') return a.writeHead(302, { location: '/ok' }).end()
+    a.writeHead(q.url === '/ok' ? 200 : 404, { 'content-type': 'text/html' }).end('<script>alert(1)</script><p>x</p>')
+  })
+  await new Promise((y) => server.listen(0, '127.0.0.1', y))
+  const go = (path) => visit(`http://127.0.0.1:${server.address().port}${path}`, [{ width: 400, height: 400 }], 'document.body.innerText', { path: installed, root: KIT, seconds: 15 })
+  try {
+    const [no, away, script, ok] = await Promise.all([go('/typo').catch((e) => e.message), go('/away').catch((e) => e.message), go('/script').catch((e) => e.message), go('/hop')])
+    assert.match(no, /answers with 404/)
+    assert.match(away, /leads to http:\/\/192\.0\.2\.1\/x: 192\.0\.2\.1 is not on this machine/)
+    assert.match(script, /not on this machine/)
+    assert.equal(ok[0].value, 'x')
+  } finally { server.close(); server.closeAllConnections() }
+})
+test('a new page that git does not know yet has to be looked at, also without a kind', () => project(({ r }) => {
+  r.write('.ai-kit/config.json', { checks: [{ name: 'all', run: 'sh -c true' }], audit: { required: false } })
+  r.merged(); r.run('switch', '-qc', 'feat/new')
+  assert.equal(r.node('.ai-kit/flow.mjs', ['begin', 'add a second page']).code, 0)
+  r.write('new.html', '<p>new</p>\n')
+  r.node('.ai-kit/verify.mjs', ['--quick'])
+  assert.match(r.node('.ai-kit/flow.mjs', ['done', '--did', 'x']).out, /nobody looked at the running interface[^\n]*new\.html/)
+}))

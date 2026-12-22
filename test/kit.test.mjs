@@ -1,7 +1,7 @@
 // The kit about itself: a broken installation is named with its repair, an update can be taken back, nothing is changed by advice.
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import test from 'node:test'
 import { migrate, plan } from '../bin/ai-kit.mjs'
 import { CAN, advise, badSettings, unrunnable } from '../template/.ai-kit/kit.mjs'
@@ -39,6 +39,7 @@ test('a check that cannot run is seen without running it', () => using({ 'packag
   assert.equal(unrunnable('CI=1 ./tool.sh --all', r.dir), null)
   assert.match(unrunnable('./gone.sh', r.dir), /does not exist/)
   assert.match(unrunnable('surely-not-installed-anywhere x', r.dir), /not installed/)
+  for (const fine of ['npm run -w packages/w unit', 'npm run --silent lint', 'npm run lint; npm test', 'npm run lint&& npm test', 'npm run "lint"', '/bin/sh -c true', '$HOME/x/y', 'source .env', 'eval x', 'cd app && npm test', 'FOO="a b" npm test']) assert.equal(unrunnable(fine, r.dir), null, fine)
   assert.match(unrunnable('node gone.mjs', r.dir), /gone\.mjs does not exist/)
 }))
 test('all wrong settings are named at once', () => {
@@ -90,6 +91,28 @@ test('an update can be taken back exactly, and not over later changes', () => us
   assert.equal(r.run('config', '--get', 'core.hooksPath').trim(), '.ai-kit/githooks')
   assert.match(r.kit('rollback').out, /No install or update/)
 }))
+test('the way back leaves alone what others set, leads nowhere outside, and survives a branch without the update', () => using({ ...APP, 'CLAUDE.md': '# Mine\n' }, (r) => {
+  r.run('switch', '-qc', 'kit')
+  r.kit('install', '--with', 'git-hooks')
+  r.commit('kit')
+  r.run('config', 'core.hooksPath', '.husky')
+  assert.match(r.kit('rollback').out, /conflict +git config core\.hooksPath/)
+  assert.equal(r.run('config', '--get', 'core.hooksPath').trim(), '.husky')
+  r.run('config', 'core.hooksPath', '.ai-kit/githooks')
+  const outside = join(r.dir, '..', `${basename(r.dir)}-outside.md`)
+  try {
+    renameSync(join(r.dir, 'CLAUDE.md'), outside); symlinkSync(outside, join(r.dir, 'CLAUDE.md'))
+    const text = readFileSync(outside, 'utf8')
+    assert.match(r.kit('rollback').out, /CLAUDE\.md +\(leads outside/)
+    assert.equal(readFileSync(outside, 'utf8'), text)
+  } finally { rmSync(outside, { force: true }) }
+  r.run('checkout', '-q', '--', 'CLAUDE.md')
+  r.run('switch', '-q', 'main'); r.run('config', '--unset', 'core.hooksPath')
+  assert.match(r.kit('rollback').out, /Nothing to take back here/)
+  r.run('switch', '-q', 'kit')
+  assert.match(r.kit('rollback').out, /As before the installation/)
+  for (const bad of ['', '{}', '{"files":[{"path":"../x","before":"y"}]}']) { writeFileSync(join(r.dir, '.git/ai-kit-before.json'), bad); assert.match(r.kit('rollback').out, /is damaged/) }
+}))
 test('taking back the first installation leaves the project as it was', () => using({ ...APP, 'CLAUDE.md': '# Mine\n', '.claude/settings.json': '{"model": "x"}' }, (r) => {
   r.kit('install', ...ALL)
   assert.equal(r.kit('rollback').code, 0)
@@ -101,6 +124,9 @@ test('a removal keeps what was learned and says so; on request it goes too', () 
   const dir = join(r.dir, '.git/ai-kit-learning')
   assert.match(r.kit('uninstall').out, /still in \.git\/ai-kit-learning/)
   assert.ok(existsSync(dir) && !existsSync(join(r.dir, '.git/ai-kit-before.json')))
+  assert.equal(r.kit('uninstall', '--records').code, 0)
+  assert.ok(!existsSync(dir), 'also when the kit is gone already')
+  save('memory', { records: [] }, r.dir)
   r.kit('install')
   assert.match(r.kit('uninstall', '--dry-run', '--records').out, /delete +\.git\/ai-kit-learning/)
   assert.ok(existsSync(dir))

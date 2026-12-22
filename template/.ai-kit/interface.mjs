@@ -220,10 +220,12 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (!path) throw new Error('no Chrome, Chromium or Edge was found. Name one in "interface.browser", or use the browser you have: "measure", then "enter"')
     const widths = o.widths ? o.widths.split(',').map(Number) : c.interface.widths
     if (!widths.length || widths.length > 6 || widths.some((w) => !(Number.isInteger(w) && w >= 200 && w <= 4000))) throw new Error('--widths: up to six, from 200 to 4000')
-    return visit(o._[0], widths.map((width) => ({ width, height: width < 600 ? 812 : 800 })), measureText, { path, dark: o.dark }).then((seen) => seen.map(({ width, value, picture, broken }) => {
+    const before = contentOf(cwd)
+    return visit(o._[0], widths.map((width) => ({ width, height: width < 600 ? 812 : 800 })), measureText, { path, root: cwd, dark: o.dark }).then((seen) => { if (contentOf(cwd) !== before) throw new Error('the code changed while the page was open, so nobody knows which one was seen: look again'); return seen }).then((seen) => seen.map(({ width, value, picture, broken }) => {
       const dir = join(learningDir(cwd), 'pictures')
       mkdirSync(dir, { recursive: true })
-      const named = `${slug(`${branch}-${o.view}-${width}${o.state ? `-${o.state}` : ''}${o.dark ? '-dark' : ''}`)}`
+      const full = `${branch}-${o.view}-${width}${o.state ? `-${o.state}` : ''}${o.dark ? '-dark' : ''}`
+      const named = `${slug(full)}-${shortId(full)}`
       const now = join(dir, `${named}-new.png`)
       writeFileSync(now, picture)
       const { text, when } = enter({ ...reading(value), width }, { ...o, ...(o.dark ? { state: [o.state, 'dark'].filter(Boolean).join(' ') } : {}), shot: now }, `${named}-`)

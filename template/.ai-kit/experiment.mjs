@@ -80,7 +80,7 @@ export function plan(d, cwd = ROOT, c = config()) {
   const cases = (d.cases ?? []).map((k, i) => ({ id: String(k.id ?? i + 1), task: k.task, checks: (k.checks ?? []).filter(text), held: !!k.held, base: k.base, wrong: [k.wrong ?? []].flat() }))
   if (cases.length < 2 || cases.some((k) => !text(k.task) || !k.checks.length) || new Set(cases.map((k) => k.id)).size !== cases.length) throw new Error('at least two cases, each with its own id, a task and a check')
   const number = (name, top, or) => { const v = d[name] ?? or; if (!(Number.isInteger(v) && v >= 1 && v <= top)) throw new Error(`"${name}" is a whole number up to ${top}`); return v }
-  const x = { version: 1, started: new Date().toISOString(), objective: short(d.objective, 300), lens: d.lens, subject: { ...(s.evolve ? { evolve: s.evolve } : {}), kind: t.kind, name: t.name }, protected: (d.protected ?? []).filter(text), cases, priorities: { ...limits.priorities, ...d.priorities }, rounds: number('rounds', limits.maxRounds, 1), minutes: number('minutes', limits.maxMinutes, limits.maxMinutes), repeats: number('repeats', 5, 1), round: 1, versions: [] }
+  const x = { version: 1, fixed: { maxChance: limits.maxChance, minPairs: limits.minPairs }, started: new Date().toISOString(), objective: short(d.objective, 300), lens: d.lens, subject: { ...(s.evolve ? { evolve: s.evolve } : {}), kind: t.kind, name: t.name }, protected: (d.protected ?? []).filter(text), cases, priorities: { ...limits.priorities, ...d.priorities }, rounds: number('rounds', limits.maxRounds, 1), minutes: number('minutes', limits.maxMinutes, limits.maxMinutes), repeats: number('repeats', 5, 1), round: 1, versions: [] }
   for (const [k, w] of Object.entries(x.priorities)) if (!METRICS[k] || !(w >= 0 && w <= 10)) throw new Error(`"priorities": a number from 0 to 10 for ${Object.keys(METRICS).join(', ')}`)
   x.id = shortId(`${x.started}${x.objective}`)
   propose(x, t, d.hypothesis, cwd, c, d.different)
@@ -137,7 +137,7 @@ function pairs(x) {
 const numbers = (x, j) => ({ ...j.result, context: wordsFor(x, j).length, ...(j.judged ? { quality: j.judged.quality, ...j.judged.ratings } : {}) })
 export function judge(x, c = config()) {
   const all = pairs(x)
-  const o = { paired: true, priorities: x.priorities, maxChance: c.experiments.maxChance, minPairs: c.experiments.minPairs }
+  const o = { paired: true, priorities: x.priorities, maxChance: x.fixed?.maxChance ?? c.experiments.maxChance, minPairs: x.fixed?.minPairs ?? c.experiments.minPairs }
   const r = weigh(all.map((p) => p.with), all.map((p) => p.without), o)
   // Whoever leaves results out chooses which tasks count.
   const missing = x.cases.length - all.filter((p) => p.whole).length

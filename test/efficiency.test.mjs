@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { checkCost, habits, session, sessions, stalled } from '../template/.ai-kit/efficiency.mjs'
+import { checkCost, habits, programOf, session, sessions, stalled } from '../template/.ai-kit/efficiency.mjs'
 import { inputs, runSteps } from '../template/.ai-kit/verify.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { using } from './helpers.mjs'
@@ -32,7 +32,9 @@ test('a check that passed counts again for identical content only', () => projec
   verify('--full'); assert.equal(ran(), 'one,two')
   // Everything that could change the answer ends it, also files that are no code and files git does not know.
   for (const [path, text] of [['notes.txt', 'y\n'], ['new.txt', 'z\n'], ['local.db', 'rows'], ['node_modules/p/index.js', '1']]) { r.write(path, text); verify(); assert.equal(ran(), 'one,two', path); verify(); assert.equal(ran(), 'two', path) }
-  r.write('coverage/x', '1'); verify(); assert.equal(ran(), 'two', 'what a check writes is no input')
+  r.write('coverage/x', '1'); verify(); assert.equal(ran(), 'one,two', 'a check can read what another one wrote')
+  r.write('.pytest_cache/x', '1'); r.write('.gitignore', `${r.read('.gitignore')}.pytest_cache/\n`); verify(); ran()
+  r.write('.pytest_cache/x', '2'); verify(); assert.equal(ran(), 'two', 'a cache decides nothing')
 }))
 test('a failure is never taken over, and high risk always runs', () => project(({ r, ran, verify }) => {
   r.write('bad', '')
@@ -105,3 +107,29 @@ test('left lying: named after days, with whether its branch still exists', () =>
   r.run('switch', '-q', 'main'); r.run('branch', '-D', 'feat/x')
   assert.match(stalled(r.dir)[0].next, /branch is gone/)
 }))
+test('built output, a local file, the environment, and what changed meanwhile decide as well', () => using({ '.gitignore': 'local/\ndist/\n', 'src/a.js': 'x\n', 'docs/x.md': 'bad\n' }, (r) => {
+  r.kit('install')
+  const set = (run) => r.write('.ai-kit/config.json', { checks: [{ name: 't', run }], audit: { required: false } })
+  set('grep -q good local/conf.json dist/deep/out.js')
+  r.merged(); r.run('switch', '-qc', 'x'); r.write('src/a.js', 'y\n')
+  r.write('local/conf.json', 'good'); r.write('dist/deep/out.js', 'good')
+  const v = () => r.node('.ai-kit/verify.mjs').out
+  assert.match(v(), /PASS {2}t/); assert.match(v(), /SAME {2}t/)
+  const dist = join(r.dir, 'dist/deep/out.js')
+  r.write('local/conf.json', 'bad!'); writeFileSync(dist, 'bad!')
+  assert.match(v(), /FAIL {2}t/)
+  set('test "$MODE" != bad')
+  r.merged(); r.write('src/a.js', 'z\n')
+  assert.match(v(), /PASS {2}t/)
+  process.env.MODE = 'bad'
+  try { const before = inputs(r.dir); process.env.MODE = 'good'; assert.notEqual(inputs(r.dir), before) } finally { delete process.env.MODE }
+  // The document turns good while the check runs, and bad again afterwards.
+  set('echo good > docs/x.md; grep -q good docs/x.md')
+  r.merged(); r.write('docs/x.md', 'bad\n'); r.write('src/a.js', 'w\n')
+  assert.match(v(), /PASS {2}t/)
+  r.write('docs/x.md', 'bad\n')
+  assert.doesNotMatch(v(), /SAME {2}t/)
+}))
+test('of a command only the program is shown', () => {
+  for (const [c, shown] of [['curl -u bob:hunter2 https://x.y', 'curl'], ['mysql -phunter2 db', 'mysql'], ['echo "her private story"', 'echo'], ['TOKEN=abc npm run build -- --key=1', 'npm run build'], ['git commit -m "x y"', 'git commit'], ['node .ai-kit/verify.mjs --quick', 'node .ai-kit/verify.mjs'], ['node -e "secret"', 'node'], ['cd /a/b && git status', 'git status'], ['"$X" y', '(shell)'], ['git Hunter2', 'git']]) assert.equal(programOf(c), shown)
+})

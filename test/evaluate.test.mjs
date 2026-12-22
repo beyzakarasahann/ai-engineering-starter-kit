@@ -1,4 +1,6 @@
 // Whether the evaluation itself can tell right from wrong: every part sees a wrong case it has to name.
+import { runCheck } from '../template/.ai-kit/state.mjs'
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -116,4 +118,10 @@ test('criteria that were true before, gains that are gone, and wrong results an 
   const x = (check) => t.put({ objective: 'o', hypothesis: 'h', lens: 'better context', subject: { kind: 'prompt', name: 'p', candidate: 'look first' }, cases: ['a', 'b'].map((id) => ({ id, task: 't', checks: [check], wrong: join(r.dir, 'w') })) })
   assert.match(t.experiment('plan', x('test -s n.txt')).out, /its checks accept .*which is wrong/)
   assert.match(t.experiment('plan', x('grep -q 4 n.txt')).out, /Fixed now/)
+}))
+test('what never ends is stopped with all it started', { skip: process.platform === 'win32' }, () => using({ 'x.js': '' }, (r) => {
+  const mark = `never-${process.pid}`
+  r.write(`${mark}.cjs`, 'for (;;) {}')
+  assert.equal(runCheck(`cd . && node ${mark}.cjs && true`, { cwd: r.dir, minutes: 0.02, alone: true }).ok, false)
+  assert.equal(spawnSync('pgrep', ['-f', `${mark}.cjs`], { encoding: 'utf8' }).stdout.trim(), '')
 }))

@@ -174,7 +174,7 @@ export function opportunities(data, root = ROOT, c = config()) {
   const last = lastOf(attempts)
   if (last.length >= IDLE && last.filter((a) => a.skills?.length).length >= IDLE / 4) for (const s of skills.filter((x) => !x.manual && !closed(x.name) && !last.some((a) => a.skills?.includes(x.name)))) add({ kind: 'simplify workflow', target: s.name, key: `unused ${s.name}`, what: `none of ${last.length} tasks used ${s.name}, and its description of ${s.description.length} characters is in every session`, evidence: [pathOf({ kind: 'improve skill', target: s.name })], tasks: 0, text: true, owner: `is it for something rare? Keep it. Otherwise "disable-model-invocation: true" in ${s.path} takes it out of the sessions, or delete it`, why: 'rare is not useless; a script cannot tell them apart' })
   // A third attempt at the same thing says that the text is not the trouble.
-  for (const o of out) { const failed = Object.values(items).filter((x) => o.target && x.target === o.target && ['rejected', 'deprecated'].includes(x.state) && !x.replacedBy); if (failed.length >= 3 && !o.owner) o.owner = `${failed.length} changes of ${o.target} were turned down or taken back. Another one needs an idea of yours, or it stays as it is` }
+  for (const o of out) { const failed = Object.values(items).filter((x) => o.target && x.target === o.target && x.state !== 'active').reduce((n, x) => n + (x.failedBefore ?? 0) + (['rejected', 'deprecated'].includes(x.state) && !x.replacedBy ? 1 : 0), 0); if (failed >= 3 && !o.owner) o.owner = `${failed} changes of ${o.target} were turned down or taken back. Another one needs an idea of yours, or it stays as it is` }
   // What was turned down needs clearly more evidence than it had then.
   return out.filter((o) => { const x = items[o.id]; return !x || (['rejected', 'deprecated'].includes(x.state) && !o.text && o.tasks >= 2 * Math.max(1, x.tasks)) })
     .map((o) => ({ ...o, score: o.tasks + (o.text ? 1 : 0) + (o.owner ? -1 : 0) })).sort((a, b) => b.score - a.score)
@@ -564,6 +564,9 @@ export function main(argv, cwd = ROOT, c = config()) {
     const { name, version } = versionOf(base, d, cwd)
     if (kind === 'new skill' && Object.values(s.items).some((x) => x.name === name && !['rejected', 'deprecated'].includes(x.state))) throw new Error(`there is a candidate ${name} already`)
     const x = { id, kind, target: base.target, name, what: found.what, evidence: found.evidence, tasks: found.tasks, ...(found.text ? { text: true } : {}), applies: clean(d.applies ?? found.applies), state: 'candidate', versions: [version], trials: [], history: [{ at: version.at, from: null, to: 'candidate', why: short(found.why, 200) }] }
+    // The next attempt at the same thing takes the place of the last one, and inherits how often it failed.
+    const old = s.items[id]
+    if (old) { x.failedBefore = (old.failedBefore ?? 0) + (old.replacedBy ? 0 : 1); x.history = [...old.history.slice(-10), ...x.history] }
     s.items[id] = x
     keep()
     return `CANDIDATE ${id}: ${name}. It is loaded nowhere.\n${said(judge(x, { root: cwd, c }))}`
@@ -634,12 +637,12 @@ export function main(argv, cwd = ROOT, c = config()) {
   }
   if (command === 'export') { const x = item(); const v = x.versions.at(-1); return JSON.stringify({ version: 1, id: x.id, kind: x.kind, name: x.name, state: x.state, candidateVersion: x.versions.length, baseline: v.base, candidate: v.text, expects: v.expects, applies: x.applies, cases: v.cases, evidence: x.evidence, static: judge(x, { root: cwd, c }), behaviour: behaviour(x, attempts(), c), result: { version: 1, candidateVersion: x.versions.length, by: 'what compared them', cases: [{ id: '1', baseline: false, candidate: true }] } }, null, 1) }
   if (command === 'result') {
-    const x = item(); const d = json(file)
+    const x = item(); const d = json(file); const y = fixed(x, c)
     if (x.state !== 'experimental') throw new Error(`${id} is ${x.state}; results belong to a trial`)
     const cases = Array.isArray(d.cases) ? d.cases.filter((k) => typeof k?.baseline === 'boolean' && typeof k.candidate === 'boolean') : []
-    if (d.version !== 1 || !text(d.by) || d.candidateVersion !== x.versions.length || new Set(cases.map((k) => k.id)).size < c.evolution.minTrials || new Set(cases.map((k) => k.id)).size !== cases.length) throw new Error(`a result is {"version": 1, "candidateVersion": ${x.versions.length}, "by": "...", "cases": [{"id", "baseline": true|false, "candidate": true|false}, ...]}, with at least ${c.evolution.minTrials} different cases`)
+    if (d.version !== 1 || !text(d.by) || d.candidateVersion !== x.versions.length || new Set(cases.map((k) => k.id)).size < y.evolution.minTrials || new Set(cases.map((k) => k.id)).size !== cases.length) throw new Error(`a result is {"version": 1, "candidateVersion": ${x.versions.length}, "by": "...", "cases": [{"id", "baseline": true|false, "candidate": true|false}, ...]}, with at least ${y.evolution.minTrials} different cases`)
     const [a, b] = [cases.filter((k) => k.candidate).length, cases.filter((k) => k.baseline).length]
-    x.results = [...(x.results ?? []), { version: x.versions.length, by: short(d.by, 80), cases: cases.length, candidate: a, baseline: b, ...(({ verdict, why }) => ({ verdict, why }))(weigh(cases.map((k) => ({ correct: +k.candidate, accepted: +k.candidate })), cases.map((k) => ({ correct: +k.baseline, accepted: +k.baseline })), { paired: true, maxChance: c.experiments.maxChance, minPairs: c.experiments.minPairs })), at: today() }].slice(-10)
+    x.results = [...(x.results ?? []), { version: x.versions.length, by: short(d.by, 80), cases: cases.length, candidate: a, baseline: b, ...(({ verdict, why }) => ({ verdict, why }))(weigh(cases.map((k) => ({ correct: +k.candidate, accepted: +k.candidate })), cases.map((k) => ({ correct: +k.baseline, accepted: +k.baseline })), { paired: true, maxChance: y.experiments.maxChance, minPairs: y.experiments.minPairs })), at: today() }].slice(-10)
     keep(); settle(cwd, c)
     return row(store(cwd).items[id], attempts(), c)
   }

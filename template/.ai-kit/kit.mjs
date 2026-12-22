@@ -53,14 +53,17 @@ export function badSettings(own, defaults = DEFAULTS, path = '') {
 }
 /** Why this command cannot run here, as far as that can be seen without running it. */
 export function unrunnable(run, cwd = ROOT, folder = '') {
+  // Only what is certain: quotes, variables and joined commands are for the shell to understand.
+  if (/[;&|$`"'(){}<>\\~*]/.test(String(run ?? ''))) return null
   const words = String(run ?? '').trim().split(/\s+/)
   while (/^\w+=/.test(words[0] ?? '')) words.shift()
   const [first, second, third] = words
   if (!first) return 'is empty'
   const at = join(cwd, folder)
-  if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && (second === 'run' || second === 'test')) { const pkg = parse(read(join(folder, 'package.json'), cwd)); const script = second === 'run' ? third : 'test'; if (!pkg?.scripts?.[script]) return `package.json has no script "${script}"` }
-  if (first.includes('/')) return existsSync(join(at, first)) ? null : `${first} does not exist`
-  if (/^[\w.-]+$/.test(first) && !['cd', 'test', 'true', 'false', '[', 'export', 'set', 'if', 'for'].includes(first) && !onPath(first)) return `${first} is not installed`
+  if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && words.some((w) => w.startsWith('-'))) return onPath(first) ? null : `${first} is not installed`
+  if (['npm', 'pnpm', 'yarn', 'bun'].includes(first) && !(first === 'bun' && second === 'test') && (second === 'run' || second === 'test')) { const pkg = parse(read(join(folder, 'package.json'), cwd)); const script = second === 'run' ? third : 'test'; if (!pkg?.scripts?.[script]) return `package.json has no script "${script}"` }
+  if (first.includes('/')) return existsSync(first.startsWith('/') ? first : join(at, first)) ? null : `${first} does not exist`
+  if (/^[\w.-]+$/.test(first) && !['cd', 'test', 'true', 'false', '[', 'export', 'set', 'if', 'for', 'source', '.', ':', 'eval', 'exec', 'command', 'type', 'echo', 'ulimit', 'umask'].includes(first) && !onPath(first)) return `${first} is not installed`
   if (first === 'node' && /\.[cm]?js$/.test(second ?? '') && !existsSync(join(at, second))) return `${second} does not exist`
   return null
 }

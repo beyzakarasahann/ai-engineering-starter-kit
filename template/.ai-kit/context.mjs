@@ -94,20 +94,22 @@ export function graph(files) {
 }
 const reversed = (g) => { const out = new Map(); for (const [a, to] of g) for (const b of to) (out.get(b) ?? out.set(b, new Set()).get(b)).add(a); return out }
 
+/** Any word can be asked for, also one that every object has as a property. */
+const times = (d, w) => (Object.hasOwn(d.w, w) ? d.w[w] : 0)
 /** Files for these words, best first: [{path, score, why}]. commits: what changed together, newest first. */
 export function rank(task, { files, seeds = [], commits = [], links = graph(files), only = () => true }) {
   const wanted = [...new Set(terms(task))]
   const all = [...files].filter(([p]) => only(p))
   const mean = all.reduce((n, [, d]) => n + d.n, 0) / Math.max(1, all.length) || 1
   const field = new Map(all.map(([p, d]) => [p, { path: new Set(terms(p.replace(/\.\w+$/, ''))), names: new Set(d.d) }]))
-  const rare = Object.fromEntries(wanted.map((w) => { const n = all.filter(([p, d]) => d.w[w] || field.get(p).path.has(w)).length; return [w, Math.log(1 + (all.length - n + 0.5) / (n + 0.5))] }))
+  const rare = Object.fromEntries(wanted.map((w) => { const n = all.filter(([p, d]) => times(d, w) || field.get(p).path.has(w)).length; return [w, Math.log(1 + (all.length - n + 0.5) / (n + 0.5))] }))
   const own = new Map()
   for (const [p, d] of all) {
     const f = field.get(p)
     let s = 0
     const hit = []
     for (const w of wanted) {
-      const n = (d.w[w] ?? 0) + (f.path.has(w) ? 6 : 0) + (f.names.has(w) ? 3 : 0)
+      const n = times(d, w) + (f.path.has(w) ? 6 : 0) + (f.names.has(w) ? 3 : 0)
       if (!n) continue
       hit.push([rare[w] * (f.path.has(w) ? 2 : 1), w])
       s += rare[w] * ((n * 2.2) / (n + 1.2 * (0.4 + (0.6 * d.n) / mean)))
@@ -160,7 +162,9 @@ export function reading(task, { cwd = ROOT, c = config(), seeds = [], chars = c.
   const left = []
   let room = chars
   for (const x of top) {
-    const ps = parts(x.path, ix.text(x.path), wanted)
+    let ps = parts(x.path, ix.text(x.path), wanted)
+    // Also the first one keeps to the budget: rather its first part, or only its name.
+    while (!read.length && ps.reduce((n, p) => n + p.size, 0) > room) ps = ps.slice(0, -1)
     const size = ps.reduce((n, p) => n + p.size, 0)
     if (read.length >= c.context.maxFiles || (size > room && read.length)) { left.push(x.path); continue }
     room -= size
@@ -179,7 +183,7 @@ export function readingText(r) {
   return [
     ...r.answers.map(answerText),
     r.read.length ? `Read first (about ${Math.round(r.size / 4 / 100) / 10}k tokens; found by words, imports and history, not by understanding):` : '',
-    ...r.read.map((x) => `  ${place(x.path, x.parts)}  ${x.parts.length ? '' : '[large, no part speaks of it: outline with where.mjs] '}${x.why}`),
+    ...r.read.map((x) => `  ${place(x.path, x.parts)}  ${x.parts.length ? '' : '[large; which part, its outline says: where.mjs] '}${x.why}`),
     ...r.docs.map((d) => `  ${place(d.path, d.parts)}  ${d.parts[0].name}`),
     r.tests.length ? `Tests: ${r.tests.join(', ')}` : '',
     r.users.length ? `Also use these, look before changing what they rely on: ${r.users.slice(0, 3).map(([p, u]) => `${p} <- ${u.slice(0, 4).join(', ')}${u.length > 4 ? ` and ${u.length - 4} more` : ''}`).join('; ')}` : '',
@@ -189,13 +193,15 @@ export function readingText(r) {
 
 const flat = (t) => t.replace(/\s+/g, ' ').trim()
 const LINES = /^(.+?):(\d+)(?:-(\d+))?$/
-/** Whether the cited lines still stand in their file: the same, moved, or null. */
+/** Whether the cited lines still stand in their file: the same, moved, or null. Moved only where these words were in the file
+ * once, then and now: a second place with the same words is not the place that was meant. */
 function stands(s, text) {
   const lines = text.split('\n')
   const same = (from) => shortId(flat(lines.slice(from - 1, from - 1 + s.count).join('\n'))) === s.says
   if (same(s.from)) return s.from
-  for (let i = 1; i <= lines.length; i++) if (same(i)) return i
-  return null
+  if (!s.once) return null
+  const found = lines.flatMap((_, i) => (same(i + 1) ? [i + 1] : []))
+  return found.length === 1 ? found[0] : null
 }
 /** Everything found out before, with what is left of its sources. Fitting the words, best first; all without words. */
 export function answers(cwd = ROOT, about = '', c = config()) {
@@ -230,7 +236,7 @@ export function keep(d, cwd = ROOT, c = config()) {
     const body = flat(lines.slice(a - 1, b).join('\n'))
     if (body.length < 8) throw new Error(`${s}: says too little to notice when it changes`)
     // Only what is needed to notice a change; the code itself is not copied.
-    return { path, from: a, count: b - a + 1, says: shortId(body), file: shortId(lines.join('\n')) }
+    return { path, from: a, count: b - a + 1, says: shortId(body), once: lines.filter((_, i) => flat(lines.slice(i, i + b - a + 1).join('\n')) === body).length === 1, file: shortId(lines.join('\n')) }
   })
   return locked('answers', cwd, () => {
     const all = load('answers', {}, cwd)

@@ -18,10 +18,12 @@ import { SOURCE } from './hygiene.mjs'
 import { reading, readingText } from './context.mjs'
 import { redact } from './integrity.mjs'
 import { unlooked } from './interface.mjs'
-import { ROOT, classify, config, git, isMain, isTest, readState, snapshot } from './lib.mjs'
+import { ROOT, classify, config, git, isMain, isTest, readState, snapshot, untracked } from './lib.mjs'
+import { lstatSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { lessons, line, relevant, used } from './memory.mjs'
 import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside, unsettled } from './reason.mjs'
-import { beginLine, headline, roadmap, states } from './roadmap.mjs'
+import { barredTask, beginLine, headline, roadmap, states } from './roadmap.mjs'
 import { skillLines } from './skills.mjs'
 import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
@@ -50,7 +52,9 @@ export function route(f, level) {
   ].filter(Boolean)
 }
 /** Work whose result somebody looks at, when it is about files that decide what they see. */
-const shows = (kind) => ['show', 'add'].includes(methodOf(kind))
+const shows = (kind) => kind === 'task' || ['show', 'add'].includes(methodOf(kind))
+/** Files git does not know yet, written since the work began. */
+const born = (w, cwd) => untracked(cwd).filter((p) => (lstatSync(join(cwd, p), { throwIfNoEntry: false })?.mtimeMs ?? 0) >= Date.parse(w.started ?? 0))
 /** Folders stand for parts of the product; a test belongs to what it tests. Only a first guess for "does it have parts". */
 const groups = (files) => [...new Set(files.filter((p) => !isTest(p)).map((p) => p.split('/').slice(0, -1).join('/')))]
 
@@ -65,7 +69,7 @@ export function unfinished(w, cwd = ROOT) {
   if (loopAt(loop) > w.started) out.push('the loop that measures this is open: node .ai-kit/loop.mjs show, then "end"')
   const thought = decisionOf(w.id, cwd)
   if (thought && thought.level !== 'direct' && !thought.settled) out.push(`the decision is open (thinking: ${thought.level}, because: ${thought.why.join('; ')}): node .ai-kit/reason.mjs show ${w.id}`)
-  if (w.id && shows(w.kind)) out.push(...unlooked([...new Set(git(['diff', '--name-only', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean))], cwd))
+  if (w.id && shows(w.kind)) out.push(...unlooked([...new Set([...git(['diff', '--name-only', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean), ...born(w, cwd)])], cwd))
   if (thought?.settled && chosenOf(thought)?.kind === 'nothing') out.push(`it was decided to do nothing: "${w.run ? 'skip" the task' : 'drop" it'} with that reason, or decide again`)
   return out
 }
@@ -131,6 +135,7 @@ export const standingText = (open) => [...open.map((x) => `${x.text}. ${x === op
 function changes(w, cwd) {
   const commits = git(['rev-list', '--no-merges', '--reverse', `${w.from}..HEAD`], { cwd, allowFail: true }).split('\n').filter(Boolean)
   const rows = git(['diff', '--numstat', '--no-renames', '-z', w.from], { cwd, allowFail: true }).split('\0').filter(Boolean).map((l) => l.split('\t'))
+  for (const p of born(w, cwd)) rows.push([statSync(join(cwd, p), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(cwd, p), 'utf8').split('\n').length : 0, 0, p])
   return { commits, files: rows.map((r) => r[2]), lines: rows.filter(([, , f]) => !isTest(f)).reduce((n, [a, b]) => n + (Number(a) || 0) + (Number(b) || 0), 0) }
 }
 /** How many of the files that existed and were changed the reading list had named; files named by hand do not count. */
@@ -176,6 +181,8 @@ function begin(o, cwd, c) {
     goal = r && states(r, { attempts: readLog('attempts', cwd), ...backlog(cwd) }).get(o.for)
     if (!goal || goal.state !== 'open') throw new Error(`--for ${o.for}: ${goal ? `that task is ${goal.state}` : 'no such task'}. node .ai-kit/roadmap.mjs next`)
     if (goal.task.entry && goal.task.entry !== entry?.id) throw new Error(`that task is an entry of the backlog: ${beginLine(goal)}`)
+    const barred = barredTask(r, goal, cwd)
+    if (barred) throw new Error(`--for ${o.for}: ${barred}`)
     goal = { roadmap: o.for, objective: r.id }
   }
   let x = entry

@@ -9,7 +9,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, relative } from 'node:path'
-import { redact } from './integrity.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
 import { wordsOf } from './memory.mjs'
 import { cli, daysSince, learningDir, load, options, readLog, shortId } from './state.mjs'
@@ -65,6 +64,16 @@ export function stalled(cwd = ROOT, now = Date.now(), days = 2) {
 /** Where Claude Code keeps the sessions of a folder. */
 export const sessionsDir = (cwd = ROOT) => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'))
 const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((x) => x.text ?? '').join('\n') : '')
+/** The program, and the script or subcommand it was given. Never more: what follows can be a password or somebody's words. */
+export function programOf(command) {
+  const words = command.trim().replace(/^cd [^;&\n]+(;|&&|\n)\s*/, '').split('\n')[0].split(/\s+/)
+  while (/^\w+=/.test(words[0] ?? '')) words.shift()
+  const first = /^[\w./+-]+$/.test(words[0] ?? '') ? words[0].split('/').pop() : '(shell)'
+  const rest = words.slice(1)
+  if (/^(git|gh|npm|npx|pnpm|yarn|bun|cargo|go|docker|make|dotnet|mvn|gradle|kubectl)$/.test(first)) { const n = rest[0] === 'run' ? 2 : 1; const sub = rest.slice(0, n); return [first, ...(sub.every((w) => /^[a-z][\w:.-]{0,30}$/.test(w)) ? sub : [])].join(' ') }
+  if (/^(node|python\d?(\.\d+)?|ruby|php|deno|bash|sh|zsh)$/.test(first)) { const script = rest.find((w) => !w.startsWith('-')); return [first, ...(script && /^[\w./-]+\.\w{1,4}$/.test(script) ? [script] : [])].join(' ').slice(0, 60) }
+  return first
+}
 const POLL = /\bsleep \d{2,}|\bgh (run (watch|view|list)|pr (checks|view|status))\b/
 /**
  * One session. events: the lines of its record, in order. Time is split into the person (until they wrote), tools
@@ -111,7 +120,7 @@ export function session(events, root = ROOT) {
       out.read += text.length
       if (x.is_error) out.failed++
       const command = call.name === 'Bash' ? String(call.input.command ?? '') : ''
-      const label = call.name === 'Read' ? relative(root, String(call.input.file_path ?? '')) : command ? redact(command.trim().replace(/^cd [^;&\n]+(;|&&|\n)\s*/, '').split('\n')[0]).slice(0, 60) : call.name
+      const label = call.name === 'Read' ? relative(root, String(call.input.file_path ?? '')) : command ? programOf(command) : call.name
       if (POLL.test(command)) out.polls++
       if (text.length > 20_000) out.large.push([text.length, label])
       if (at - call.at > 120_000 && command) out.slow.push([at - call.at, label])
