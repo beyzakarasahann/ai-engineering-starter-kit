@@ -199,13 +199,15 @@ function begin(o, cwd, c) {
   const f = factsOf(x, s)
   const thinking = assess(f, c)
   // How much is handed out may be on trial; everything else is as the owner set it.
-  const { c: own, tried } = tuned({ id: x.id, kind: x.kind, title: x.title, files: x.files }, cwd, c)
-  const known = relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c: own })
+  const lessonsFor = (k) => relevant(s.known, { files: x.files, text: x.title, kind: x.kind, c: k })
+  const listFor = (k) => reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c: k, seeds: bare(x.files) })
+  const { c: own, tried } = tuned({ id: x.id, kind: x.kind, title: x.title, files: x.files }, cwd, c, undefined, (name, a, b) => (name === 'memory.limit' ? lessonsFor(a).length !== lessonsFor(b).length : listFor(a).read.length !== listFor(b).read.length))
+  const known = lessonsFor(own)
   const item = deliberate({ key: x.id, question: x.title, files: x.files, ...thinking }, cwd)
   const spec = entry ? specification(x, s) : null
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
-  try { list = reading(`${x.title} ${entry?.idea?.problem ?? ''}`, { cwd, c: own, seeds: bare(x.files) }) } catch { /* no history, or nothing to read yet */ }
+  try { list = listFor(own) } catch { /* no history, or nothing to read yet */ }
   save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, entry: !!entry, asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
@@ -247,7 +249,9 @@ export function main(argv, cwd = ROOT, c = config()) {
     const learned = absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
     let changed = []
     try { changed = tend(cwd, c).map((t) => `way of working: ${t}`) } catch (error) { changed = [`the way of working was not looked at: ${error.message}`] }
-    return [...lookBackText(lookBack({ at: new Date().toISOString(), ...record }, was, known)), ...learned, ...changed]
+    let back = []
+    try { back = lookBackText(lookBack({ at: new Date().toISOString(), ...record }, was, known)) } catch { /* a help, and the work is closed already */ }
+    return [...back, ...learned, ...changed]
   }
   if (command === 'drop') {
     if (!o.why) throw new Error('--why: the next attempt learns from it')

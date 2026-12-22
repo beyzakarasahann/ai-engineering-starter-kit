@@ -320,7 +320,9 @@ function advance(run) {
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
-    t.lessons = specification(x, { ...s, c: tuned(t, ROOT, s.c).c }).context.lessonIds
+    // A run makes no reading list, so only the number of lessons can be tried here.
+    const lessonsFor = (k) => specification(x, { ...s, c: k }).context.lessonIds
+    t.lessons = lessonsFor(tuned(t, ROOT, s.c, undefined, (name, a, b) => name === 'memory.limit' && lessonsFor(a).length !== lessonsFor(b).length).c)
     used(t.lessons)
     consider(t, x, s)
     const facts = factsOf(x, s)

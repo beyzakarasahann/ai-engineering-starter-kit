@@ -261,7 +261,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   if (command === 'confirm') {
     const l = one()
     if (l.outdated) throw new Error(`its proof is gone: ${l.outdated}. "correct" or "retire" it`)
-    change(l, { checked: today(), seen: l.seen + 1, ...(l.status === 'hypothesis' ? { status: 'observation' } : {}) }); keep('confirmed', l)
+    change(l, { checked: today(), seen: l.seen + 1, ...(l.auto ? { confirmed: true } : {}), ...(l.status === 'hypothesis' ? { status: 'observation' } : {}) }); keep('confirmed', l)
     return line(lessons(cwd, c).find((x) => x.id === l.id), c)
   }
   if (command === 'correct') {

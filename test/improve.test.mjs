@@ -1,5 +1,7 @@
 // Whether the engine sees what goes wrong, tries only what was allowed, takes back what does harm, and ends.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
 import test from 'node:test'
 import { depth, lessonEffect, lookBack, outcomes, permitted, resting, weaknesses } from '../template/.ai-kit/improve.mjs'
 import { main, report, tend, tuned } from '../template/.ai-kit/evolve.mjs'
@@ -8,7 +10,7 @@ import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
 import { lessons, put } from '../template/.ai-kit/memory.mjs'
 import { assess } from '../template/.ai-kit/reason.mjs'
 import { load, log, readLog, save } from '../template/.ai-kit/state.mjs'
-import { using } from './helpers.mjs'
+import { KIT, repo, using } from './helpers.mjs'
 
 const C = DEFAULTS
 let clock = Date.parse('2026-01-01T00:00:00Z')
@@ -83,6 +85,15 @@ test('what may be tried: only settings from the fixed list, within limits, and o
   allow(r, range)
   assert.deepEqual(permitted(r.dir, own(range)), range)
   assert.deepEqual(permitted(r.dir, own({ 'context.maxFiles': [1, 99] })), range, 'widened on this branch')
+  // A branch that names itself as the place changes are merged into has asked nobody.
+  r.run('switch', '-qc', 'feat/x')
+  for (const base of ['HEAD', 'feat/x', 'origin/x']) {
+    const mine = { base, evolution: { allow: { 'memory.limit': [1, 12] } } }
+    r.write('.ai-kit/config.json', mine); r.commit(`base ${base}`)
+    r.run('update-ref', 'refs/remotes/origin/x', 'HEAD')
+    assert.deepEqual(permitted(r.dir, merge(C, mine)), {}, base)
+  }
+  r.run('switch', '-q', 'main')
   allow(r, { 'context.maxFiles': [0, 500], 'evolution.minTasks': [1, 3], 'audit.required': [0, 1], 'autonomy.maxTasks': [1, 99], constructor: [1, 2], lessons: 'yes', 'memory.limit': [5, 2] })
   assert.deepEqual(permitted(r.dir, own({ 'context.maxFiles': [0, 500], 'evolution.minTasks': [1, 3], 'audit.required': [0, 1], 'autonomy.maxTasks': [1, 99], constructor: [1, 2], lessons: 'yes', 'memory.limit': [5, 2] })), { 'context.maxFiles': [2, 20] })
 }))
@@ -98,7 +109,7 @@ test('without permission nothing is tried, and the list says what to allow', () 
 /** Finishes n tasks the way the scripts do: settings asked for before, looked after afterwards. */
 const work = (r, c, n, name, how) => Array.from({ length: n }, (_, i) => {
   const id = `${name}${i}`
-  const t = tuned({ id, kind: 'bug' }, r.dir, c, next())
+  const t = tuned({ id, kind: 'bug' }, r.dir, c, next(), () => true)
   log('attempts', task(id, { reading: { listed: t.c.context.maxFiles, changed: 2, hit: 2, missed: [] }, ...how?.(!!t.tried) }), r.dir)
   return { files: t.c.context.maxFiles, news: tend(r.dir, c, next()) }
 })
@@ -107,7 +118,9 @@ test('one whole circle: found, tried on every other task, kept, watched, and tak
   attempts(r, many(4, 'w', wide))
   assert.match(tend(r.dir, c, next()).join(), /setting:context\.maxFiles 8 -> 6: on trial for every other task/)
   assert.deepEqual(tend(r.dir, c, next()), [], 'one at a time')
-  const seen = work(r, c, 12, 't')
+  const seen = work(r, c, 38, 't')
+  assert.equal(settings(r)[0].state, 'experimental', 'nineteen on each side')
+  seen.push(...work(r, c, 2, 'u'))
   assert.deepEqual(seen.slice(0, 4).map((x) => x.files), [6, 8, 6, 8])
   assert.match(seen.flatMap((x) => x.news).join(), /kept; improved[^,]*[\s\S]*allowed beforehand/)
   assert.equal(settings(r)[0].state, 'active')
@@ -132,10 +145,13 @@ test('a value that does harm on trial is dropped, and is not tried again on the 
 }))
 test('taking the permission away ends it at once', () => using({ a: '1' }, (r) => {
   const c = allow(r, { 'context.maxFiles': [6, 14] })
-  attempts(r, many(4, 'w', wide)); tend(r.dir, c, next()); work(r, c, 12, 't')
+  attempts(r, many(4, 'w', wide)); tend(r.dir, c, next()); work(r, c, 40, 't')
   assert.equal(settings(r)[0].state, 'active')
   assert.equal(tuned({ id: 'q', kind: 'bug' }, r.dir, C).c.context.maxFiles, 8)
-  assert.match(tend(r.dir, C, next()).join(), /taken back; no longer allowed/)
+  // A branch from before the permission, or with another value, ends nothing for the others.
+  for (const other of [C, merge(c, { context: { maxFiles: 12 } })]) assert.deepEqual(tend(r.dir, other, next()), [])
+  assert.equal(tuned({ id: 'q', kind: 'bug' }, r.dir, c).c.context.maxFiles, 6)
+  assert.match(tend(r.dir, allow(r, {}), next()).join(), /taken back; no longer allowed/)
 }))
 test('a lesson that a script wrote and that did not help is dropped where that is allowed; others stay', () => using({ a: '1' }, (r) => {
   const own = put({ lesson: 'Run the criterion before the first change to it', when: ['kind:bug'], why: 'x', source: 'task p', pattern: 'criterion', auto: true }, { cwd: r.dir, c: C })
@@ -143,6 +159,7 @@ test('a lesson that a script wrote and that did not help is dropped where that i
   attempts(r, many(4, 'h', { lessons: [own.id, hand.id], tries: bad }))
   assert.deepEqual(tend(r.dir, C), [])
   assert.equal(lessons(r.dir, C).length, 2)
+  assert.equal(weaknesses({ attempts: readLog('attempts', r.dir), known: lessons(r.dir, C).map((l) => ({ ...l, confirmed: true })) }, C).filter((w) => !w.owner).length, 0, 'what somebody confirmed is no longer only the script\'s')
   assert.match(tend(r.dir, allow(r, { lessons: true })).join(), new RegExp(`lesson ${own.id} is no longer handed out`))
   assert.deepEqual(lessons(r.dir, C).map((l) => l.id), [hand.id])
 }))
@@ -176,7 +193,7 @@ test('a candidate that says the same as one that failed is not taken, nor a four
   save('evolution', { ...s, items: { ...s.items, ...Object.fromEntries([1, 2, 3].map((n) => [`w${n}`, { ...s.items[id], id: `w${n}`, name: `w${n}`, state: 'candidate' }])) } }, r.dir)
   assert.throws(() => draft('Look at the last change to the place first, and ask what it assumed about the data that is wrong now.'), /3 candidates wait already/)
 }))
-test('in daily work: closing a task looks back, and a list of allowed size is handed out', () => using({ 'src/total.js': 'export const total = (a) => a\n' }, (r) => {
+test('in daily work: closing a task looks back, and a list of allowed size is handed out', () => using(Object.fromEntries(['total', ...'abcdefghij'].map((n) => [`src/${n}.js`, `// print the total\nexport const ${n} = (total) => total\n`])), (r) => {
   r.kit('install', '--with', 'intelligence')
   r.write('.ai-kit/config.json', { checks: [{ name: 'all', run: 'sh -c true', when: ['**'] }], audit: { required: false }, evolution: { allow: { 'context.maxFiles': [6, 14] } } })
   r.merged(); r.run('switch', '-qc', 'feat/x')
@@ -186,7 +203,37 @@ test('in daily work: closing a task looks back, and a list of allowed size is ha
   r.write('src/total.js', 'export const total = (a) => Math.round(a)\n')
   r.node('.ai-kit/verify.mjs', ['--quick'])
   assert.match(flow('done', '--did', 'rounded it'), /This went well: done at the first try without a written decision[\s\S]*way of working: setting:context\.maxFiles 8 -> 6: on trial/)
-  flow('begin', 'print the total', '--kind', 'bug', '--files', 'src/total.js')
+  // No file named: ten files fit equally well, so six or eight makes a difference.
+  flow('begin', 'print the total', '--kind', 'bug')
   assert.equal(settings(r)[0].trials.length, 1)
   assert.equal(readLog('attempts', r.dir).length, 5)
 }))
+test('a branch cannot loosen the measure, and what the owner took back stays back', () => using({ a: '1' }, (r) => {
+  const c = allow(r, { 'context.maxFiles': [6, 14] })
+  const loose = merge(C, { evolution: { ...c.evolution, minTasks: 1, minTrials: 1 }, experiments: { maxChance: 1, minPairs: 1 } })
+  attempts(r, many(1, 'w', wide))
+  assert.deepEqual(tend(r.dir, loose, next()), [], 'one task is no pattern')
+  attempts(r, many(3, 'v', wide)); tend(r.dir, loose, next())
+  assert.deepEqual([settings(r)[0].yardstick.minTrials, settings(r)[0].yardstick.maxChance], [3, 0.1])
+  work(r, c, 40, 't')
+  assert.equal(settings(r)[0].state, 'active')
+  main(['rollback', settings(r)[0].id, '--why', 'we want eight files here'], r.dir, c)
+  assert.doesNotMatch(work(r, c, 14, 'z').flatMap((x) => x.news).join(), /on trial/)
+}))
+test('only tasks to which it makes a difference are counted, and a fault does not stop the work', () => using({ a: '1' }, (r) => {
+  const c = allow(r, { 'context.maxFiles': [6, 14] })
+  attempts(r, many(4, 'w', wide)); tend(r.dir, c, next())
+  assert.equal(tuned({ id: 'same', kind: 'bug' }, r.dir, c, next(), () => false).tried, null)
+  assert.equal(settings(r)[0].trials.length, 0)
+  const s = load('evolution', null, r.dir)
+  save('evolution', { ...s, items: { ...s.items, old: { id: 'old', kind: 'new skill', name: 'old', state: 'experimental' } } }, r.dir)
+  assert.ok(tuned({ id: 'n', kind: 'bug' }, r.dir, c, next(), () => true).tried)
+  assert.equal(tuned({ id: 'm', kind: 'bug' }, r.dir, c, next(), () => { throw new Error('x') }).c, c)
+}))
+test('two commands at once lose nothing', async () => { const r = repo({ a: '1' }); try {
+  const c = allow(r, { 'context.maxFiles': [6, 14] })
+  attempts(r, many(4, 'w', wide)); tend(r.dir, c, next())
+  const go = (body) => new Promise((done) => spawn(process.execPath, ['--input-type=module', '-e', `import { tuned, report, settle } from ${JSON.stringify(join(KIT, 'template/.ai-kit/evolve.mjs'))}; import { config } from ${JSON.stringify(join(KIT, 'template/.ai-kit/lib.mjs'))}; const d = ${JSON.stringify(r.dir)}; const c = config(d); for (let i = 0; i < 15; i++) { ${body} }`], { stdio: 'inherit' }).on('close', done))
+  await Promise.all([go("tuned({ id: 'p' + i, kind: 'bug' }, d, c, undefined, () => true)"), go("report(d, c); tuned({ id: 'q' + i, kind: 'bug' }, d, c, undefined, () => true)")])
+  assert.equal(settings(r)[0].trials.length, 30)
+} finally { r.done() } })

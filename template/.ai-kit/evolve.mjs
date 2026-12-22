@@ -24,7 +24,7 @@ import { METHOD, methodOf } from './discover.mjs'
 import { STRATEGY, absorb, patterns, skillCandidates } from './experience.mjs'
 import { sessions } from './efficiency.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
-import { endedOf, holds, lostIn, outcomes, permitted, resting, settingOf, weaknesses, withSetting } from './improve.mjs'
+import { endedOf, agreed, allowed, holds, lostIn, outcomes, permitted, resting, settingOf, verdictOn, weaknesses, withSetting } from './improve.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
 import { barredCommand } from './limits.mjs'
 import { gather, proposals } from './learn.mjs'
@@ -49,7 +49,11 @@ const FIELDS = ['name', 'description', 'argument-hint']
 const short = (t, n = 110) => { const s = (t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 3)}...` : s }
 const text = (v) => typeof v === 'string' && v.trim().length > 0
 const list = (v) => (Array.isArray(v) ? v.filter(text) : [])
-const store = (cwd) => ({ items: {}, noted: [], found: {}, sizes: [], habits: null, ...load('evolution', {}, cwd) })
+const store = (cwd) => {
+  const s = { items: {}, noted: [], found: {}, sizes: [], habits: null, ...load('evolution', {}, cwd) }
+  for (const x of Object.values(s.items)) { x.trials ??= []; x.history ??= []; x.versions ??= [] }
+  return s
+}
 const closed = (name) => PROTECTED.has((name ?? '').toLowerCase())
 /** Only a name exactly as it is installed: "./x", "x/" or other letters lead to the same file. */
 const knows = (kind, target, root) => (WORDING.includes(kind) ? !!original(target) : installed(root, kind === 'improve agent' ? 'agents' : 'skills').some((s) => s.name === target))
@@ -404,7 +408,8 @@ export function behaviour(x, attempts, given = config()) {
 export const told = (b) => `${b.verdict}${b.measured ? ` in ${b.measured.cases} cases compared by ${b.measured.by}: ${b.measured.candidate} passed with it, ${b.measured.baseline} without${b.measured.why ? ` (${b.measured.why})` : ''}` : ''}${b.tried.tasks || b.base.tasks ? `; with it ${b.tried.first} of ${b.tried.tasks} tasks accepted at the first try, without it ${b.base.first} of ${b.base.tasks} (${b.base.from})` : '; nobody has worked with it yet'}${b.harmed ? `; WORSE for work of the kind ${b.harmed.join(', ')}: take that out of "applies" with refine` : ''}`
 
 /** Which candidate this task tries, if any: one at most, and every other fitting task goes without. Kept for the task. */
-export function assign(task, cwd = ROOT, now = new Date().toISOString(), reaches = () => true) {
+export const assign = (task, cwd = ROOT, now = new Date().toISOString(), reaches = () => true) => locked('evolution', cwd, () => assigned(task, cwd, now, reaches))
+function assigned(task, cwd, now, reaches) {
   const s = store(cwd)
   const open = Object.values(s.items).filter((x) => x.state === 'experimental' && !settingOf(x))
   // One thing at a time: a task that tries a setting tries nothing else.
@@ -423,23 +428,30 @@ export function assign(task, cwd = ROOT, now = new Date().toISOString(), reaches
   return arm === 'with' ? x.id : null
 }
 
-/** The settings for one task: the owner's, with what was kept, or is tried on every other task. @returns {c, tried} */
-export function tuned(task, cwd = ROOT, c = config(), now = new Date().toISOString()) {
-  const allow = permitted(cwd, c)
-  if (!Object.keys(allow).length) return { c, tried: null }
-  return locked('evolution', cwd, () => {
-    const s = store(cwd)
-    const mine = Object.values(s.items).filter((x) => settingOf(x) && holds(x, allow, c))
-    let out = c
-    for (const x of mine) if (x.state === 'active') out = withSetting(x, out)
-    const x = mine.find((y) => y.state === 'experimental')
-    if (!x || Object.values(s.items).some((y) => y.trials.some((t) => y !== x && y.state === 'experimental' && t.task === task.id))) return { c: out, tried: null }
-    const had = x.trials.find((t) => t.task === task.id)
-    const n = (arm) => x.trials.filter((t) => t.arm === arm).length
-    const arm = had?.arm ?? (n('with') <= n('without') ? 'with' : 'without')
-    if (!had) { x.trials = [...x.trials, { task: task.id, arm, version: x.versions.length, at: now }].slice(-40); save('evolution', s, cwd) }
-    return { c: arm === 'with' ? withSetting(x, out) : out, tried: arm === 'with' ? x.id : null }
-  })
+/**
+ * The settings for one task: the owner's, with what was kept, or is tried on every other task. A fault in here must not
+ * stop the work. differs(name, a, b): whether these two settings would hand this task something different; only then
+ * does it say anything about them, and only then is it counted. @returns {c, tried}
+ */
+export function tuned(task, cwd = ROOT, c = config(), now = new Date().toISOString(), differs = () => false) {
+  try {
+    const allow = permitted(cwd, c)
+    if (!Object.keys(allow).length) return { c, tried: null }
+    return locked('evolution', cwd, () => {
+      const s = store(cwd)
+      const mine = Object.values(s.items).filter((x) => settingOf(x) && holds(x, allow, c))
+      let out = c
+      for (const x of mine) if (x.state === 'active') out = withSetting(x, out)
+      const x = mine.find((y) => y.state === 'experimental')
+      if (!x) return { c: out, tried: null }
+      const had = x.trials.find((t) => t.task === task.id)
+      if (!had && (Object.values(s.items).some((y) => y !== x && y.state === 'experimental' && y.trials.some((t) => t.task === task.id)) || !differs(settingOf(x), withSetting(x, out), out))) return { c: out, tried: null }
+      const n = (arm) => x.trials.filter((t) => t.arm === arm).length
+      const arm = had?.arm ?? (n('with') <= n('without') ? 'with' : 'without')
+      if (!had) { x.trials = [...x.trials, { task: task.id, arm, version: x.versions.length, at: now }].slice(-80); save('evolution', s, cwd) }
+      return { c: arm === 'with' ? withSetting(x, out) : out, tried: arm === 'with' ? x.id : null }
+    })
+  } catch { return { c, tried: null } }
 }
 
 /* ---------- The way of a candidate ---------- */
@@ -450,26 +462,28 @@ function move(x, to, why, now = new Date().toISOString()) {
   x.state = to
 }
 /** Candidates whose trial brought enough tasks are evaluated. That is a count, and opens nothing. */
-export function settle(cwd = ROOT, c = config(), now = undefined) {
+export const settle = (cwd = ROOT, c = config(), now = undefined) => locked('evolution', cwd, () => settled(cwd, c, now))
+function settled(cwd, c, now) {
+  let decided = false
   const s = store(cwd)
   const attempts = readLog('attempts', cwd)
   const news = Object.values(s.items).filter((x) => x.state === 'experimental').flatMap((x) => {
     const b = behaviour(x, attempts, c)
+    if (settingOf(x)) {
+      const v = verdictOn(x, b)
+      if (!v) return []
+      move(x, 'evaluated', told(b), now)
+      if (v === 'keep') move(x, 'active', `${told(b)}; allowed beforehand in evolution.allow`, now)
+      else { move(x, 'rejected', `not better: ${told(b)}`, now); x.answered = true }
+      decided = x.unsaid = true
+      return []
+    }
     if (!b.enough && (!b.measured || b.measured.verdict === 'inconclusive')) return []
     move(x, 'evaluated', told(b), now)
-    if (settingOf(x)) { decideSetting(x, b, cwd, c, now); return [] }
     return [x]
   })
-  save('evolution', s, cwd)
+  if (news.length || decided) save('evolution', s, cwd)
   return news
-}
-/** The numbers decide about a value the owner allowed: better is kept, less for the same result too, all else is dropped. */
-function decideSetting(x, b, cwd, c, now) {
-  const less = Number(x.versions.at(-1).text) < Number(x.versions.at(-1).base)
-  if (!holds(x, permitted(cwd, c), c)) return move(x, 'rejected', 'no longer allowed, or the setting was changed by the owner', now)
-  if (b.verdict === 'improved' || (less && b.verdict === 'equivalent')) return move(x, 'active', `${told(b)}; allowed beforehand in evolution.allow`, now)
-  x.answered = true
-  return move(x, 'rejected', `not better: ${told(b)}`, now)
 }
 /**
  * What happens by itself after a task: weaknesses are entered, trials that are complete are evaluated, what does worse
@@ -478,14 +492,16 @@ function decideSetting(x, b, cwd, c, now) {
  */
 export function tend(cwd = ROOT, c = config(), now = new Date().toISOString()) {
   return locked('evolution', cwd, () => {
-    const before = store(cwd)
-    const was = Object.fromEntries(Object.values(before.items).map((x) => [x.id, x.state]))
     settle(cwd, c, now)
-    const [s, attempts, allow, out] = [store(cwd), readLog('attempts', cwd), permitted(cwd, c), []]
+    // All branches share these records, so what begins or ends for everybody follows the merged settings, also its
+    // measure. A checkout that does not know them ends nothing and begins nothing.
+    const theirs = agreed(cwd, c)
+    const [s, attempts, allow, out] = [store(cwd), readLog('attempts', cwd), allowed(theirs), []]
+    c = theirs ?? c
     const say = (x, what) => out.push(`${x.name} ${x.versions.at(-1).base} -> ${x.versions.at(-1).text}: ${what}`)
     for (const x of Object.values(s.items).filter(settingOf)) {
-      if (was[x.id] === 'experimental' && x.state !== 'experimental') say(x, `${x.state === 'active' ? 'kept' : 'dropped'}; ${x.history.at(-1).why}`)
-      if (!['active', 'experimental'].includes(x.state)) continue
+      if (x.unsaid) { say(x, `${x.state === 'active' ? 'kept' : 'dropped'}; ${x.history.at(-1).why}`); delete x.unsaid }
+      if (!theirs || !['active', 'experimental'].includes(x.state)) continue
       const gone = !holds(x, allow, c)
       const e = x.state === 'active' ? since(x, attempts, c) : null
       if (!gone && e?.verdict !== 'worse') continue
@@ -577,7 +593,8 @@ const offer = (o) => `${o.id}  ${o.kind}${o.target ? ` (${o.target})` : ''}: ${s
 const canDraft = (o) => !o.owner && [o.kind, ...o.or].some((k) => FILE.includes(k) || WORDING.includes(k))
 
 /** For the end of a run: at most a few, and only what experience asks for. Never an activation. */
-export function report(cwd = ROOT, c = config()) {
+export const report = (cwd = ROOT, c = config()) => locked('evolution', cwd, () => reported(cwd, c))
+function reported(cwd, c) {
   const done = settle(cwd, c)
   const attempts = readLog('attempts', cwd)
   const pause = restingNow(store(cwd), attempts, cwd, c)
@@ -611,7 +628,7 @@ function backlogText(worth, s, attempts, cwd, c) {
     return `${o.id}  DISCOVERED${s.found[o.id] ? ` ${s.found[o.id].first.slice(0, 10)}` : ''}  ${o.kind}${o.target ? `: ${o.target}` : ''}${o.value === undefined ? '' : ` ${o.now} -> ${o.value}`}\n${part([
       ['weakness', short(o.what, 220)], ['evidence', `${o.tasks} separate sources${o.lost ? `, about ${o.lost} minutes beyond the usual` : ''}: ${short(o.evidence.join(', '), 120)}`], ['supposed cause', short(o.why, 200)], ['how it is tested', PLAN[o.kind] ?? 'a comparison (experiment.mjs), or a trial on every other fitting task'],
       ['confidence', o.text ? 'seen in the text, no harm known' : 'it comes back; the cause is not tested'],
-      ['next', o.owner ? `for the owner: ${o.owner}` : k ? (allow[k] ? 'tried by itself when nothing else is on trial' : `for the owner: "evolution": {"allow": {"${k}": ${k === 'lessons' ? 'true' : `[${Math.min(o.now, o.value)}, ${Math.max(o.now, o.value)}]`}}} in .ai-kit/config.json lets it be tried and taken back without asking`) : canDraft(o) ? `node .ai-kit/evolve.mjs form ${o.id}` : 'a test or check: node .ai-kit/discover.mjs'],
+      ['next', o.owner ? `for the owner: ${o.owner}` : k ? (allow[k] ? 'tried by itself when nothing else is on trial' : allowed(c)[k] ? 'allowed in this checkout; it counts once the settings are merged' : `for the owner: "evolution": {"allow": {"${k}": ${k === 'lessons' ? 'true' : `[${Math.min(o.now, o.value)}, ${Math.max(o.now, o.value)}]`}}} in .ai-kit/config.json lets it be tried and taken back without asking`) : canDraft(o) ? `node .ai-kit/evolve.mjs form ${o.id}` : 'a test or check: node .ai-kit/discover.mjs'],
     ])}`
   })
   return [...open, ...mine].join('\n\n') || 'Nothing is known that should be better, and nothing was changed.'
@@ -637,7 +654,7 @@ function engine(s, attempts, cwd, c) {
   out.push('What decides here - how many tasks, which measures, what may be tried - are settings of the owner. The engine names them and changes none.')
   return out
 }
-/** Counted when somebody asks for the list, because the records of sessions are large; good for a week. */
+/** Counted when somebody asks for the list, because the records of sessions are large; good for a day. */
 function countHabits(cwd, c) {
   if (!c.evolution.perRun || Date.now() - Date.parse(store(cwd).habits?.at ?? 0) < 86_400_000) return
   let seen = {}
@@ -657,7 +674,9 @@ const source = (id, cwd, c) => {
   return `commit ${sha.slice(0, 10)}`
 }
 
-export function main(argv, cwd = ROOT, c = config()) {
+/** One command after the other: each reads the records, changes them and writes them back. */
+export const main = (argv, cwd = ROOT, c = config()) => locked('evolution', cwd, () => run(argv, cwd, c))
+function run(argv, cwd, c) {
   const [command, id, file] = argv
   const o = options(argv.slice(1), { flags: ['text', 'json'] })
   const s = store(cwd)
@@ -681,6 +700,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     if (!all.length) throw new Error(`no skill or agent ${id ?? ''}`)
     return all.map(([x, group]) => { const u = usage(x.name, attempts()); const seen = review(x, group, cwd, c); return `${x.name}: ${x.text.length} characters, ${x.description.length} of them in every session; ${u.tasks ? `${u.first} of ${u.tasks} tasks accepted at the first try` : 'no recorded task used it'}\n${seen.map((r) => `  ${r.kind}: ${r.what}`).join('\n') || '  nothing to see in its text'}` }).join('\n')
   }
+  if (command === 'backlog') { countHabits(cwd, c); s.habits = store(cwd).habits }
   if (command === 'backlog') return backlogText(look(cwd, c), s, attempts(), cwd, c)
   if (command === 'engine') return engine(s, attempts(), cwd, c).join('\n')
   if (command === 'ways') return ways(attempts(), cwd, c).join('\n')
@@ -760,7 +780,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     return `version ${x.versions.length} of ${x.name}\n${said(judge(x, { root: cwd, c }))}`
   }
   if (command === 'check') { const r = judge(item(), { root: cwd, c }); return { text: `${said(r)}\nin use: ${told(behaviour(item(), attempts(), c))}`, code: r.blockers.length ? 1 : 0 } }
-  if (command === 'reject') { const x = item(); move(x, 'rejected', because()); keep(); return `rejected ${x.name}; the reason is shown to whoever proposes it again` }
+  if (command === 'reject') { const x = item(); move(x, 'rejected', because()); if (settingOf(x)) x.answered = true; keep(); return `rejected ${x.name}; the reason is shown to whoever proposes it again` }
   if (['check', 'export', 'refine', 'trial', 'activate'].includes(command) && settingOf(item())) throw new Error('a setting is tried and kept by the numbers alone, as evolution.allow permits. To end it: rollback or reject, or take it out of evolution.allow')
   if (command === 'trial') {
     const x = item(); const r = judge(x, { root: cwd, c })
@@ -804,6 +824,7 @@ export function main(argv, cwd = ROOT, c = config()) {
       if (v.base === null) { rmSync(join(cwd, path), { force: true }); const dir = dirname(join(cwd, path)); if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir) } else writeFileSync(join(cwd, path), v.base)
     }
     move(x, 'deprecated', why)
+    if (settingOf(x)) x.answered = true
     const earlier = s.items[x.replaced]
     if (earlier?.state === 'deprecated') { earlier.state = 'active'; delete earlier.replacedBy; earlier.history.push({ at: new Date().toISOString(), from: 'deprecated', to: 'active', why: `${x.id} was taken back` }) }
     keep()

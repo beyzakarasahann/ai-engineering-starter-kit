@@ -2,7 +2,7 @@
 // tasks, and turned into the smallest change that could help. A part of evolve.mjs, which keeps the one list of
 // changes and moves them; nothing here writes. All of it is counted from records, none of it is an opinion.
 import { median } from './compare.mjs'
-import { ROOT, config, git, globPattern } from './lib.mjs'
+import { DEFAULTS, ROOT, config, git, globPattern, merge } from './lib.mjs'
 import { alike } from './reason.mjs'
 
 const short = (t, n = 110) => { const s = (t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 3)}...` : s }
@@ -92,22 +92,56 @@ export const SETTINGS = {
 }
 export const valueOf = (name, c) => name.split('.').reduce((v, k) => v?.[k], c)
 const withValue = (name, value, c) => { const [part, key] = name.split('.'); return { ...c, [part]: { ...c[part], [key]: value } } }
-/** What the owner allows: only what stands in the settings and stood there already where changes are merged into. */
+/**
+ * The settings as they stand where changes are merged into: what the owner has agreed to. null when that place is not
+ * known here. Where it is, is a setting too, so a branch could name itself: the usual place decides, where it exists.
+ */
+export function agreed(cwd = ROOT, c = config()) {
+  const at = (ref) => merge(DEFAULTS, JSON.parse(git(['show', `${ref}:.ai-kit/config.json`], { cwd, allowFail: true }) || '{}'))
+  const there = (ref) => git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd, allowFail: true }).trim()
+  try {
+    const usual = [DEFAULTS.base, ...DEFAULTS.guard.mainBranches].find(there)
+    if (!usual) return null
+    const base = at(usual).base
+    // Without a remote, the main branch of this clone is that place.
+    return there(base) ? at(base) : base === DEFAULTS.base ? at(usual) : null
+  } catch { return null }
+}
+const range = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isInteger) && v[0] <= v[1]
+/** What these settings allow to be tried without asking, within the fixed list and its hard limits. */
+export const allowed = (c) => Object.fromEntries(Object.entries(c?.evolution.allow ?? {}).flatMap(([k, v]) => {
+  if (k === 'lessons') return v === true ? [[k, true]] : []
+  const s = Object.hasOwn(SETTINGS, k) ? SETTINGS[k] : null
+  if (!s || !range(v)) return []
+  const [low, high] = [Math.max(v[0], s.hard[0]), Math.min(v[1], s.hard[1])]
+  return low <= high ? [[k, [low, high]]] : []
+}))
+/** What may be used in this checkout: allowed here, and agreed to. */
 export function permitted(cwd = ROOT, c = config()) {
-  const own = c.evolution.allow ?? {}
-  if (!Object.keys(own).length) return {}
-  let merged = {}
-  try { merged = JSON.parse(git(['show', `${c.base}:.ai-kit/config.json`], { cwd, allowFail: true }) || '{}').evolution?.allow ?? {} } catch { /* unreadable there: nothing is allowed */ }
-  const range = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isInteger) && v[0] <= v[1]
+  const own = allowed(c)
+  const theirs = Object.keys(own).length ? allowed(agreed(cwd, c)) : {}
   return Object.fromEntries(Object.entries(own).flatMap(([k, v]) => {
-    if (k === 'lessons') return v === true && merged.lessons === true ? [[k, true]] : []
-    const s = Object.hasOwn(SETTINGS, k) ? SETTINGS[k] : null
-    if (!s || !range(v) || !range(merged[k])) return []
-    const [low, high] = [Math.max(v[0], merged[k][0], s.hard[0]), Math.min(v[1], merged[k][1], s.hard[1])]
+    if (!theirs[k]) return []
+    if (k === 'lessons') return [[k, true]]
+    const [low, high] = [Math.max(v[0], theirs[k][0]), Math.min(v[1], theirs[k][1])]
     return low <= high ? [[k, [low, high]]] : []
   }))
 }
 export const settingOf = (x) => (x.kind === 'tune setting' ? x.target.slice(8) : null)
+/** Finished tasks on each side before a value is kept. A smaller one always costs less, so "as good" has to be looked at
+ * once and late: looking after every task until it seems equal would keep a harmful one far too often. */
+export const ENOUGH = 20
+/** @returns 'keep', 'drop' or null for: go on. b: what behaviour() counted. */
+export function verdictOn(x, b) {
+  if (b.base.from !== 'the same time') return null
+  if (b.verdict === 'worse' || b.harmed) return 'drop'
+  if (b.tried.tasks < ENOUGH || b.base.tasks < ENOUGH) return null
+  const m = (name) => b.metrics?.find((y) => y.name === name)
+  const lower = ['accepted', 'first'].some((k) => m(k) && m(k).with < m(k).without)
+  const better = ['accepted', 'first', 'tries'].some((k) => m(k)?.word === 'better')
+  const less = Number(x.versions.at(-1).text) < Number(x.versions.at(-1).base)
+  return !lower && (b.verdict === 'improved' && better || less) ? 'keep' : 'drop'
+}
 /** Whether a value that was tried or kept is still in force: allowed, and the owner has not set another one since. */
 export const holds = (x, allow, c) => { const k = settingOf(x); const v = x.versions.at(-1); return !!allow[k] && Number(v.text) >= allow[k][0] && Number(v.text) <= allow[k][1] && valueOf(k, c) === Number(v.base) }
 export const withSetting = (x, c) => withValue(settingOf(x), Number(x.versions.at(-1).text), c)
@@ -143,7 +177,7 @@ export function weaknesses({ attempts = [], known = [], habits = {}, skills = []
   if (!unheard.length && given.length >= 2 * min && n('given') >= 20 && n('helped') + n('misled') >= min && n('helped') / n('given') < 0.1) tune('memory.limit', false, given, `${n('given')} lessons were handed out, ${n('helped')} helped and ${n('misled')} misled`, 'context that is paid for and seldom used')
   for (const l of known) {
     const e = lessonEffect(l, attempts)
-    if (e.word === 'did not help') out.push({ kind: 'drop lesson', target: l.id, key: 'came back', what: `lesson ${l.id} was handed to ${e.given} tasks and the failure it describes came back in ${e.back}: ${short(l.lesson, 90)}`, evidence: e.tasks.map((t) => `task ${t}`), tasks: e.back, why: `without it: ${e.backWithout} of ${e.without}. A test would do what the sentence does not`, side: 'memory', ...(l.auto ? {} : { owner: `node .ai-kit/memory.mjs retire ${l.id} --why "..."` }) })
+    if (e.word === 'did not help') out.push({ kind: 'drop lesson', target: l.id, key: 'came back', what: `lesson ${l.id} was handed to ${e.given} tasks and the failure it describes came back in ${e.back}: ${short(l.lesson, 90)}`, evidence: e.tasks.map((t) => `task ${t}`), tasks: e.back, why: `without it: ${e.backWithout} of ${e.without}. A test would do what the sentence does not`, side: 'memory', ...(l.auto && !l.confirmed ? {} : { owner: `node .ai-kit/memory.mjs retire ${l.id} --why "..."` }) })
   }
   const improve = (skill, some, what, why, side) => { if (skills.includes(skill)) out.push({ kind: 'improve skill', target: skill, key: side, what, evidence: ids(some), tasks: some.length, applies: { kinds: [...new Set(some.map((a) => a.kind))] }, why, side }) }
   const planned = all.filter((a) => a.plan)
