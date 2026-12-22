@@ -13,7 +13,7 @@ const wrongIn = (x) => {
 }
 const PREF = (lesson, more = {}) => ({ id: 'pref0001', kind: 'preference', status: 'preference', lesson, when: ['*'], why: '"x"', added: '2026-01-01', ...more })
 
-for (const [set, least] of [['tune', 38], ['held', 29], ['seen', 20]]) test(`the sentences of "${set}" are taken for what they mean`, () => {
+for (const [set, least] of [['tune', 38], ['held', 29], ['seen', 23]]) test(`the sentences of "${set}" are taken for what they mean`, () => {
   const bad = CASES[set].map((x) => [x.say, wrongIn(x)]).filter(([, w]) => w.length)
   assert.ok(CASES[set].length - bad.length >= least, JSON.stringify(bad))
 })

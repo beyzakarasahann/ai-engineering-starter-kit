@@ -36,6 +36,7 @@ const ORDERS = [
   ['remove', first('delete|remove|drop|wipe'), last('sil(?:in|elim)?|kaldır(?:ın|alım)?')],
   ['plan', first('plan|make a plan|roadmap'), last('planla\\p{L}*|plan yap\\p{L}*')],
   ['simplify', first('simplify|clean ?up|tidy|refactor'), last('sadeleştir\\p{L}*|basitleştir\\p{L}*|temizle\\p{L}*')],
+  ['look', first('redesign|restyle|beautify'), last('güzelleştir\\p{L}*')],
   ['faster', first('speed up|optimi[sz]e'), last('hızlandır\\p{L}*')],
   ['build', first('add|create|build|implement|introduce|let|allow|support|write'), last('ekle\\p{L}*|oluştur\\p{L}*|yaz(?:ın|alım)?')],
   ['bug', first('fix|repair'), last('düzelt\\p{L}*|onar\\p{L}*')],
@@ -98,7 +99,8 @@ export function limitsIn(text) {
   }
   return { not: [...new Set(not)], rest: tidy(rest) }
 }
-/** Several wishes in one text. "and" separates only two orders: "the login and signup pages" is one thing. */
+const orders = (t) => !!order(t) || (/^make /i.test(bare(t)) && !!sign(t))
+/** Several wishes in one text. "and" and a comma separate only two orders: "the login and signup pages" is one thing. */
 export function pieces(text) {
   const strong = text.split(/(?<=[.!?;\n])\s+|;\s*|\s*,?\s+(?:and then|then|after that)\s+|,\s*(?:sonra|ard[ıi]ndan|ayr[ıi]ca|also)\s+/iu).map((t) => t.trim()).filter((t) => /\p{L}/u.test(t))
   const out = []
@@ -115,9 +117,9 @@ export function pieces(text) {
     }
     let left = s
     const parts = []
-    for (const m of [...s.matchAll(/\s*,?\s+(?:and|ve)\s+/giu)].reverse()) {
+    for (const m of [...s.matchAll(/\s*,?\s+(?:and|ve)\s+|,\s+/giu)].reverse()) {
       const [a, b] = [left.slice(0, m.index), left.slice(m.index + m[0].length)]
-      if (order(a) && order(b)) { parts.unshift(b); left = a }
+      if (orders(a) && orders(b)) { parts.unshift(b); left = a }
     }
     for (const p of [left, ...parts]) {
       const act = actOf(p)

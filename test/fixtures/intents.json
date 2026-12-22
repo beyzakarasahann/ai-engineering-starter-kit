@@ -99,6 +99,9 @@
     { "say": "giris sayfasi calismiyor", "scene": "empty", "acts": ["bug"] },
     { "say": "arama cok yavas", "scene": "empty", "acts": ["faster"] },
     { "say": "bitir ama yayinlama", "scene": "one", "acts": ["finish"], "not": ["publish"] },
+    { "say": "finish the spreadsheet import and publish it, make the start page prettier; do not delete anything", "scene": "two", "acts": ["finish", "look"], "yes": ["publish"], "not": ["delete"] },
+    { "say": "aramayı düzelt, ana sayfayı güzelleştir, menüye yardım ekle", "scene": "empty", "acts": ["bug", "look", "build"] },
+    { "say": "add a list of names, addresses and phone numbers", "scene": "empty", "acts": ["build"] },
     { "say": "start adding a price filter", "scene": "empty", "acts": ["build"] }
   ]
 }
