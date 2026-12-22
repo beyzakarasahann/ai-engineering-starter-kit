@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { cpSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -101,6 +101,19 @@ test('nothing is written through a link that leaves the repository', () => using
     assert.equal(code, 1)
     assert.match(out, /leads outside the repository/)
   } finally { rmSync(outside, { recursive: true }) }
+}))
+test('the kit installs into its own repository only when asked, and works on its source without touching it', () => using({ 'a.txt': 'x' }, (r) => {
+  for (const p of ['bin', 'template', 'package.json', 'CHANGELOG.md']) cpSync(join(KIT, p), join(r.dir, p), { recursive: true })
+  r.merged()
+  const own = (...args) => r.node('bin/ai-kit.mjs', args)
+  const refused = own('install', '.')
+  assert.equal(refused.code, 2)
+  assert.match(refused.out, /starter kit itself[\s\S]*--self/)
+  assert.equal(own('install', '.', '--self').code, 0)
+  assert.equal(r.run('status', '--porcelain', '--', 'template', 'bin'), '')
+  assert.ok(r.read('.ai-kit/lib.mjs'))
+  assert.equal(own('uninstall', '.', '--self').code, 0)
+  assert.equal(r.run('status', '--porcelain'), '', 'nothing is left')
 }))
 test('only the top folder of a git repository is accepted', () => using({ 'a/b.txt': 'x' }, (r) => {
   const plain = mkdtempSync(join(tmpdir(), 'ai-kit-plain-'))

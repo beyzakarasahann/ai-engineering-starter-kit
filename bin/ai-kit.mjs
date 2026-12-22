@@ -406,6 +406,8 @@ update is install for a repository that already has the kit. Both remember the c
 again only when the kit's version of it changes.
 --records removes also what was learned and planned there (.git/ai-kit-learning). It cannot be brought back.
 --allow-downgrade installs an older version over a newer one.
+--self allows the kit's own repository: the installed copy works, template/ is what is worked on, and a change
+there takes effect only with the next update --self.
 
 Components:
 ${Object.entries(COMPONENTS).map(([name, what]) => `  ${name.padEnd(10)} ${what}`).join('\n')}`
@@ -428,6 +430,7 @@ function main(argv) {
     else if (rest[i] === '--diff') options.diff = true
     else if (rest[i] === '--records' && command === 'uninstall') options.records = true
     else if (rest[i] === '--allow-downgrade') options.down = true
+    else if (rest[i] === '--self') options.self = true
     else if (['--without', '--with'].includes(rest[i]) && rest[i + 1]) options[rest[i] === '--with' ? 'including' : 'without'].push(...rest[++i].split(',').filter(Boolean))
     else throw new Error(`unknown option: ${rest[i]}\n\n${USAGE}`)
   }
@@ -437,7 +440,7 @@ function main(argv) {
   const top = git(root, 'rev-parse', '--show-toplevel')
   if (!top) throw new Error(`${root} is not a git repository; run "git init" there first`)
   if (realpathSync(top) !== realpathSync(root)) throw new Error(`${root} is inside a repository; use its top folder: ${top}`)
-  if (realpathSync(root) === realpathSync(KIT)) throw new Error('This is the starter kit itself. Name the repository to install into.')
+  if (realpathSync(root) === realpathSync(KIT) && !options.self) throw new Error('This is the starter kit itself. Name the repository to install into, or add --self to work on the kit with the kit.')
   let manifest
   // A merge can leave conflict markers in it; guessing would lose track of what is whose.
   try { manifest = JSON.parse(read(root, MANIFEST) ?? 'null') } catch { throw new Error(`${MANIFEST} is not valid JSON. Restore it from git (either side of a merge will do), then run this again.`) }
