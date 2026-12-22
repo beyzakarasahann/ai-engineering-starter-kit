@@ -31,7 +31,8 @@ export const complexity = (text) => (text.match(BRANCH) ?? []).length
 const CLOSE = 5
 /** Does this file load the other one in the open? Then nobody is surprised that they change together. */
 const names = (text, other) => { const stem = other.split('/').pop().replace(/\.\w+$/, ''); return text.split('\n').some((l) => /^\s*(import|export|from|use|using|require|include|#include|@import|const|let|var)\b/.test(l) && new RegExp(`(^|[/."'\\s])${stem.replace(/[^\w]/g, '\\$&')}(\\.\\w+)?["';\\s)]*(\\)|;|$|\\s)`).test(l)) }
-const DEFINES = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|def|fn|func|interface|type)\s+([\w$]+)/
+// At the margin only: an indented const is a variable.
+const DEFINES = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|def|fn|func|interface|type)\s+([\w$]+)/
 /** Where repairs of one file met: the definition that most of them changed, or null when they are scattered. diff: "git show -U0" with \x01 before each commit. */
 export function meeting(diff) {
   const by = new Map()
