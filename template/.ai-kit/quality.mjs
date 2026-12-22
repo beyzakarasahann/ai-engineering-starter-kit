@@ -66,7 +66,7 @@ export function checks(runs) {
   const seconds = {}
   for (const r of runs) {
     if (r.failed) failed[r.failed] = (failed[r.failed] ?? 0) + 1
-    for (const s of r.steps ?? []) (seconds[s.name] ??= []).push(s.seconds)
+    for (const s of r.steps ?? []) if (s.reused === undefined) (seconds[s.name] ??= []).push(s.seconds)
   }
   const flaky = [...new Set([...byContent.values()].flatMap((list) => list.filter((r) => r.failed && list.some((o) => o.at > r.at && !o.failed && o.steps?.some((s) => s.name === r.failed))).map((r) => r.failed)))]
   return {

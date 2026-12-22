@@ -4,10 +4,12 @@
 //   node .ai-kit/verify.mjs --quick       seconds, between the steps of a batch; never counts as verified
 //   node .ai-kit/verify.mjs --full        every configured check
 //   node .ai-kit/verify.mjs --skip NAME   leave one check out (recorded as "partial", not as passed)
+//   node .ai-kit/verify.mjs --fresh       run also what has just passed on identical content
 //   node .ai-kit/verify.mjs --status      what is verified and audited right now
 //   node .ai-kit/verify.mjs --batch       the same, with the commits and changed files of this branch
-import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ROOT, config, git, isCode, isGate, isMain, isTest, matches, mergeBase, needsAudit, readState, snapshot, writeState } from './lib.mjs'
@@ -59,6 +61,64 @@ function execute({ name, run, cwd = '', env = {} }, root = ROOT) {
   return { name, ok: r.status === 0, exit: r.status, seconds: Math.round((Date.now() - started) / 100) / 10, output }
 }
 
+/** The same without blocking, so that several can run at once. */
+function start({ name, run, cwd = '', env = {} }, root = ROOT) {
+  return new Promise((done) => {
+    const started = Date.now()
+    let output = ''
+    const child = spawn(run, { cwd: join(root, cwd), env: { ...process.env, ...env }, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (d) => { if (output.length < 64e6) output += d })
+    const end = (exit) => done({ name, ok: exit === 0, exit, seconds: Math.round((Date.now() - started) / 100) / 10, output })
+    child.on('error', (e) => { output += String(e); end(null) })
+    child.on('close', end)
+  })
+}
+/** Runs steps in their order, at most `parallel` at once. After a failure nothing new is started. report is called in order. */
+export async function runSteps(steps, { parallel = 1, report = () => true, root = ROOT } = {}) {
+  let ok = true
+  const groups = steps.reduce((g, s) => { if (s.alone || !g.length || g.at(-1)[0].alone) g.push([s]); else g.at(-1).push(s); return g }, [])
+  for (const group of groups) {
+    if (!ok) break
+    const waiting = [...group]
+    const results = new Map()
+    let shown = 0
+    const work = async () => {
+      while (ok && waiting.length) {
+        const s = waiting.shift()
+        const r = parallel > 1 ? await start(s, root) : execute(s, root)
+        results.set(s, r)
+        if (!r.ok && !s.reminds) ok = false
+        while (shown < group.length && results.has(group[shown])) { report(group[shown], results.get(group[shown])); shown++ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(parallel, group.length)) }, work))
+    // One that was started later and had finished when an earlier one was not started any more.
+    for (const s of group.slice(shown)) if (results.has(s)) report(s, results.get(s))
+  }
+  return ok
+}
+/**
+ * Every file as it is now, tracked or not, and when the installed packages and other ignored files last changed. Two
+ * equal values mean the same inputs, as far as they are in this folder: a database or a service is not in it.
+ */
+export function inputs(cwd = ROOT, c = config()) {
+  const all = new Map(git(['ls-files', '-s', '-z'], { cwd }).split('\0').filter(Boolean).map((l) => { const [meta, path] = l.split('\t'); const [mode, id] = meta.split(' '); return [path, `${mode} ${id}`] }))
+  for (const path of `${git(['diff-files', '--name-only', '-z'], { cwd })}${git(['ls-files', '-o', '--exclude-standard', '-z'], { cwd })}`.split('\0').filter(Boolean)) {
+    const at = lstatSync(join(cwd, path), { throwIfNoEntry: false })
+    if (!at) { all.delete(path); continue }
+    const body = at.isSymbolicLink() ? Buffer.from(readlinkSync(join(cwd, path))) : at.isFile() ? readFileSync(join(cwd, path)) : Buffer.from('')
+    all.set(path, `${at.isSymbolicLink() ? '120000' : at.mode & 0o100 ? '100755' : '100644'} ${createHash('sha1').update(`blob ${body.length}\0`).update(body).digest('hex')}`)
+  }
+  const made = c.guard.safeToDelete.filter((d) => !c.proofLinks.includes(d))
+  const ignored = git(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { cwd }).split('\0').filter((p) => p && !made.includes(p.replace(/\/$/, '').split('/').pop()))
+  const when = (p) => { const s = statSync(join(cwd, p), { throwIfNoEntry: false }); return s ? `${s.mtimeMs} ${s.isDirectory() ? '' : s.size}` : '' }
+  const hash = createHash('sha256').update(`${process.version} ${process.platform}`)
+  for (const [path, id] of [...all].sort(([a], [b]) => (a < b ? -1 : 1))) hash.update(`${path}\0${id}\0`)
+  for (const p of ignored.sort()) hash.update(`${p}\0${when(p)}\0${/node_modules\/$/.test(p) ? when(`${p}.package-lock.json`) : ''}\0`)
+  return hash.digest('hex')
+}
+const passKey = (step, tree) => createHash('sha256').update(JSON.stringify([tree, step.name, step.run, step.cwd ?? '', step.env ?? {}])).digest('hex').slice(0, 24)
+
 /** A temporary checkout of one commit, with the shared folders linked into it. Gone afterwards, whatever happens. */
 export function inCheckout(commit, work, { cwd = ROOT, c = config() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ai-kit-proof-'))
@@ -104,14 +164,14 @@ export function status(current, receipt, audit, c = config()) {
   const needed = needsAudit(current.risk, c)
   const text = [
     `fingerprint ${current.id} | risk ${current.risk.level} (${current.risk.reasons.join(', ')})`,
-    `checks: ${mine ? mine.result : 'not run on this content'}`,
+    `checks: ${mine ? mine.result : 'not run on this content'}${mine?.steps?.some((s) => s.reused !== undefined) ? ` (${mine.steps.filter((s) => s.reused !== undefined).map((s) => s.name).join(', ')}: passed shortly before on identical content)` : ''}`,
     ...(mine?.notRun ?? []).map((m) => `NOT RUN: ${m}`),
     `audit: ${!needed ? 'not required' : reviewed ? reviewed.verdict : 'required, not done on this content'}`,
   ].join('\n')
   return { verified: mine?.result === 'passed', audited: !needed || reviewed?.verdict === 'APPROVE', text }
 }
 
-function main(argv) {
+async function main(argv) {
   const c = config()
   const current = snapshot()
   if (argv.includes('--status') || argv.includes('--batch')) {
@@ -143,10 +203,22 @@ function main(argv) {
   gate.blockers.forEach((b) => console.log(`BLOCKED ${b}`))
   let failed = gate.blockers.length > 0
   let reason = null
+  // What passed a moment ago on files that are all the same is evidence for them. Failures are never taken over, and
+  // nothing is at high risk.
+  const passes = readState('passes') ?? {}
+  const since = Date.now() - c.verify.reuseMinutes * 60_000
+  const may = !argv.includes('--fresh') && !argv.includes('--full') && c.verify.reuseMinutes > 0 && current.risk.level !== 'high'
+  const tree = inputs(ROOT, c)
+  const todo = []
   for (const step of failed ? [] : steps) {
-    const r = execute(step)
+    const was = may && !step.builtin && step.reuse !== false ? passes[passKey(step, tree)] : null
+    if (!was || !(Date.parse(was.at) > since)) { todo.push(quick && step.builtin ? { ...step, reminds: true } : step); continue }
+    console.log(`SAME  ${step.name}  passed at ${was.at.slice(11, 16)} UTC on identical content (${was.seconds}s then)`)
+    results.push({ name: step.name, ok: true, exit: 0, seconds: 0, reused: was.seconds, at: was.at, summary: 'passed before on identical content' })
+  }
+  const report = (step, r) => {
     // Documents are finished with the batch, so here they are a reminder.
-    if (quick && !r.ok && step.builtin) { console.log(`LATER documentation\n${r.output.trim()}`); continue }
+    if (quick && !r.ok && step.builtin) { console.log(`LATER documentation\n${r.output.trim()}`); return }
     console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  ${r.seconds}s`)
     if (!r.ok) {
       const part = condense(r.output, false)
@@ -154,8 +226,9 @@ function main(argv) {
       console.log(part.text)
     }
     results.push({ name: r.name, ok: r.ok, exit: r.exit, seconds: r.seconds, summary: r.output.trim().split('\n').slice(-2).join(' ').slice(0, 200) })
-    if (!r.ok) { failed = true; reason = { failed: r.name, signature: signature(r.name, r.output) }; break }
+    if (!r.ok) { failed = true; reason ??= { failed: r.name, signature: signature(r.name, r.output) } } else if (!step.builtin) passes[passKey(step, tree)] = { at: new Date().toISOString(), seconds: r.seconds }
   }
+  await runSteps(todo, { parallel: c.verify.parallel, report })
   let red = { result: 'skipped', detail: quick ? 'quick run' : 'an earlier check failed' }
   if (!quick && !failed) {
     red = redCheck(current.files)
@@ -166,14 +239,15 @@ function main(argv) {
   missing.forEach((m) => console.log(`NOT RUN  ${m}`))
   // A check that edits files, or an edit made meanwhile, must not inherit this result.
   if (snapshot().id !== current.id) { console.log('FAIL  the code changed while the checks ran; run verify again'); return 1 }
+  writeState('passes', Object.fromEntries(Object.entries(passes).filter(([, p]) => Date.parse(p.at) > since).slice(-100)))
   const result = failed ? 'failed' : quick ? 'quick' : skip.length || !planned.proves ? 'partial' : 'passed'
   if (!quick || !keepsReceipt(readState(`verify-${current.id}`))) writeState(`verify-${current.id}`, { id: current.id, result, quick, risk: current.risk, steps: results, notRun: missing, weakened: gate.weakened, regressionProof: red, at: new Date().toISOString() })
   // The history learn.mjs and quality.mjs read. No output is kept, only its first failing line.
-  log('runs', { id: current.id, branch: currentBranch(), quick, result, ...reason, risk: current.risk.level, files: current.files.filter((f) => isCode(f.path)).map((f) => f.path).slice(0, 30), steps: results.map(({ name, ok, seconds }) => ({ name, ok, seconds })) })
+  log('runs', { id: current.id, branch: currentBranch(), quick, result, ...reason, risk: current.risk.level, files: current.files.filter((f) => isCode(f.path)).map((f) => f.path).slice(0, 30), steps: results.map(({ name, ok, seconds, reused }) => ({ name, ok, seconds, ...(reused !== undefined ? { reused } : {}) })) })
   if (result === 'partial' && !planned.proves) console.log('No check of this project covers the change. Add one under "checks" in .ai-kit/config.json.')
   console.log(`\n${result.toUpperCase()}  ${current.id}${result === 'passed' && needsAudit(current.risk) ? '  - next: the auditor agent must review this content' : ''}`)
   return failed ? 1 : 0
 }
 if (isMain(import.meta.url)) {
-  try { process.exit(main(process.argv.slice(2))) } catch (error) { console.error(`verify: ${error.message}`); process.exit(1) }
+  main(process.argv.slice(2)).then((code) => process.exit(code), (error) => { console.error(`verify: ${error.message}`); process.exit(1) })
 }

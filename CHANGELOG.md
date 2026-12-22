@@ -5,6 +5,8 @@ Shown by the installer when an older installation is updated. One section per ve
 ## 0.5.0
 In development.
 - `evaluate.mjs`: what got better, how that was measured, how reliable the measurement is and what nobody knows. `probe` puts deliberate mistakes into the changed lines and names those the checks miss; `trust` counts false alarms and misses of a check; `criteria`, `hold` and `trend` look at criteria, earlier gains and the last tasks.
+- `verify.mjs` does not repeat a check that has just passed on identical content (`verify.reuseMinutes`; `--fresh` repeats it) and can run checks side by side (`verify.parallel`). A check that depends on something outside of the folder needs `"reuse": false`.
+- `efficiency.mjs`: where time and reading go, from the checks, the tasks and the sessions of this folder, and what was begun and left.
 - `context.mjs`: a reading list for a task within a budget, answers that are kept as long as the lines they rest on stay the same, a map, and a measurement of the list on past commits. `flow.mjs begin` and `where.mjs` use it.
 - `interface.mjs` and the skill `design-interface`: the running page is measured and photographed before and after a change, compared, and judged by a reader who does not know which picture is new. Work on the interface is not finished before somebody looked at it. Uses a browser that is installed already.
 - `discover.mjs`: ideas may rest on what was seen in the page; pages that no other file leads to are named.

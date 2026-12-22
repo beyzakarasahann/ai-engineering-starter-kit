@@ -102,6 +102,7 @@ In the component `intelligence`, off unless asked for. Each has tests. What is m
 | Advanced Evaluation (phase 9) | `evaluate.mjs`, `hollow` in `state.mjs` | a mistake in a product that `probe` showed and a review had missed; whether people act on what it names; `trust` on a reader |
 | Product and Visual Intelligence (phase 10) | `interface.mjs`, `browser.mjs`, skill `design-interface`, more questions and leads in `perspectives.mjs` | a screen of a product that its owner finds better afterwards; whether the blind reader agrees with people |
 | Context and Knowledge (phase 11) | `context.mjs`, used by `flow.mjs` and `where.mjs` | the share of files its lists named in twenty real tasks of a product; fewer tokens for the same result |
+| Execution Efficiency (phase 12) | reuse and parallel checks in `verify.mjs`, `efficiency.mjs` | two weeks of a product with the time saved and no failure that a taken over result had hidden |
 
 Known limits, for later: names are compared without understanding the language; the score in `discover.mjs` is an estimate and no measured benefit; a backlog leaves its clone only by `export` and `import`; commit subjects decide what counts as a repair.
 
@@ -256,6 +257,11 @@ Not tried: the whole loop of the skill on a product, a blind reader with real pi
 29 past commits of this repository, lists of 8 out of 28 files: of the files each commit changed, the list held 67%, and the 8 files that change most would have held 41%. The first run already looked like this, and nothing was tuned afterwards. It takes a second. That is a small repository whose commit subjects were written by whoever knew the answer, so a real task in a large product will be harder; `context.mjs check` says how it is there.
 
 Not tried: whether a session that gets the list reads less or works better. Claude Code itself notices when an unchanged file is read a second time in one session; the kit does not track reading.
+
+### Phase 12, what was tried
+`efficiency.mjs sessions` on the sessions that built this kit: 182 hours from first to last line, 3.7 of them work, 1.4 of those in tools. The largest finding: 37 answers of more than 20,000 characters were 30% of everything read, mostly several files printed by one command. Files read again unchanged were too few to name.
+
+Not tried: checks side by side in a product. A check that needs a running service and does not say `"reuse": false` can be taken over although the service changed; for that there are the time limit, `--fresh`, CI, and high risk, which always runs everything.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

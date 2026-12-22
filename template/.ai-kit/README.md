@@ -68,6 +68,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `team.maxTokens` | no more agents after this many tokens. Counts only what was entered with `collect --tokens`; 0 for no limit | 0 |
 | `team.maxBriefChars` | size of the words for one agent | 7000 |
 | `team.models.light` | model named for small, low-risk steps with a check; `null` for never | `haiku` |
+| `verify.parallel`, `verify.reuseMinutes` | checks at the same time, and how long a passed check counts for content that is identical in every file (0: never) | 1, 120 |
 | `context.maxChars`, `context.maxFiles`, `context.maxAnswers` | size of one reading list in characters and files, and how many answers are kept for later | 40000, 8, 100 |
 | `interface.browser`, `interface.widths` | path of a Chrome, Chromium or Edge (`null` looks for an installed one), and the widths a page is looked at | `null`, `[375, 1280]` |
 | `evaluation.maxMistakes`, `evaluation.maxMinutes` | deliberate mistakes tried by one `evaluate.mjs probe`, and how long it may take | 12, 3 |
@@ -91,6 +92,7 @@ Each script explains its commands in its first lines.
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
 | `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
+| `efficiency.mjs` | where time and reading go, and what of it bought nothing: (none), `sessions`, `stalled` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
 | `browser.mjs` | opens a page of this machine in an installed browser, for `interface.mjs look`; no command of its own |
@@ -141,6 +143,11 @@ What the script cannot see: work that nobody begins with it, whether the named f
 `keep` stores the conclusion of a longer search with the lines it rests on. It comes back in `where.mjs`, in the reading list and in `known`. When a cited line changes, the answer is outdated and no longer handed on; when only the rest of the file changed, it says so. Two answers that say the opposite are both shown as contradicted. This is for how the code works; rules and experience belong into `memory.mjs`.
 
 `check` measures the list: each past commit is a task, its subject the question, the files it changed the answer, and the tree is the one before it. Beside it stands the simplest guess, the files that change most. `flow.mjs done` adds how many of the files a real task changed had been on its list. `map` shows the parts of the repository, what most depends on and which files import each other.
+
+### Time that buys nothing
+`verify.mjs` does not run a check again that passed within `verify.reuseMinutes` when every file is the same: tracked and untracked ones, the installed packages, and other ignored files by their time. It says `SAME` and when it passed. Failures are never taken over, nothing is at high risk, and not with `--full` or `--fresh`. A check that depends on something outside of the folder, such as a database or a service, gets `"reuse": false`. With `verify.parallel` above 1 checks run side by side; one with `"alone": true` never does. A failure stops what has not begun.
+
+`efficiency.mjs` reads what was recorded anyway: how long the checks took, how much had passed before a failure was seen, what lies unfinished. `sessions` reads the records Claude Code keeps of this folder and splits their time into model, tools and waiting for somebody; it names files read again unchanged, commands repeated with the same answer, very large answers, looking whether something is finished, and agents asked the same. It prints numbers, file names and the first words of commands, and stores nothing. The format of those records belongs to Claude Code and can change; then the numbers go missing. No proposal of it is to leave a check out.
 
 ### How good the evidence is
 A green check says little until it was seen to turn red for wrong code. `evaluate.mjs` looks at the evidence itself:

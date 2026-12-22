@@ -252,7 +252,7 @@ export function trend(attempts, runs, c = config()) {
   const [now, before] = [done.slice(-n), done.slice(-2 * n, -n)]
   const tasks = n < e.minPairs ? null : weigh(now.map(tested), before.map(tested), { priorities: e.priorities, maxChance: e.maxChance, minPairs: e.minPairs })
   const times = {}
-  for (const r of runs) for (const s of r.steps ?? []) if (s.ok) (times[s.name.replace(/ \(\d+\)$/, '')] ??= []).push(s.seconds)
+  for (const r of runs) for (const s of r.steps ?? []) if (s.ok && s.reused === undefined) (times[s.name.replace(/ \(\d+\)$/, '')] ??= []).push(s.seconds)
   const slower = Object.entries(times).flatMap(([name, t]) => { const k = Math.min(10, Math.floor(t.length / 2)); if (k < 5) return []; const [a, b] = [median(t.slice(-k)), median(t.slice(-2 * k, -k))]; return a > b * 1.25 && a - b > 1 ? [{ name, before: b, now: a }] : [] })
   return { n, finished: done.length, tasks, slower }
 }

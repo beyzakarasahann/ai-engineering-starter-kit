@@ -18,7 +18,7 @@ export const DEFAULTS = {
   tests: [],
   risk: { high: ['**/migrations/**', '**/Dockerfile*', '**/docker-compose*'], medium: [], access: [], gate: [], smallChangeLines: 80 },
   audit: { required: true },
-  // {name, run, when: [globs], cwd, quick, minRisk: "medium"}
+  // {name, run, when: [globs], cwd, quick, minRisk: "medium", alone, reuse}
   checks: [],
   // {match: [globs], run: "npx vitest run {files}", cwd}
   changedTests: [],
@@ -54,6 +54,9 @@ export const DEFAULTS = {
   // experiment.mjs and compare.mjs: weights of single measures (0 to 10), how often a difference may be chance, tasks
   // on both sides before "no difference" is said, and what one experiment may cost.
   experiments: { priorities: {}, maxChance: 0.1, minPairs: 5, maxRuns: 24, maxRounds: 3, maxMinutes: 120 },
+  // verify.mjs. parallel: checks at the same time; one with "alone": true always runs by itself. reuseMinutes: how long a
+  // passed check counts for content that is identical in every file; 0 never, and never for high risk or "reuse": false.
+  verify: { parallel: 1, reuseMinutes: 120 },
   // context.mjs: characters and files of one reading list, and answers kept for later.
   context: { maxChars: 40000, maxFiles: 8, maxAnswers: 100 },
   // interface.mjs. browser: path of a Chrome, Chromium or Edge; null looks for an installed one. widths in pixels.
