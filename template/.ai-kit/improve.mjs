@@ -150,7 +150,7 @@ export const withSetting = (x, c) => withValue(settingOf(x), Number(x.versions.a
 /* ---------- What the tasks have in common ---------- */
 
 /** habits: {key: {sessions, of, text}}, counted from the sessions of this folder. */
-export function weaknesses({ attempts = [], known = [], habits = {}, skills = [] }, c = config()) {
+export function weaknesses({ attempts = [], known = [], habits = {}, skills = [], repeats = [] }, c = config()) {
   const min = c.evolution.minTasks
   const all = endedOf(attempts)
   const out = []
@@ -198,6 +198,11 @@ export function weaknesses({ attempts = [], known = [], habits = {}, skills = []
   }
   const untrue = ideas.filter((a) => a.state === 'rejected')
   if (often(untrue, ideas)) improve('improve-codebase', untrue, `${untrue.length} of ${ideas.length} ideas turned out wrong or not worth it when the work began: ${untrue.slice(-2).map((a) => short(a.why, 80)).join(' | ')}`, 'the evidence was quoted and not followed to its cause', 'discovery')
+  // Kept, shown, and the owner had to say it all the same: another sentence would do no more than the first one.
+  for (const r of repeats.filter((x) => x.times >= min)) {
+    const l = known.find((x) => x.id === r.record)
+    if (l || r.rule) out.push({ kind: 'add check', or: ['new skill'], key: `said again ${r.record ?? r.id}`, what: l ? `the owner said it again ${r.times} times although it is kept: ${short(l.lesson, 90)}` : `a sentence in ${r.rule} was said again ${r.times} times (debt.mjs show ${r.id})`, evidence: [l ? `lesson ${l.id}` : r.rule], tasks: r.times, applies: { all: true }, why: 'it is told and not followed', side: 'instructions' })
+  }
   for (const [key, h] of Object.entries(habits)) if (h.sessions >= min && h.sessions / h.of >= 1 / 3) out.push({ kind: 'simplify workflow', key: `habit ${key}`, what: `in ${h.sessions} of ${h.of} sessions: ${h.text}`, evidence: [`${h.sessions} sessions`], tasks: h.sessions, why: 'counted in the records of the sessions', owner: 'the kit has the part that avoids it; if it is not used, a line in CLAUDE.md is yours to add', side: 'tool selection' })
   return out
 }

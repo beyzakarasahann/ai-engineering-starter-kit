@@ -216,7 +216,7 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
   const found = []
   for (const [rules, answer] of [[settings.guard.deny, deny], [settings.guard.ask, ask]]) for (const { pattern, reason } of rules) if (new RegExp(pattern).test(line)) found.push(answer(reason || `Project rule: ${pattern}`))
   const commands = parse(line)
-  if (UNSEEN.test(line) && /\b(autopilot|discover|memory|evolve)\b/.test(line)) found.push(deny('What only the owner decides is not run in a way that hides who runs it.'))
+  if (UNSEEN.test(line) && /\b(autopilot|discover|memory|evolve|debt)\b/.test(line)) found.push(deny('What only the owner decides is not run in a way that hides who runs it.'))
   // Text written into a file may name the receipts; a command word or an inline script may not.
   const scripts = [...line.matchAll(/^(.*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n([\s\S]*?)\n\s*\3(?=\n|$)/gm)]
     .filter((m) => /(^|[\s;&|/])(python[\d.]*|node|perl|ruby|bash|sh|zsh)\s/.test(m[1])).map((m) => m[4])
@@ -260,10 +260,11 @@ export function judgeCommand(line, { agent = null, branch = branchIn, settings =
 const UNSEEN = /\bCLAUDECODE\b|\benv\s+(-\w*\s+)*(-i|-|--ignore-environment)(\s|$)/
 /** Where the owner gives a yes: that a run may work alone, that an entry is to be built, that instructions change. */
 function judgeStart(args, settings) {
-  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange)\.mjs$/i.test(a))
+  const i = args.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange|debt)\.mjs$/i.test(a))
   if (i < 0) return null
   const [command, ...rest] = args.slice(i + 1)
   if (/memory\.mjs$/i.test(args[i])) return command === 'forget-all' ? ask('Removes everything that was learned in this clone, for good.') : null
+  if (/debt\.mjs$/i.test(args[i])) return command === 'approve' ? ask('Keeps this sentence as your wish and shows it where it applies, from now on or until the day named. All that was said: node .ai-kit/debt.mjs show <id>') : command === 'scope' ? ask('Changes where, or for how long, a wish of yours holds.') : null
   if (/exchange\.mjs$/i.test(args[i])) return command === 'give' ? ask('Writes lessons of this project into a file that is meant to leave it. Word for word what: node .ai-kit/exchange.mjs offer') : command === 'take' ? ask('Takes lessons of another project in, as guesses. Which: node .ai-kit/exchange.mjs weigh <file>') : null
   if (/roadmap\.mjs$/i.test(args[i])) return command === 'agree' ? ask('Changes the objective itself, or how it is judged, or its budget. What exactly, the script says when it is run as "revise" with the same file.') : command === 'stop' ? ask('Ends the present objective before it is reached. Its budget and proof end with it.') : command === 'extend' ? ask('Gives the work on the present objective more tasks, days or failures than were agreed.') : null
   if (/evolve\.mjs$/i.test(args[i])) {
@@ -375,11 +376,11 @@ export function typed(said, transcript) {
 }
 /** What the owner is being asked about, for the script that does it: it runs only after this question. */
 const askedAbout = (line) => commandsIn(line).flatMap((words) => {
-  const i = words.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange)\.mjs$/i.test(a))
+  const i = words.findIndex((a) => /(^|\/)(autopilot|discover|memory|evolve|roadmap|exchange|debt)\.mjs$/i.test(a))
   const script = i < 0 ? null : /(\w+)\.mjs$/.exec(words[i])[1].toLowerCase()
   const [command, ...rest] = words.slice(i + 1)
   if (!script || !command) return []
-  return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' || (script === 'roadmap' && command === 'agree') || script === 'exchange' ? rest.slice(0, 1) : [])].join(' ')]
+  return script === 'discover' ? rest.filter((a) => !a.startsWith('--')).map((a) => `${script} ${command} ${a}`) : [[script, command, ...(script === 'evolve' || script === 'debt' || (script === 'roadmap' && command === 'agree') || script === 'exchange' ? rest.slice(0, 1) : [])].join(' ')]
 })
 const CHANGES = /^(add|commit|merge|reset|restore|checkout|rm|mv|revert|rebase|cherry-pick|clean|apply|am|pull)$/
 /** A folder of another repository, such as a throwaway one, is nobody's share. */

@@ -208,11 +208,30 @@ function history(d) {
 
 /* ---------- Learning ---------- */
 
+/** What the owner had to say more than once, and whether that gets less. */
+function repeated(x) {
+  if (!x.read) return h('p', { class: 'quiet' }, say.repeatedOff)
+  if (!x.messages) return h('p', { class: 'quiet' }, say.repeatedNone)
+  const quiet = (t) => h('p', { class: 'quiet' }, t)
+  const rows = (l, draw) => h('ul', { class: 'lines' }, l.map((y) => h('li', {}, draw(y))))
+  const one = (t) => [h('strong', {}, `“${t.text}”`), quiet(`${say.saidTimes(t.times, t.units)} · ${say.cause[t.cause] ?? t.why}`),
+    ['unwritten', 'temporary'].includes(t.cause) && h('details', { class: 'small', 'data-id': `d-${t.id}` }, h('summary', {}, t.cause === 'temporary' ? say.keepFor : say.keepIt), h('p', {}, t.cause === 'temporary' ? say.keepUntil : say.keepSay), command(say.keepLine(t.text)))]
+  const yours = [...x.limits.filter((t) => t.text).map((t) => [h('strong', {}, `“${t.text}”`), quiet(`${say.saidTimes(t.times, t.units)} · ${say.cause.limit}`)]), ...x.conflicts.map((k) => [h('strong', {}, `“${k.older}” / “${k.newer}”`), quiet(say.clash)]), ...(x.answers ? [[say.answered(x.answers)]] : [])]
+  return [
+    h('p', {}, say.repeatedSum(x.messages, x.days, x.again)),
+    x.list.length ? [rows(x.list.slice(0, 5), one), x.list.length > 5 && h('details', { class: 'small', 'data-id': 'repeated' }, h('summary', {}, say.moreN(x.list.length - 5)), rows(x.list.slice(5), one))] : quiet(say.repeatedClear),
+    x.kinds.length > 0 && [h('h3', {}, say.kindsOf), rows(x.kinds, (k) => `${say.kind[k.kind] ?? k.kind}: ${say.nTimes(k.times)}`)],
+    x.wishes.length > 0 && [h('h3', {}, say.wishes), rows(x.wishes, (w) => [h('strong', {}, w.lesson), quiet(w.over ? say.wishOver : say.effect[w.word](w.before, w.after))])],
+    h('h3', {}, say.spared), quiet(x.prevented === null ? say.sparedUnknown : say.sparedN(x.prevented)),
+    yours.length > 0 && [h('h3', {}, say.yours), rows(yours, (y) => y)],
+  ]
+}
 function learning(d) {
   const lessons = d.list
   return [
     title(say.learning, say.learningLead),
     block(say.keeps, lessons.length ? h('ul', { class: 'lines' }, lessons.slice(0, 40).map((l) => h('li', {}, h('strong', {}, l.lesson), h('p', { class: 'quiet' }, [l.kind === 'preference' ? say.wish : say.experience, l.outdated ? say.outdated : l.usage?.helped ? say.helped(l.usage.helped) : l.usage?.given ? null : say.notHelped].filter(Boolean).join(' · ')), l.why && l.kind !== 'preference' && h('details', { class: 'small', 'data-id': `l-${l.id}` }, h('summary', {}, say.why), h('p', {}, l.why))))) : paste(say.keepsNone, say.keepsSay)),
+    block(say.repeated, later('debt', repeated)),
     later('improvement', (x) => {
       const used = x.items.filter((i) => ['active', 'experimental', 'evaluated', 'deprecated'].includes(i.state))
       // One line for each kind: ten places with the same weakness are one thing to know.

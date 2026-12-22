@@ -41,6 +41,9 @@ export const DEFAULTS = {
   // file: lessons shared by commit; everything else stays in this clone. limit, maxChars: what one task is given.
   // max: records kept. never: regular expressions for what is not remembered, such as names of people or cases.
   memory: { file: 'LESSONS.md', days: 180, limit: 5, maxChars: 1600, max: 200, never: ['\\b(patient|diagnosis|medical record|hasta)\\b.{0,40}\\d'] },
+  // debt.mjs. read: may it read what a person wrote in the session records of this machine; only numbers are kept.
+  // times: how often something is said before it counts as repeated. days: how far back it reads.
+  prompting: { read: true, times: 3, days: 60 },
   // goals: what the owner wants, in sentences. web: may discovery look at other products on the internet?
   discovery: { perspectives: 3, always: [], never: [], goals: [], web: false, weights: { value: 0.35, impact: 0.3, technical: 0.2, innovation: 0.15 } },
   // reason.mjs: rounds of criticism for one decision, and how many advisor agents it may suggest (0 to 3).
