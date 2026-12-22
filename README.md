@@ -69,6 +69,7 @@ task → what is known here → how much thinking → plan or measurement, if it
 
 | You want | Say or run |
 |---|---|
+| to see everything on a page | `/dashboard` |
 | something done | say it; the agent begins with `node .ai-kit/flow.mjs begin "<the task>"` |
 | to know what is open and what comes next | `node .ai-kit/flow.mjs` |
 | ideas for what to improve | "what should we improve?" |
@@ -129,13 +130,14 @@ How each part is enforced, every setting and the limits: [template/.ai-kit/READM
 | Component | Default |
 |---|---|
 | `guard`, `session`, `auditor`, `skills`, `rules`, `claude-md`, `progress` | on |
+| `dashboard`: the skill `/dashboard` and its page | on |
 | `ci`: GitHub workflow for the integrity and documentation gates | off |
 | `git-hooks`: pre-commit and pre-push for this clone | off |
 | `worktree-links`: new worktrees share the folders in `proofLinks`, such as `node_modules` | off |
 | `intelligence`: one way from task to result, with discovery, reasoning, plans, improvement loops, memory, agents where they help and bounded autonomous work; experimental, see [ROADMAP.md](ROADMAP.md) | off |
 | `trial`: model choice, `parallel-work` skill, instructions for the compaction summary; not proven yet, see [ROADMAP.md](ROADMAP.md) | off |
 
-The scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.
+The other scripts in `.ai-kit/` are always installed. `auditor` needs `session`, which files its verdict.
 
 ## Existing configuration
 - `.claude/settings.json`: the kit adds its hooks next to yours and, with `worktree-links`, the list of shared folders if you have none. It changes nothing else. The file is written again as indented JSON.
@@ -205,6 +207,11 @@ Run history, plans, decisions, cases and what was learned are inside `.git`, on 
 
 ### What it remembers
 `node .ai-kit/memory.mjs list` shows every record with its reason and how sure it is. `correct`, `retire` and `drop` change or remove one, `forget-all` all of them, `export` prints them for another clone, and `share` puts one into the committed `LESSONS.md`. Say in your own words what you want, for example "this is too complicated for us": the skill `remember` keeps it, where it holds. A record informs; it never opens a limit, a gate or a permission.
+
+### See it: `/dashboard`
+Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/dashboard.mjs open` in a terminal. A page opens in your browser for the project you are in: what is running and how much time is left, tasks, agents, opportunities, the objective, skills, memory, experiments, self-improvement, measurements, every capability with its state, settings and permissions. One small server on your computer serves all projects; the page has a list to change between them.
+
+It shows only what is recorded, and says "not measured" for the rest. It can pause and stop an autonomous session. To start one, it writes the sentence for you to paste: your yes stays in Claude Code. How it is protected and what it cannot do: [the README in your project](template/.ai-kit/README.md#a-page-that-shows-it).
 
 ### Let it develop
 1. Say once what it may do, in `.ai-kit/config.json`, and commit that:

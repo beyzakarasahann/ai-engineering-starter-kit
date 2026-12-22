@@ -1,0 +1,285 @@
+// Everything the kit knows about this project, as data for the page of dashboard.mjs. It reads the records and
+// functions that are there anyway, writes nothing, and keeps no copy. What nobody measured is said to be unknown:
+// null stays null, and no number is made up. Texts are cleaned of secrets once more before they leave.
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
+import { backlog, basisOf } from './backlog.mjs'
+import { answers } from './context.mjs'
+import { survey } from './discover.mjs'
+import { checkCost, sessions, sessionsDir } from './efficiency.mjs'
+import { main as evaluate } from './evaluate.mjs'
+import { behaviour, engine, look, told } from './evolve.mjs'
+import { standing } from './flow.mjs'
+import { main as experiment } from './experiment.mjs'
+import { settingOf } from './improve.mjs'
+import { redact } from './integrity.mjs'
+import { QUESTIONS, judged, understanding } from './judgement.mjs'
+import { advise, badSettings, diagnose, present } from './kit.mjs'
+import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, needsAudit, readState, snapshot } from './lib.mjs'
+import { clock, describe, lapsed, limitsOf, paused, stepsOf } from './limits.mjs'
+import { confidence, lessons } from './memory.mjs'
+import { worktrees } from './parallel.mjs'
+import { current, roadmap, states } from './roadmap.mjs'
+import { KIT_SKILLS, installed } from './skills.mjs'
+import { currentBranch, load, readLog, slug } from './state.mjs'
+import { performance } from './team.mjs'
+import { reserve } from './time.mjs'
+
+const LONG = 600
+const parse = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
+/** No secrets, no home folder, no endless texts. Applied to everything, also to names. */
+export function clean(v) {
+  if (typeof v === 'string') { const t = redact(v).replaceAll(homedir(), '~'); return t.length > LONG ? `${t.slice(0, LONG - 3)}...` : t }
+  if (Array.isArray(v)) return v.map(clean)
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v
+}
+const lastOf = (attempts) => [...new Map(attempts.map((a) => [a.id, a])).values()]
+const tried = (a) => ({ failed: (a.tries ?? []).filter((t) => t.failed).length, first: a.state === 'done' && a.tries?.length === 1 })
+
+/* ---------- Now ---------- */
+
+/** One task of a run or of everyday work, as the page shows it. */
+const taskOf = (a) => ({
+  id: a.id, title: a.title, kind: a.kind, state: a.state, by: a.by === 'session' ? 'session' : 'run', at: a.at ?? a.ended ?? a.started, minutes: a.minutes ?? null, expected: a.expected ?? null, effort: a.effort ?? null,
+  lines: a.lines ?? null, files: (a.files ?? []).slice(0, 8), why: a.why ?? null, needs: a.needs ?? null, tries: (a.tries ?? a.attempts ?? []).map((t) => ({ did: t.did, failed: t.failed ?? null, type: t.type ?? null })), ...tried({ ...a, tries: a.tries ?? a.attempts }),
+  level: a.level ?? null, skills: a.skills ?? [], checked: a.checked ?? null, commits: (a.commits ?? []).map((c) => String(c).slice(0, 8)), useful: a.useful ?? null, missing: a.missing ?? null,
+})
+function runNow(cwd) {
+  const run = load('autopilot', null, cwd)
+  if (!run) return null
+  const t = clock(run, { cwd })
+  const l = run.limits
+  const tasks = run.tasks.map((x) => ({
+    ...taskOf({ ...x, minutes: Math.max(0, clock({ started: x.started, pauses: [...(run.pauses ?? []), ...(x.ended ? [{ from: x.ended }] : [])] }, { cwd }).active) }), started: x.started, ended: x.ended ?? null,
+    criteria: (x.criteria ?? []).map((k) => ({ text: k.text, result: k.result ?? null, check: k.check ?? null })), measured: x.measured ?? null,
+  }))
+  const lines = run.tasks.filter((x) => x.state === 'done').reduce((n, x) => n + (x.lines ?? 0), 0)
+  return {
+    goal: run.goal, branch: run.branch, mode: l.mode, focus: l.focus ?? null, started: run.started, open: run.open, allowed: describe(l), accepted: run.accepted.length,
+    state: run.halted ? 'stopped' : paused(run) ? 'paused' : lapsed(run) ? 'too old' : t.last !== null && t.last > 15 ? 'silent' : 'working',
+    time: { ...t, max: l.maxMinutes, reserve: reserve(l.maxMinutes), left: Math.max(0, l.maxMinutes - t.active) },
+    budget: { tasks: [tasks.filter((x) => x.state === 'done').length, l.maxTasks], lines: [lines, l.maxLines], steps: [stepsOf(cwd), l.maxSteps] }, pauses: run.pauses ?? [], tasks,
+  }
+}
+function checks(cwd, c) {
+  const now = snapshot({ cwd })
+  const receipt = now.id ? readState(`verify-${now.id}`, cwd) : null
+  return { risk: now.risk.level, reasons: now.risk.reasons ?? [], result: !now.id ? 'nothing to check' : receipt?.result ?? null, audit: needsAudit(now.risk, c) ? (readState(`audit-${now.id}`, cwd)?.verdict ?? 'needed') : 'not needed', configured: c.checks.map((x) => ({ name: x.name, run: x.run })) }
+}
+export function now(cwd = ROOT, c = config()) {
+  const manifest = parse(join(cwd, '.ai-kit/manifest.json'))
+  const last = load('autopilot-last', null, cwd)
+  const attempts = lastOf(readLog('attempts', cwd))
+  const changed = git(['status', '--porcelain'], { cwd }).split('\n').filter(Boolean).length
+  return {
+    project: { name: basename(cwd), path: cwd, branch: currentBranch(cwd), base: c.base, ahead: Number(git(['rev-list', '--count', `${c.base}..HEAD`], { cwd, allowFail: true }).trim() || 0), changed, commit: git(['log', '-1', '--format=%h %s'], { cwd, allowFail: true }).trim(), version: manifest?.version ?? null, components: manifest?.components ?? [] },
+    health: diagnose(cwd), checks: checks(cwd, c), standing: standing(cwd), run: runNow(cwd),
+    last: last && { goal: last.goal, stop: last.stop, started: last.started, ended: last.ended, mode: last.limits?.mode, tasks: last.tasks.map(taskOf), report: last.report?.split('\n') ?? [] },
+    // What a start asks for is decided there and by the owner; the page only writes the sentence.
+    start: { mode: c.autonomy.mode, minutes: c.autonomy.maxMinutes, longest: c.autonomy.maxSessionMinutes, kinds: c.autonomy.kinds, scope: c.autonomy.scope, protect: c.autonomy.protect, risk: c.autonomy.maxRisk, words: (() => { try { return describe(limitsOf(c.autonomy, {})) } catch (error) { return error.message } })() },
+    counts: { done: attempts.filter((a) => a.state === 'done').length, tasks: attempts.length, lessons: lessons(cwd, c).length, waiting: attempts.filter((a) => a.state === 'blocked' && a.needs).length },
+    recent: attempts.slice(-6).reverse().map(taskOf),
+  }
+}
+
+/* ---------- Direction ---------- */
+
+export function opportunities(cwd = ROOT, c = config()) {
+  const s = survey({ c })
+  const { decisions, ideas, looked } = backlog(cwd)
+  const u = understanding(answers(cwd, '', c))
+  return {
+    list: s.list.slice(0, 60).map((x) => ({ id: x.id, title: x.title, kind: x.kind, side: x.side, score: x.score, risk: x.risk, state: x.state ?? 'open', because: x.because ?? null, files: x.files.slice(0, 6), found: x.items.slice(0, 5), basis: x.idea ? basisOf(x.idea) : 'counted', idea: x.idea ? Object.fromEntries(['who', 'problem', 'solution', 'instead', 'nothing', 'success', 'mustNot', 'unsure', 'value', 'impact', 'effort', 'assumes', 'test'].map((k) => [k, x.idea[k] ?? null])) : null })),
+    more: Math.max(0, s.list.length - 60), outdated: s.outdated.map((x) => ({ id: x.id, title: x.title, why: x.outdated[0] })),
+    answered: Object.entries(decisions).filter(([, d]) => ['done', 'dismissed'].includes(d.state)).map(([id, d]) => ({ id, title: d.title ?? d.kind, state: d.state, by: d.by ?? 'owner', why: d.why ?? null, at: d.at })).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 60),
+    looked: Object.entries(looked).map(([side, l]) => ({ side, at: l.at })), ideas: Object.keys(ideas).length,
+    product: [...u.known.map((x) => ({ question: QUESTIONS[x.key], answer: x.answer })), ...u.open.map((x) => ({ question: QUESTIONS[x.key], answer: null, outdated: x.outdated }))],
+  }
+}
+export function tasks(cwd = ROOT) {
+  const all = lastOf(readLog('attempts', cwd))
+  const branch = slug(currentBranch(cwd))
+  const plan = load(`plans/${branch}`, null, cwd)
+  const work = load(`work/${branch}`, null, cwd)
+  return {
+    list: all.slice(-150).reverse().map(taskOf), total: all.length, work: work?.id ? { id: work.id, title: work.title, kind: work.kind, started: work.started } : null,
+    pictures: Object.values(Object.assign({}, ...Object.values(load('views', {}, cwd).work ?? {}))).filter((v) => v.before?.shot && v.after?.shot).slice(-12).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path), at: v.after.at })),
+    plan: plan ? { goal: plan.goal, steps: plan.steps.map((s) => ({ id: s.id, do: s.do, done: !!s.finished, out: s.work?.state === 'out', after: s.after ?? [], check: s.check ?? s.manual ?? null })) } : null,
+  }
+}
+export function agents(cwd = ROOT, c = config()) {
+  const plan = load(`plans/${slug(currentBranch(cwd))}`, null, cwd)
+  const pieces = readLog('pieces', cwd)
+  return {
+    limits: { agents: c.team.maxAgents, calls: c.team.maxCalls, minutes: c.team.maxMinutes }, installed: installed(cwd, 'agents').map((a) => ({ name: a.name, description: a.description })),
+    out: (plan?.steps ?? []).filter((s) => s.work?.state === 'out').map((s) => ({ step: s.id, do: s.do, role: s.work.role, model: s.work.model ?? 'as the session', at: s.work.at, files: s.files ?? [] })),
+    record: performance(pieces), pieces: pieces.slice(-40).reverse().map((p) => ({ at: p.at, step: p.step, role: p.role, model: p.model ?? null, result: p.result, minutes: p.minutes ?? null, tokens: p.tokens ?? null, plan: p.plan })),
+    reviews: readLog('audits', cwd).slice(-20).reverse().map((a) => ({ at: a.at, verdict: a.verdict, findings: a.findings ?? [] })),
+  }
+}
+export function project(cwd = ROOT) {
+  const r = roadmap(cwd)
+  const attempts = readLog('attempts', cwd)
+  const { decisions } = backlog(cwd)
+  const st = r ? states(r, { attempts, decisions }) : null
+  const open = r ? current(r).map((m) => m.id) : []
+  return {
+    objective: r && { text: r.objective ?? r.goal ?? r.title, started: r.started, budget: r.budget ?? null, milestones: r.milestones.map((m) => ({ id: m.id, title: m.title ?? m.do ?? m.goal, reached: !!m.reached, current: open.includes(m.id), after: m.after ?? [], tasks: (m.tasks ?? []).map((t) => ({ id: t.id, what: t.do ?? t.what ?? t.entry ?? t.title, state: [...st.values()].find((x) => x.task === t)?.state ?? null })) })) },
+    checkouts: worktrees(cwd).map((w) => ({ path: w.path, branch: w.branch ?? null, here: w.path === cwd })),
+    commits: git(['log', '-25', '--format=%h%x00%cI%x00%s'], { cwd, allowFail: true }).split('\n').filter(Boolean).map((l) => { const [id, at, subject] = l.split('\0'); return { id, at, subject } }),
+    branches: git(['for-each-ref', '--sort=-committerdate', '--count=12', '--format=%(refname:short)%00%(committerdate:iso-strict)%00%(subject)', 'refs/heads'], { cwd, allowFail: true }).split('\n').filter(Boolean).map((l) => { const [name, at, subject] = l.split('\0'); return { name, at, subject } }),
+  }
+}
+
+/* ---------- Learning ---------- */
+
+export function memory(cwd = ROOT, c = config()) {
+  return {
+    limit: c.memory.limit, file: c.memory.file,
+    list: lessons(cwd, c).map((l) => ({ id: l.id, lesson: l.lesson, kind: l.kind ?? 'project', status: l.status ?? null, when: l.when ?? [], why: l.why ?? null, added: l.added, checked: l.checked ?? null, shared: !!l.shared, auto: !!l.auto, outdated: l.outdated ?? null, reconsider: l.reconsider ?? null, usage: l.usage ?? null, confidence: confidence(l, c) })),
+    changes: readLog('lessons', cwd).slice(-30).reverse(),
+    answers: answers(cwd, '', c).map((a) => ({ id: a.id, question: a.question, answer: a.answer, state: a.state, added: a.added, sources: a.sources.map((s) => `${s.path}:${s.at ?? s.from}`) })),
+    decisions: Object.values(load('reasoning', { items: {} }, cwd).items ?? {}).slice(-30).reverse().map((d) => { const r = d.rounds?.at(-1)?.draft; return { key: d.key, question: d.question, level: d.level, at: d.at, settled: !!d.settled, choice: r?.choice ?? null, because: r?.because ?? null, failures: (d.failures ?? []).length } }),
+  }
+}
+export function improvement(cwd = ROOT, c = config()) {
+  const s = load('evolution', {}, cwd)
+  const items = Object.values(s.items ?? {})
+  const attempts = readLog('attempts', cwd)
+  const full = { items: {}, noted: [], ...s, items: Object.fromEntries(items.map((x) => [x.id, { trials: [], history: [], versions: [], ...x }])) }
+  const seen = (x) => { try { const b = behaviour(x, attempts, c); return { verdict: b.verdict, text: told(b), with: b.tried?.tasks ?? null, without: b.base?.tasks ?? null, metrics: b.metrics ?? [] } } catch { return null } }
+  return {
+    limits: { ...c.evolution }, engine: (() => { try { return engine(full, attempts, cwd, c) } catch (error) { return [`its summary could not be read: ${error.message}`] } })(), judgement: judged(attempts),
+    weaknesses: look(cwd, c).slice(0, 30).map((o) => ({ id: o.id, kind: o.kind, target: o.target ?? null, what: o.what, why: o.why ?? null, tasks: o.tasks ?? null, evidence: (o.evidence ?? []).slice(0, 8) })),
+    items: Object.values(full.items).map((x) => {
+      const v = x.versions.at(-1)
+      const active = x.history.some((h) => h.to === 'active')
+      return { id: x.id, kind: x.kind, name: x.name, target: x.target ?? null, state: x.state, what: x.what, why: x.why ?? v?.why ?? null, change: settingOf(x) ? `${v?.base} -> ${v?.text}` : null, versions: x.versions.length, evidence: (x.evidence ?? []).slice(0, 10), tasks: x.tasks ?? null, trials: x.trials.length, result: x.trials.length || active ? seen(x) : null, yardstick: x.yardstick ? { minTrials: x.yardstick.minTrials, maxChance: x.yardstick.maxChance } : null, history: x.history, rollback: x.state === 'active' ? `node .ai-kit/evolve.mjs rollback ${x.id} --why "..."` : null }
+    }),
+    advice: advise(cwd, c),
+  }
+}
+export function experiments(cwd = ROOT, c = config()) {
+  const now = load('experiment', null, cwd)
+  const some = readLog('attempts', cwd).length > 0
+  const text = (work) => { if (!some) return []; try { return String(work()).split('\n').map((l) => l.trim()).filter(Boolean) } catch (error) { return [`could not be read: ${error.message}`] } }
+  return {
+    open: now && { objective: now.objective, started: now.started, round: now.round, jobs: now.jobs?.length ?? 0, done: now.jobs?.filter((j) => j.result).length ?? 0 },
+    list: readLog('experiments', cwd).slice(-40).reverse().map((e) => ({ id: e.id, at: e.at, objective: e.objective, name: e.name, kind: e.kind, verdict: e.verdict, why: e.why, decision: e.decision ?? null, hypotheses: e.hypotheses ?? [], pairs: e.pairs ?? null, metrics: (e.metrics ?? []).map(({ name, with: w, without, n, word, chance }) => ({ name, with: w, without, n, word, chance })), tokens: e.tokens ?? e.cost?.tokens ?? null })),
+    methods: text(() => experiment(['methods'], cwd, c)), trend: text(() => evaluate(['trend'], cwd, c)),
+    loops: readLog('loops', cwd).slice(-20).reverse().map((l) => ({ at: l.at, goal: l.goal, from: l.from ?? null, to: l.to ?? null, rounds: l.rounds ?? null, helped: l.helped ?? null })),
+  }
+}
+export function skills(cwd = ROOT) {
+  const attempts = readLog('attempts', cwd)
+  const items = Object.values(load('evolution', {}, cwd).items ?? {})
+  return { list: installed(cwd).map((s) => {
+    const used = lastOf(attempts).filter((a) => a.skills?.includes(s.name))
+    return { name: s.name, description: s.description, manual: s.manual, kit: KIT_SKILLS.has(s.name), size: s.text.length, used: used.length, done: used.filter((a) => a.state === 'done').length, first: used.filter((a) => tried(a).first).length, history: items.filter((x) => x.name === s.name || x.target === s.name).flatMap((x) => (x.history ?? []).map((h) => ({ at: h.at, to: h.to, why: h.why, by: x.kind }))) }
+  }), said: lastOf(attempts).filter((a) => a.skills?.length).length, tasks: lastOf(attempts).length }
+}
+
+/* ---------- The system ---------- */
+
+const week = (at) => { const d = new Date(at); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10) }
+export function analytics(cwd = ROOT, c = config()) {
+  const all = lastOf(readLog('attempts', cwd))
+  const ended = all.filter((a) => ['done', 'blocked'].includes(a.state))
+  const weeks = {}
+  for (const a of ended) { const w = weeks[week(a.at)] ??= { done: 0, blocked: 0, first: 0, minutes: 0 }; w[a.state === 'done' ? 'done' : 'blocked']++; if (tried(a).first) w.first++; w.minutes += a.minutes ?? 0 }
+  const runs = readLog('runs', cwd)
+  let used = null
+  // The app's own records of the sessions: their format is not documented, so they are a sign and no account.
+  try { const s = existsSync(sessionsDir(cwd)) ? sessions(cwd, 14) : null; used = s && { days: 14, sessions: s.sessions, output: s.output, input: s.input, agents: s.agentTokens, wall: s.wall, person: s.person, model: s.model, tools: s.tools, calls: s.calls, failed: s.failed, habits: Object.values(s.habits ?? {}) } } catch { /* unreadable */ }
+  const kinds = {}
+  for (const a of ended) { const k = kinds[a.kind] ??= { tasks: 0, done: 0, first: 0, minutes: [] }; k.tasks++; if (a.state === 'done') k.done++; if (tried(a).first) k.first++; if (a.minutes >= 1) k.minutes.push(a.minutes) }
+  const cost = checkCost(runs, { parallel: c.verify.parallel })
+  return {
+    totals: { tasks: ended.length, done: ended.filter((a) => a.state === 'done').length, first: ended.filter((a) => tried(a).first).length, rejected: all.filter((a) => a.state === 'rejected').length, waited: all.filter((a) => a.needs).length },
+    weeks: Object.entries(weeks).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-16).map(([from, w]) => ({ from, ...w })),
+    kinds: Object.entries(kinds).map(([kind, k]) => ({ kind, tasks: k.tasks, done: k.done, first: k.first, minutes: k.minutes.length ? k.minutes.sort((a, b) => a - b)[k.minutes.length >> 1] : null })).sort((a, b) => b.tasks - a.tasks),
+    sizes: ended.filter((a) => a.expected && a.minutes >= 1).slice(-60).map((a) => ({ id: a.id, title: a.title, expected: a.expected, minutes: a.minutes, state: a.state })),
+    checks: { runs: cost.runs, seconds: Math.round(cost.ran ?? 0), saved: Math.round(cost.saved ?? 0), list: (cost.list ?? []).map((x) => ({ name: x.name, seconds: x.seconds, runs: x.runs, fails: x.fails })) },
+    autopilot: readLog('autopilot', cwd).slice(-30).reverse().map((r) => ({ at: r.at, mode: r.mode, minutes: r.minutes, done: r.done, blocked: r.blocked, rejected: r.rejected, lines: r.lines, stop: r.stop })), used,
+  }
+}
+export function settings(cwd = ROOT) {
+  const own = parse(join(cwd, CONFIG_PATH)) ?? {}
+  const wrong = badSettings(own)
+  const c = wrong.length ? DEFAULTS : merge(DEFAULTS, own)
+  const rows = (value, base, mine, path = '') => Object.entries(base).flatMap(([k, d]) => {
+    const name = path ? `${path}.${k}` : k
+    if (d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length) return rows(value[k], d, mine?.[k], name)
+    return [{ name, value: value[k], usual: d, own: mine !== undefined && mine !== null && Object.hasOwn(mine, k) }]
+  })
+  const hooks = parse(join(cwd, '.claude/settings.json'))?.hooks ?? {}
+  return {
+    file: CONFIG_PATH, wrong, rows: rows(c, DEFAULTS, own),
+    hooks: Object.entries(hooks).flatMap(([event, list]) => list.map((h) => ({ event, matcher: h.matcher ?? 'all', count: h.hooks?.length ?? 0 }))),
+    closed: ['Pushing, merging and publishing are never done by a run', 'Gates, hooks, settings and CLAUDE.md cannot be changed by a run', 'Private files are neither read by research nor committed', 'A start, a longer budget, accepted ideas and activated skills need your yes in Claude Code or in your own terminal'],
+  }
+}
+
+/** [id, name, phase, purpose, commands, component, script or skill that has to be there, needs, records that show use, what is not proven]. */
+const PARTS = [
+  ['gates', 'Checks and gates', '1', 'Decides whether a change is verified, by its risk, and refuses weakened tests, secrets and merges without checks.', ['node .ai-kit/verify.mjs', 'node .ai-kit/integrity.mjs'], 'guard', 'verify.mjs', [], (r) => r.log('runs'), 'Windows'],
+  ['review', 'Independent review', '1', 'A second reader judges changes of higher risk before a merge.', ['/finish-batch'], 'auditor', 'verify.mjs', ['gates'], (r) => r.log('audits'), 'how many faults it finds that tests miss'],
+  ['memory', 'Engineering memory', '4', 'Keeps lessons and your preferences, hands the fitting ones to a task and drops what does not help.', ['node .ai-kit/memory.mjs list', '/remember'], null, 'memory.mjs', [], (r) => r.lessons, 'whether lessons lower the number of failed attempts'],
+  ['discovery', 'Opportunity discovery', '3', 'Finds what is worth building, simplifying or removing, with evidence, and never suggests the same twice.', ['/improve-codebase', 'node .ai-kit/discover.mjs'], 'intelligence', 'discover.mjs', ['memory'], (r) => r.ideas, 'whether users notice what it proposes'],
+  ['reasoning', 'Depth of thinking', '5', 'Chooses how much thought a task deserves and keeps the decision with its assumptions.', ['/weigh-options', '/hard-question'], 'intelligence', 'reason.mjs', ['memory'], (r) => r.log('reasoned'), 'whether fewer first attempts fail'],
+  ['flow', 'One way for every task', '6', 'Takes everyday work from its beginning to a checked end and records how it went.', ['node .ai-kit/flow.mjs'], 'intelligence', 'flow.mjs', ['gates', 'reasoning'], (r) => r.attempts.filter((a) => a.by === 'session'), 'time saved in a real product'],
+  ['agents', 'Agents that share work', '7', 'Decides whether helpers pay off, gives each its own checkout and joins only what was checked.', ['node .ai-kit/team.mjs', '/parallel-work'], 'intelligence', 'team.mjs', ['flow'], (r) => r.log('pieces'), 'time saved: one comparison so far, without a clear answer'],
+  ['experiments', 'Controlled experiments', '8', 'Compares two ways of working on the same tasks, with a measure that is fixed beforehand.', ['node .ai-kit/experiment.mjs form'], 'intelligence', 'experiment.mjs', [], (r) => r.log('experiments'), 'small numbers rarely settle anything'],
+  ['evaluation', 'Evidence for quality', '9', 'Says what got better and how reliable that is; plants mistakes to see whether tests notice.', ['node .ai-kit/evaluate.mjs', 'node .ai-kit/evaluate.mjs probe'], null, 'evaluate.mjs', ['gates'], (r) => r.attempts.filter((a) => a.probe), 'whether better numbers mean fewer faults later'],
+  ['interface', 'Looking at the page', '10', 'Measures and photographs a running page before and after a change, and has it judged blind.', ['/design-interface', 'node .ai-kit/interface.mjs'], 'intelligence', 'interface.mjs', [], (r) => Object.values(r.load('views')?.latest ?? {}), 'taste; people with a screen reader'],
+  ['context', 'What to read first', '11', 'Gives a task a short reading list and keeps answers as long as their lines stay the same.', ['node .ai-kit/context.mjs'], null, 'context.mjs', [], (r) => r.attempts.filter((a) => a.reading), 'whether a session reads less'],
+  ['efficiency', 'Where the time goes', '12', 'Adds up time and reading from checks, tasks and sessions, and reuses checks on identical content.', ['node .ai-kit/efficiency.mjs'], null, 'efficiency.mjs', ['gates'], (r) => r.log('runs').filter((x) => x.steps?.some((s) => s.reused !== undefined)), 'time saved in a real product'],
+  ['objectives', 'Goals over weeks', '13', 'Follows one objective through milestones, with a budget and conditions to stop.', ['/plan-work', 'node .ai-kit/roadmap.mjs'], 'intelligence', 'roadmap.mjs', ['flow'], (r) => [...r.log('objectives'), ...(r.load('roadmap') ? [{}] : [])], 'one objective over real weeks'],
+  ['exchange', 'Lessons for other projects', '14', 'Lets marked lessons leave or come in, without names, after your yes.', ['node .ai-kit/exchange.mjs offer'], null, 'exchange.mjs', ['memory'], (r) => [r.load('exchange')].filter(Boolean), 'a lesson that helped elsewhere', (c) => (c.exchange.out || c.exchange.in ? null : 'exchange.in and exchange.out are off')],
+  ['evolution', 'Better ways of working', '15', 'Turns what comes back in separate tasks into a better skill or wording, on trial before it stays.', ['/evolve-skills', 'node .ai-kit/evolve.mjs backlog'], 'intelligence', 'evolve.mjs', ['memory', 'experiments'], (r) => Object.values(r.load('evolution')?.items ?? {}), 'one change that stayed and helped'],
+  ['selfcheck', 'The kit about itself', '16', 'Finds what is broken in this installation and how to repair it.', ['node .ai-kit/kit.mjs', 'node .ai-kit/kit.mjs advise'], null, 'kit.mjs', [], () => null, 'the first hour of somebody new'],
+  ['engine', 'Recursive self-improvement', '17', 'Finds its own weaknesses after every task, tries what you allowed on every other task, and takes back what does harm.', ['node .ai-kit/evolve.mjs engine'], 'intelligence', 'improve.mjs', ['evolution'], (r) => Object.values(r.load('evolution')?.items ?? {}).filter((x) => ['tune setting', 'drop lesson'].includes(x.kind)), 'that improving itself pays off', (c) => (Object.keys(c.evolution.allow).length ? null : 'evolution.allow is empty: it finds and proposes, and tries nothing by itself')],
+  ['autopilot', 'Sessions of some hours', '18', 'Works from one sentence and a duration: chooses, builds, checks, keeps or takes back, and reports.', ['/autopilot Improve this project for 3 hours', 'node .ai-kit/autopilot.mjs status'], 'intelligence', 'autopilot.mjs', ['discovery', 'flow', 'gates'], (r) => r.log('autopilot'), 'a night in a real product', (c) => (c.autonomy.mode === 'discovery' ? 'autonomy.mode is discovery: it looks and writes tasks, and builds nothing' : null)],
+  ['judgement', 'Judging ideas', '19', 'Makes an idea beat doing nothing, writes the task text and asks afterwards whether it was worth it.', ['node .ai-kit/discover.mjs look', 'node .ai-kit/evolve.mjs ways'], 'intelligence', 'judgement.mjs', ['discovery'], (r) => r.attempts.filter((a) => a.idea), 'whether better ideas come out'],
+  ['dashboard', 'This page', '20', 'Shows all of it for the project you are in, on this computer only.', ['/dashboard', 'node .ai-kit/dashboard.mjs open'], 'dashboard', 'dashboard.mjs', [], () => null, 'other browsers than Chrome'],
+]
+/** What a number here shows about the effect, and only that. */
+const EFFECT = {
+  experiments: (r) => { const all = r.log('experiments'); return all.length ? `${all.filter((e) => e.verdict === 'improved').length} of ${all.length} found something better` : null },
+  evolution: (r) => { const all = Object.values(r.load('evolution')?.items ?? {}); const n = all.filter((x) => x.state === 'active').length; return n ? `${n} change(s) in use` : null },
+  autopilot: (r) => { const all = r.log('autopilot'); const n = all.reduce((s, x) => s + (x.done ?? 0), 0); return all.length ? `${n} task(s) kept in ${all.length} session(s)` : null },
+  flow: (r) => { const all = r.attempts.filter((a) => a.by === 'session'); return all.length ? `${all.filter((a) => a.state === 'done').length} of ${all.length} tasks finished` : null },
+  agents: (r) => { const all = r.log('pieces'); return all.length ? `${all.filter((p) => p.result === 'accepted').length} of ${all.length} pieces accepted` : null },
+  review: (r) => { const all = r.log('audits'); return all.length ? `${all.filter((a) => a.verdict === 'REJECT').length} of ${all.length} reviews refused something` : null },
+  judgement: (r) => { const all = r.attempts.filter((a) => a.large && a.state === 'done'); return all.length ? `worth seen in ${all.filter((a) => a.useful?.seen).length} of ${all.length} larger tasks` : null },
+}
+export function capabilities(cwd = ROOT, c = config()) {
+  const cache = {}
+  const manifest = parse(join(cwd, '.ai-kit/manifest.json'))
+  const r = { log: (n) => cache[n] ??= readLog(n, cwd), load: (n) => load(n, null, cwd), attempts: lastOf(readLog('attempts', cwd)), lessons: lessons(cwd, c), ideas: Object.values(backlog(cwd).ideas) }
+  const young = ['intelligence', 'trial', 'dashboard']
+  return { components: manifest?.components ?? [], list: PARTS.map(([id, name, phase, purpose, commands, component, what, needs, records, open, off]) => {
+    const there = present([, , , what], cwd) && (!component || !manifest || manifest.components.includes(component))
+    const why = there ? off?.(c) ?? null : component ? `the component "${component}" is not installed` : 'its script is missing'
+    const used = there ? records(r) : []
+    const times = used === null ? null : used.length
+    const last = used?.map((x) => x.at ?? x.added ?? null).filter(Boolean).sort().at(-1) ?? null
+    return {
+      id, name, phase, purpose, commands, component, needs, uncertain: open, off: why, experimental: young.includes(component) || !component && Number(phase) >= 9,
+      state: !there ? 'not installed' : why ? 'limited' : times ? 'in use' : 'ready', used: times, last, effect: there ? EFFECT[id]?.(r) ?? null : null,
+    }
+  }) }
+}
+
+/** Every part the page can ask for. */
+export const SECTIONS = { now, opportunities, tasks, agents, project, memory, improvement, experiments, skills, analytics, settings, capabilities }
+export function section(name, cwd = ROOT) {
+  if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
+  // Damaged settings must not take the page away: it is the place where one sees that they are damaged.
+  let c = DEFAULTS
+  try { c = config(cwd) } catch { /* shown under settings and health */ }
+  return clean({ part: name, at: new Date().toISOString(), data: SECTIONS[name](cwd, c) })
+}
+/** Changes when a record of the kit does. Cheap enough to ask for every few seconds. */
+export function stamp(dir) { try { return ['', '/autopilot.json', '/autopilot-steps', '/attempts.jsonl', '/evolution.json', '/opportunities.json'].map((f) => { try { return Math.round(statSync(`${dir}${f}`).mtimeMs) } catch { return 0 } }).join('-') } catch { return '' } }

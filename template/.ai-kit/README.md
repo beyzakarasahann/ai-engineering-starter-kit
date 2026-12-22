@@ -227,6 +227,17 @@ choose → assess → decide the approach, where it is worth it → build → `d
 
 State is in `.git/ai-kit-learning`: `autopilot.json` (the run), `autopilot-last.json` (the last report), `attempts.jsonl` (what was tried and how it ended), `reasoning.json` (the last 60 decisions), `reasoned.jsonl` (how they came about, in numbers).
 
+### A page that shows it
+`/dashboard`, or `node .ai-kit/dashboard.mjs open`, opens a page for this project. `status` says whether the server runs, `stop` ends it, `data <part>` prints what the page is told.
+
+- **One server for all projects**, on 127.0.0.1 only. `open` starts it if none runs and adds the project. Each project answers through its own scripts, so different versions of the kit live side by side, and the page keeps no data of its own. It ends an hour after the last look; a visible page counts as looking.
+- **Who may look**: the browser that was opened by the command. The address carries a ticket that works once; the key it is exchanged for stays in that tab, and in a file only your user can read. Pages on the internet and other names for this address are refused. A program that runs as you can read that file, as it can read the records themselves.
+- **What it can do**: pause and stop an autonomous session, through `autopilot.mjs`. It cannot start or resume one, accept an idea, activate a skill or change a setting. It prints the sentence or command for that, and the usual question comes where you type it.
+- **What it shows**: records of the kit, without what looks like a secret and without your home folder. No log and no file content. Tokens and times of sessions come from the app's own records, whose format is not documented.
+- "In use" for a capability means that this project has records of it. An effect is named only where records show one.
+
+Without it: `update --without dashboard`.
+
 ### Whether an idea deserves its hours
 Applied to every look and every task from the list, without being asked for.
 

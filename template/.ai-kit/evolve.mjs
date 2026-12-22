@@ -637,7 +637,7 @@ function backlogText(worth, s, attempts, cwd, c) {
   return [...open, ...mine].join('\n\n') || 'Nothing is known that should be better, and nothing was changed.'
 }
 /** Whether the improving itself is worth it. */
-function engine(s, attempts, cwd, c) {
+export function engine(s, attempts, cwd, c) {
   const [all, tests, tasks] = [ends(s, attempts, cwd, c), readLog('experiments', cwd), endedOf(attempts)]
   const good = all.filter((e) => e.word === 'better').length
   const out = [all.length ? `${all.length} change(s) were tried to the end: ${good} did better. The latest: ${all.slice(-5).map((e) => `${e.name}, ${e.word}`).join('; ')}` : 'No change was tried to the end yet, so nobody can say whether improving pays here.']

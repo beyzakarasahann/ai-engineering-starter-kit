@@ -207,7 +207,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const k = checkCost(recent(readLog('runs', cwd)), { parallel: c.verify.parallel })
   const tasks = recent(readLog('attempts', cwd))
   const done = tasks.filter((t) => t.state === 'done')
-  const pieces = recent(readLog('team', cwd)).filter((p) => p.minutes)
+  const pieces = recent(readLog('pieces', cwd)).filter((p) => p.minutes)
   const left = stalled(cwd)
   return [
     k.runs ? `checks: ${k.runs} runs, ${minutes(k.ran * 1000)}${k.saved ? `; ${minutes(k.saved * 1000)} not spent again on identical content` : ''}${k.late ? `; ${minutes(k.late * 1000)} passed before a failure was seen` : ''}` : 'checks: none in this time',

@@ -30,12 +30,13 @@ const COMPONENTS = {
   ci: 'GitHub workflow with the integrity and documentation gates (off unless asked for)',
   'worktree-links': 'worktrees share the folders of proofLinks, such as node_modules (off unless asked for)',
   trial: 'not proven yet: model choice, parallel-work skill, instructions for compaction (off unless asked for)',
+  dashboard: 'the skill /dashboard: a local page that shows sessions, tasks, skills, memory and experiments of this project',
   intelligence: 'new, not proven yet: hard questions, improvement loops, discovery, planning, work shared between agents and bounded autonomous work (off unless asked for)',
   'git-hooks': 'pre-commit and pre-push for everyone in this clone (off unless asked for)',
 }
 const OPTIONAL = ['ci', 'git-hooks', 'worktree-links', 'trial', 'intelligence']
 const FILES = [
-  [null, /^\.ai-kit\//], ['intelligence', /^\.claude\/(agents\/advisor|skills\/(hard-question|optimize|improve-codebase|plan-work|autopilot|remember|weigh-options|evolve-skills|design-interface)\/)/], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
+  ['dashboard', /^\.ai-kit\/(dashboard|overview)|^\.claude\/skills\/dashboard\//], [null, /^\.ai-kit\//], ['intelligence', /^\.claude\/(agents\/advisor|skills\/(hard-question|optimize|improve-codebase|plan-work|autopilot|remember|weigh-options|evolve-skills|design-interface)\/)/], ['auditor', /^\.claude\/agents\//], ['trial', /^\.claude\/skills\/parallel-work\//], ['skills', /^\.claude\/skills\//], ['rules', /^\.claude\/rules\//], ['ci', /^\.github\//],
 ]
 const NODE = (script, ...args) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.ai-kit/hooks/${script}`, ...args] })
 const HOOKS = {
