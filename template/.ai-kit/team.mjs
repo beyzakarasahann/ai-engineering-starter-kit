@@ -9,7 +9,7 @@
 //   node .ai-kit/team.mjs status [--json] | record     who works on what | how handed-out steps went so far
 // The session that holds the plan is the coordinator. Agents start no agents and cannot run these commands: the
 // guard hook sees to that, and to the files each of them may edit.
-import { existsSync, readFileSync, readdirSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, symlinkSync, appendFileSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { badSource } from './case.mjs'
 import { tree } from './docs.mjs'
@@ -323,18 +323,12 @@ function hand(name, id, o, f, cwd) {
 
 const COMMIT = 15 * 60_000
 const isAlive = (pid) => { try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' } }
-/** Removes the places where this step was joined: of this process, and of those that were stopped. Only this script writes there. */
+/** Removes the places where this step was joined: of this process, and of those that were stopped. Known by their branch, which only this script makes. */
 function sweep(w, cwd) {
-  const parent = dirname(w.folder)
-  const name = `${w.folder.slice(parent.length + 1)}-join-`
-  for (const entry of existsSync(parent) ? readdirSync(parent) : []) {
-    const pid = Number(entry.startsWith(name) && entry.slice(name.length))
-    if (pid && (pid === process.pid || !isAlive(pid))) git(['worktree', 'remove', '--force', join(parent, entry)], { cwd, allowFail: true, timeout: 300_000 })
-  }
-  for (const branch of git(['for-each-ref', '--format=%(refname:short)', `refs/heads/ai-kit-join/`], { cwd }).split('\n')) {
-    const [, token, pid] = /^ai-kit-join\/(\w{8})-(\d+)\//.exec(branch) ?? []
-    if (token === w.token && (Number(pid) === process.pid || !isAlive(Number(pid)))) git(['branch', '-D', branch], { cwd, allowFail: true })
-  }
+  const mine = (branch) => { const [, token, pid] = /^(?:refs\/heads\/)?ai-kit-join\/(\w{8})-(\d+)\//.exec(branch ?? '') ?? []; return token === w.token && (Number(pid) === process.pid || !isAlive(Number(pid))) }
+  // Twice --force: one that was stopped while git was writing it is locked.
+  for (const x of git(['worktree', 'list', '--porcelain'], { cwd }).split('\n\n')) if (mine(/^branch (.+)$/m.exec(x)?.[1])) git(['worktree', 'remove', '--force', '--force', /^worktree (.+)$/m.exec(x)[1]], { cwd, allowFail: true, timeout: 300_000 })
+  for (const branch of git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/ai-kit-join/'], { cwd }).split('\n')) if (mine(branch)) git(['branch', '-D', branch], { cwd, allowFail: true })
 }
 /**
  * Puts exactly what the agent changed on top of `head`, staged in a checkout made for this and removed afterwards. Not
@@ -342,12 +336,12 @@ function sweep(w, cwd) {
  * the coordinator nor the one of the agent is touched. Its branch name holds the coordinator's, for hooks that read it.
  * @returns {{folder, both}} both: the files that do not fit together.
  */
-function putOnTop(w, base, head, cwd, c) {
+function putOnTop(w, tip, base, head, cwd, c) {
   sweep(w, cwd)
   const folder = `${w.folder}-join-${process.pid}`
   checkout({ branch: `ai-kit-join/${w.token}-${process.pid}/${currentBranch(cwd)}`, folder, base: head }, cwd, c)
   const at = { cwd: folder, timeout: 300_000 }
-  const work = git(['commit-tree', `${w.branch}^{tree}`, '-p', base, '-m', 'work of one step'], at).trim()
+  const work = git(['commit-tree', `${tip}^{tree}`, '-p', base, '-m', 'work of one step'], at).trim()
   try { git(['cherry-pick', '--no-commit', '--allow-empty', work], at) } catch (error) {
     const both = [...new Set(git(['diff', '--name-only', '--diff-filter=U'], at).split('\n').filter(Boolean))]
     if (!both.length) throw error
@@ -369,16 +363,17 @@ function judge(p, s, r, f, cwd, head) {
   if (git(['branch', '--show-current'], at).trim() !== w.branch) return { type: 'scope', text: 'it left its branch' }
   // Not w.base: after an interrupted collect the work of others is in here already, and it is not this agent's.
   // And not the common commit when the coordinator rewrote history: that one lies before the agent began.
-  const common = git(['merge-base', head, 'HEAD'], { ...at, allowFail: true }).trim()
+  const tip = git(['rev-parse', 'HEAD'], at).trim()
+  const common = git(['merge-base', head, tip], { ...at, allowFail: true }).trim()
   const base = !common || git(['merge-base', common, w.base], at).trim() === common ? w.base : common
-  const files = git(['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean)
+  const files = git(['diff', '--name-only', '--no-renames', '-z', base, tip], at).split('\0').filter(Boolean)
   if (!files.length) return { type: 'nothing', text: 'no change was committed' }
   const others = p.steps.filter((x) => x !== s)
   const foreign = files.filter((x) => !covers(s, x) && !(isTest(x, c) && !others.some((y) => covers(y, x))))
   if (foreign.length) return { type: 'scope', text: `changed ${foreign.slice(0, 6).join(', ')}` }
   // Lines taken out of a test that was there can turn a wrong result into a right one.
   const old = new Set(git(['ls-tree', '-r', '--name-only', '-z', base], at).split('\0'))
-  const tests = git(['diff', '--numstat', '--no-renames', '-z', base, 'HEAD'], at).split('\0').filter(Boolean).map((l) => l.split('\t')).filter(([, , x]) => isTest(x, c) && old.has(x))
+  const tests = git(['diff', '--numstat', '--no-renames', '-z', base, tip], at).split('\0').filter(Boolean).map((l) => l.split('\t')).filter(([, , x]) => isTest(x, c) && old.has(x))
   const touched = tests.find(([, gone, x]) => gone !== '0' && !covers(s, x))?.[2]
   if (touched) return { type: 'scope', text: `changed or removed lines of an existing test, ${touched}. New tests are fine; an old one has to be in the files of the step` }
   r.look = tests.map(([added, gone, x]) => `the existing test ${x} was changed, +${added} -${gone}`)
@@ -394,10 +389,10 @@ function judge(p, s, r, f, cwd, head) {
   }
   const alone = check(s.check, 'check')
   if (alone) return alone
-  const { folder, both } = putOnTop(w, base, head, cwd, c)
+  const { folder, both } = putOnTop(w, tip, base, head, cwd, c)
   if (both.length) return { type: 'conflict', text: `does not fit to what came in meanwhile: ${both.join(', ')}` }
-  if (base !== head) for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination', folder); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}: ${bad.text}` } }
-  return { folder }
+  if (base !== head) for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination', folder); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}, on what is committed (a check that needs generated files has to make them): ${bad.text}` } }
+  return { folder, tip }
 }
 /** Two decisions that say the opposite. Compares words, so it finds the plain cases only. */
 export const contradictions = (p, s, r) => p.steps.filter((x) => x !== s && x.result).flatMap((x) => x.result.decisions.flatMap((d) => r.decisions.filter((e) => relation({ lesson: d, when: ['*'] }, { lesson: e, when: ['*'] }) === 'opposite').map((e) => `step ${x.id} decided "${d}", step ${s.id} "${e}"`)))
@@ -456,7 +451,10 @@ function collect(name, id, o, f, cwd) {
       }
       t.result = r
       record(q, t, 'accepted', { commit }, cwd)
-      if (!reads) tidy(t, cwd, false)
+      // What was committed after the judgement is not in the result, and not lost.
+      const later = said?.tip && git(['rev-parse', '--verify', '--quiet', `refs/heads/${t.work.branch}`], { cwd, allowFail: true }).trim() !== said.tip
+      const ref = reads ? null : tidy(t, cwd, !!later)
+      if (ref) r.uncertain.push(`the agent committed more after its result; that is not joined and kept as ${ref}`)
       Object.assign(t, { work: null, handed: true, finished: new Date().toISOString() })
       return { q, t }
     })

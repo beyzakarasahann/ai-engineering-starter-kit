@@ -464,3 +464,15 @@ test('team: what the coordinator undid stays undone, and nothing of theirs that 
   assert.match(r.run('log', '-1', '--format=%B'), /on ai-kit-join\/\S+\/feat\/parts/)
   assert.equal(r.run('status', '--porcelain'), 'M  src/one.txt\n')
 }))
+
+test('team: only what was judged is joined; what an agent adds later is kept aside', () => using(BASE, (r) => {
+  const t = project(r)
+  const two = t.hand('two')
+  t.work(two.folder, { 'src/two.txt': 'ready\n' })
+  // The hook stands for an agent that writes on while its result is being joined.
+  r.write('.git/hooks/prepare-commit-msg', `#!/bin/sh\ncase "$(git symbolic-ref --short HEAD)" in ai-kit-join/*) unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE; cd "${two.folder}" && echo late > src/one.txt && git commit -qam late;; esac\n`)
+  chmodSync(join(r.dir, '.git/hooks/prepare-commit-msg'), 0o755)
+  assert.match(t.collect('two').out, /ACCEPTED[\s\S]*NOT CHECKED: the agent committed more after its result[^\n]*refs\/ai-kit\/tried\/two/)
+  assert.equal(r.run('show', '--format=', '--name-only', 'HEAD').trim(), 'src/two.txt')
+  assert.match(r.run('log', '-3', '--format=%s', `refs/ai-kit/tried/two-${two.token}`), /late/)
+}))

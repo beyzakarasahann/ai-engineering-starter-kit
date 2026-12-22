@@ -266,6 +266,7 @@ baseline → hypothesis → change → measure → judge → keep, refine or rej
 
 ## Limits
 - Hooks of the project that run when a result is joined see a branch `ai-kit-join/<id>/<your branch>`. One that wants the name to begin in a certain way refuses it.
+- A step's check runs on what is committed. If it needs generated files that git ignores, it has to generate them.
 - `team.mjs` compares efforts that the agent wrote into the plan: units, not minutes. It sees that one file uses another by its name in an import line; other dependencies have to be in the plan. A database or port is kept apart only when the plan names it in `uses`. Tokens of agents are not visible to a script.
 - `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.
 - Memory compares words, so it misses a contradiction in other words and can keep the same thing twice. It is lost with the clone, except for what was shared. Two sessions that write at the same moment: the later one wins. Whether a lesson helped is what the agent reports.
