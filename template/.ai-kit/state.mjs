@@ -2,7 +2,7 @@
 // is shared by all worktrees and is never committed. Lessons worth sharing go into the lessons file.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { ROOT, git } from './lib.mjs'
 import { commandsIn, judgeCommand } from './hooks/guard.mjs'
@@ -49,10 +49,11 @@ export function locked(name, cwd, work) {
       gone ||= Date.now() - statSync(file).mtimeMs > 30 * 60_000
     } catch { continue }
     if (gone) {
-      // Taken away under a name of its own. When somebody else was faster, this is their new lock, and it goes back.
-      const mine = `${file}.${process.pid}`
-      try { renameSync(file, mine); if (readFileSync(mine, 'utf8') !== said) linkSync(mine, file) } catch { /* taken or replaced meanwhile */ }
-      rmSync(mine, { force: true })
+      // Only one of those who wait takes it away, after a second look; the others see the new one.
+      const turn = `${file}.turn`
+      try { writeFileSync(turn, '', { flag: 'wx' }) } catch { try { if (Date.now() - statSync(turn).mtimeMs > 10_000) rmSync(turn, { force: true }) } catch { /* gone already */ } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); continue }
+      try { if (readFileSync(file, 'utf8') === said) rmSync(file, { force: true }) } catch { /* gone already */ }
+      rmSync(turn, { force: true })
       continue
     }
     if (Date.now() > until) throw new Error(`another command is changing the same record. Try again when it is done. If none runs: delete ${file}`)

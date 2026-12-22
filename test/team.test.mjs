@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { sharing } from '../template/.ai-kit/learn.mjs'
@@ -187,10 +187,10 @@ test('team: handed out, joined one commit per step, verified together, and nothi
   assert.match(r.run('log', '-1', '--format=%B'), /^write two\n\nwrote two\n\nStep: two \(\w{8}\)/)
   r.write('src/one.txt', 'ready\n')
   t.work(three.folder, { 'src/three.txt': 'ready\n' })
-  assert.match(t.collect('three').out, /commit your own work first/)
+  assert.match(t.collect('three').out, /ACCEPTED/)
+  assert.equal(r.run('status', '--porcelain').trim(), 'M src/one.txt', 'what is not committed stays as it is')
   r.commit('one')
   assert.match(r.node('.ai-kit/plan.mjs', ['done', 'one']).out, /\[x\] one/)
-  assert.match(t.collect('three').out, /ACCEPTED/)
   assert.equal(r.read('src/one.txt') + r.read('src/two.txt') + r.read('src/three.txt'), 'ready\nready\nready\n')
   assert.match(r.node('.ai-kit/plan.mjs', ['finish']).out, /PASS {2}all there/)
   assert.ok(!existsSync(two.folder) && !existsSync(three.folder))
@@ -234,7 +234,7 @@ test('team: what works alone and not together never reaches the coordinator', ()
   const once = t.hand('two')
   t.work(once.folder, { 'src/two.txt': 'ready\n' })
   r.write('src/two.txt', 'other\n'); r.commit('meanwhile')
-  assert.match(t.collect('two').out, /NOT ACCEPTED \(conflict\): does not merge[^\n]*src\/two\.txt/)
+  assert.match(t.collect('two').out, /NOT ACCEPTED \(conflict\): does not fit[^\n]*src\/two\.txt/)
   assert.equal(r.run('status', '--porcelain'), '')
 }))
 test('team: the guard gives every file one owner, and agents only with a step, one level deep, within the budget', () => using(BASE, (r) => {
@@ -397,19 +397,12 @@ test('team: rewritten history, a test folder, and a commit that was cut off', ()
   t.work(two.folder, { 'src/two.txt': 'ready\n' })
   r.write('src/one.txt', 'ready\n'); r.run('add', '-A'); r.run('commit', '-q', '--amend', '-m', 'other and one')
   t.work(three.folder, { 'src/three.txt': 'ready\n', 'test/a.test.js': 'return\ncheck(1)\n' })
-  const before = JSON.parse(r.read('.git/ai-kit-learning/plans/feat-parts.json'))
   assert.match(t.collect('three').out, /ACCEPTED[\s\S]*LOOK: the existing test test\/a\.test\.js was changed, \+1 -0/)
-  // The same moment again, as if the process had been killed inside the commit.
-  assert.equal(before.steps[1].work.state, 'out')
-  const head = r.run('rev-parse', 'HEAD').trim()
-  r.run('-C', two.folder, 'merge', '-q', '--no-edit', head)
-  const p = t.plan(); p.steps[1].work.joining = head
-  r.write('.git/ai-kit-learning/plans/feat-parts.json', p)
-  r.run('merge', '--squash', '-q', p.steps[1].work.branch)
-  r.write('src/new.txt', 'not staged, of the owner\n')
-  assert.match(t.collect('two').out, /commit your own work first/)
-  rmSync(join(r.dir, 'src/new.txt'))
+  // Stopped while it was joined, and history was rewritten once more after that.
+  r.run('-C', two.folder, 'checkout', '-q', '--detach', 'feat/parts')
+  r.write('src/other.txt', 'mine again\n'); r.run('add', '-A'); r.run('commit', '-q', '--amend', '--no-edit')
   assert.match(t.collect('two').out, /ACCEPTED: step two/)
+  assert.equal(r.run('show', '--format=', '--name-only', 'HEAD').trim(), 'src/two.txt')
   assert.equal(r.run('status', '--porcelain'), '')
 }))
 test('state: a lock left behind is taken over by one, and never blocks for good', async () => {
@@ -435,4 +428,30 @@ test('guard: a refused edit claims nothing, and another task in its own checkout
   assert.equal(say('Edit', { file_path: join(three.folder, 'src/three.txt') }, 'a3'), null)
   r.run('worktree', 'add', '-q', '-b', 'feat/sep', join(r.dir, '.claude/worktrees/sep'))
   assert.equal(say('Bash', { command: `cd ${join(r.dir, '.claude/worktrees/sep')} && git commit -m x` }, 'a4'), null)
+}))
+
+test('team: what the coordinator undid stays undone, and nothing of theirs that is not committed is touched', () => using(BASE, (r) => {
+  const t = project(r)
+  r.write('notes.txt', 'private\n'); r.write('src/other.txt', 'a mistake\n'); r.commit('too much')
+  const two = t.hand('two')
+  t.work(two.folder, { 'src/two.txt': 'ready\n' })
+  r.run('reset', '-q', '--hard', 'HEAD~1')
+  assert.match(t.collect('two').out, /ACCEPTED/)
+  assert.deepEqual([r.read('notes.txt'), r.read('src/other.txt')], [null, '-\n'])
+  // A hook of the project that fails, while the coordinator has something staged.
+  const three = t.hand('three')
+  t.work(three.folder, { 'src/three.txt': 'ready\n' })
+  r.write('.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n'); chmodSync(join(r.dir, '.git/hooks/pre-commit'), 0o755)
+  r.write('src/one.txt', 'owner\n'); r.run('add', 'src/one.txt')
+  const head = r.run('rev-parse', 'HEAD')
+  assert.equal(t.collect('three').code, 2)
+  assert.deepEqual([r.run('rev-parse', 'HEAD'), r.read('src/one.txt'), r.run('status', '--porcelain')], [head, 'owner\n', 'M  src/one.txt\n'])
+  rmSync(join(r.dir, '.git/hooks/pre-commit'))
+  r.write('src/three.txt', 'half\n')
+  assert.match(t.collect('three').out, /your folder has changes in the same files/)
+  assert.equal(r.read('src/three.txt'), 'half\n')
+  r.run('restore', 'src/three.txt')
+  assert.match(t.collect('three').out, /ACCEPTED/)
+  assert.equal(r.run('show', '--format=', '--name-only', 'HEAD').trim(), 'src/three.txt')
+  assert.equal(r.run('status', '--porcelain'), 'M  src/one.txt\n')
 }))

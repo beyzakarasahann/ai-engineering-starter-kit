@@ -214,8 +214,6 @@ function change(name, cwd, work) {
     return out
   })
 }
-/** Changes that are not staged, or files git does not know. */
-const dirtyBeside = (cwd) => git(['status', '--porcelain'], { cwd }).split('\n').some((l) => l && (l[1] !== ' ' || l.startsWith('??')))
 const clean = (cwd) => !git(['status', '--porcelain'], { cwd }).trim()
 const read = (path) => { const raw = readFileSync(path === '-' ? 0 : path, 'utf8'); const m = /\{[\s\S]*\}/.exec(raw); try { return JSON.parse(m?.[0] ?? '') } catch { throw new Error('the result is not JSON. Ask the agent for the form at the end of its task') } }
 const texts = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => redact(x).replace(/\s+/g, ' ').trim().slice(0, 300)).slice(0, 8)
@@ -322,7 +320,30 @@ function hand(name, id, o, f, cwd) {
   ].join('\n')
 }
 
-/** What is wrong with a result, the first that was found: {type, text}. Also joins it with `head`, what came in meanwhile. */
+const COMMIT = 15 * 60_000
+/** The checkout of a step as its agent left it, after it was used for joining. */
+function back(w) {
+  if (!there(w) || git(['branch', '--show-current'], { cwd: w.folder }).trim()) return
+  git(['reset', '--hard', '--quiet'], { cwd: w.folder })
+  git(['checkout', '--quiet', '--force', w.branch], { cwd: w.folder })
+}
+/**
+ * Puts exactly what the agent changed on top of `head`, staged in the checkout of the step. Not a merge of its branch:
+ * that would bring back commits which the coordinator has undone since. The coordinator's folder is not touched.
+ * @returns the files that do not fit together.
+ */
+function putOnTop(w, base, head) {
+  const at = { cwd: w.folder, timeout: 300_000 }
+  const work = git(['commit-tree', `${w.branch}^{tree}`, '-p', base, '-m', 'work of one step'], at).trim()
+  git(['checkout', '--quiet', '--force', '--detach', head], at)
+  try { git(['cherry-pick', '--no-commit', '--allow-empty', work], at) } catch (error) {
+    const both = [...new Set(git(['diff', '--name-only', '--diff-filter=U'], at).split('\n').filter(Boolean))]
+    if (!both.length) throw error
+    return both
+  }
+  return []
+}
+/** What is wrong with a result, the first that was found: {type, text}. If nothing is, it lies joined with `head` and staged in its own checkout. */
 function judge(p, s, r, f, cwd, head) {
   const { c, run } = f
   const w = s.work
@@ -361,16 +382,9 @@ function judge(p, s, r, f, cwd, head) {
   }
   const alone = check(s.check, 'check')
   if (alone) return alone
-  if (base === head) return null
-  // Joined in its own checkout first: the one of the coordinator only ever sees what works together. This merge is
-  // thrown away with the checkout, so no hook of the project runs for it; the commit that stays runs all of them.
-  git(['merge', '--ff', '--no-verify', '--no-edit', head], { ...at, allowFail: true, timeout: 300_000 })
-  if (git(['ls-files', '-u'], at).trim() || git(['merge-base', head, 'HEAD'], at).trim() !== head) {
-    const both = [...new Set(git(['diff', '--name-only', '--diff-filter=U'], { ...at, allowFail: true }).split('\n').filter(Boolean))]
-    git(['merge', '--abort'], { ...at, allowFail: true })
-    return { type: 'conflict', text: `does not merge with what came in meanwhile${both.length ? `: ${both.join(', ')}` : ''}` }
-  }
-  for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination'); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}: ${bad.text}` } }
+  const both = putOnTop(w, base, head)
+  if (both.length) return { type: 'conflict', text: `does not fit to what came in meanwhile: ${both.join(', ')}` }
+  if (base !== head) for (const x of [s, ...others.filter((y) => y.finished && y.finished > w.at && y.check)]) { const bad = check(x.check, 'combination'); if (bad) return { ...bad, text: `with the other steps, the check of step ${x.id}: ${bad.text}` } }
   return null
 }
 /** Two decisions that say the opposite. Compares words, so it finds the plain cases only. */
@@ -385,7 +399,6 @@ export function fail(p, s, r, bad, c) {
   if (!again) s.here = `${s.tries.length} attempt(s) by an agent failed (${bad.type})`
   return { again, what: kind.what }
 }
-const COMMIT = 15 * 60_000
 /** The commit of this step, when an earlier collect was interrupted after it was made. */
 const joined = (s, cwd) => git(['log', '--format=%h%x00%b%x01', `${s.work.base}..HEAD`], { cwd, allowFail: true }).split('\x01').map((x) => x.trim().split('\0')).find(([, body]) => body?.split('\n').includes(`Step: ${s.id} (${s.work.token})`))?.[0] ?? null
 function collect(name, id, o, f, cwd) {
@@ -398,34 +411,36 @@ function collect(name, id, o, f, cwd) {
   if (o.tokens !== undefined && !/^\d+$/.test(o.tokens)) throw new Error('--tokens is a number, as the runtime reported it')
   /** This step in the plan as it is now, or an end: somebody cancelled it while it was judged. */
   const mine = (q) => { const t = stepOf(q, id); if (t?.work?.token !== token) throw new Error(`step ${id} was cancelled or collected meanwhile`); if (o.tokens !== undefined) t.work.tokens = Number(o.tokens); return t }
-  const own = 'commit your own work first, or put it away: the result is joined with the last commit'
   let commit = reads ? null : joined(s, cwd)
-  // An earlier collect was stopped inside the commit: exactly its content is staged here, and nothing else changed.
-  if (!reads && !commit && s.work.joining === git(['rev-parse', 'HEAD'], { cwd }).trim() && !clean(cwd) && !dirtyBeside(cwd)
-    && git(['write-tree'], { cwd }).trim() === git(['rev-parse', '--verify', '--quiet', `${s.work.branch}^{tree}`], { cwd, allowFail: true }).trim()) git(['reset', '--merge', '--quiet'], { cwd })
-  if (!reads && !r.blocked && !commit) {
-    if (!clean(cwd)) throw new Error(own)
-    if (there(s.work) && !clean(folder)) throw new Error(`not everything in ${folder} is committed. Ask its agent to commit or remove the rest`)
+  if (!reads && !commit) {
+    back(s.work)
+    if (!r.blocked && there(s.work) && !clean(folder)) throw new Error(`not everything in ${folder} is committed. Ask its agent to commit or remove the rest`)
   }
   for (let round = 1; ; round++) {
     const head = git(['rev-parse', 'HEAD'], { cwd }).trim()
     const bad = commit ? null : judge(p, s, r, f, cwd, head)
     if (bad) {
+      if (!reads) back(s.work)
       const [{ again, what }, kept] = change(name, cwd, (q) => { const t = mine(q); const said = fail(q, t, r, bad, c); record(q, t, 'failed', { type: bad.type }, cwd); const ref = tidy(t, cwd); t.work = null; return [said, ref] })
-      return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${git(['merge-base', 'HEAD', kept], { cwd }).trim().slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now, also in other words; only a step with a new id is a new one. The other steps go on.`}`, code: 1 }
+      return { text: `NOT ACCEPTED (${bad.type}): ${bad.text}\n${what}${kept ? `\nIts work is kept: git diff ${s.work.base.slice(0, 12)} ${kept}` : ''}\n${again ? `One more agent may try: node .ai-kit/team.mjs hand ${id} --different "<what is different, with the cause>". Or do it yourself.` : `Step ${id} is yours now, also in other words; only a step with a new id is a new one. The other steps go on.`}`, code: 1 }
+    }
+    let ready = null
+    if (!reads && !commit) {
+      const at = { cwd: folder, timeout: COMMIT }
+      const task = load('autopilot', null, cwd)?.open
+      // The hooks of the project as the coordinator has them: some are made at installation and are in no other checkout.
+      const hooks = resolve(cwd, git(['rev-parse', '--git-path', 'hooks'], { cwd }).trim())
+      // Nothing staged: the same content was committed by hand already.
+      if (git(['diff', '--cached', '--name-only'], at).trim()) git(['-c', `core.hooksPath=${hooks}`, 'commit', '--quiet', '-F', '-'], { ...at, input: `${s.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${s.id} (${token})${task ? `\nTask: ${task}` : ''}\n` })
+      ready = git(['rev-parse', 'HEAD'], at).trim()
     }
     const done = change(name, cwd, (q) => {
       const t = mine(q)
-      if (!reads && !commit) {
+      if (ready) {
         // What was tested together is not what is here any more: judged again with the rest.
         if (git(['rev-parse', 'HEAD'], { cwd }).trim() !== head) return null
-        if (!clean(cwd)) throw new Error(own)
-        const task = load('autopilot', null, cwd)?.open
-        t.work.joining = head
-        save(name, q, cwd)
-        git(['merge', '--ff', '--squash', '--quiet', t.work.branch], { cwd, timeout: 300_000 })
-        // Nothing left to add: the same content was committed here by hand.
-        if (!clean(cwd)) try { git(['commit', '--quiet', '-F', '-'], { cwd, timeout: COMMIT, input: `${t.do.split('\n')[0].slice(0, 72)}\n\n${r.did}\n\nStep: ${t.id} (${token})${task ? `\nTask: ${task}` : ''}\n` }) } catch (error) { git(['reset', '--merge', '--quiet'], { cwd }); throw error }
+        // Only forward, and git refuses when it would touch something that is not committed. So nothing is ever undone here.
+        try { git(['merge', '--ff-only', '--quiet', ready], { cwd, timeout: 300_000 }) } catch (error) { throw new Error(`the result is fine and waits in ${folder}, but your folder has changes in the same files. Commit them, then collect again.\n${error.message.split('\n').slice(0, 4).join('\n')}`) }
         commit = git(['rev-parse', '--short', 'HEAD'], { cwd }).trim()
       }
       t.result = r
@@ -441,6 +456,7 @@ function collect(name, id, o, f, cwd) {
     if (round === 3) throw new Error('your branch changes while the result is judged. Collect again when it is quiet')
     p = load(name, null, cwd)
     s = mine(p)
+    if (!reads) back(s.work)
   }
 }
 /** Called off: by the coordinator, or because the task of a run was closed. */
