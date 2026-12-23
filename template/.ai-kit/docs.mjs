@@ -41,15 +41,22 @@ export function elsewhere(cwd = ROOT) {
     return (how !== 'link' && refs.has(path)) || (!/^\.\./.test(path) && !!git(['check-ignore', '--', path, `${path}/x`], { cwd, allowFail: true }).trim())
   }
 }
-/** What the installer wrote is nobody's repetition: its files while they are unchanged, and its block in CLAUDE.md. */
+/**
+ * What the installer wrote is nobody's repetition: its files and its block in CLAUDE.md, while they are as it left them.
+ * Whoever copies from them repeats all the same. Only in the repository of the kit is template/ where they come from.
+ */
 function written(t) {
-  let files = {}
-  try { files = JSON.parse(t.text('.ai-kit/manifest.json') || '{}').files ?? {} } catch { /* damaged: kit.mjs says so */ }
+  let manifest = {}
+  try { manifest = JSON.parse(t.text('.ai-kit/manifest.json') || '{}') ?? {} } catch { /* damaged: kit.mjs says so */ }
+  const files = manifest.files ?? {}
+  const sha = (text) => createHash('sha256').update(text).digest('hex')
+  const origin = t.paths.includes('bin/ai-kit.mjs') && t.paths.includes('template/.ai-kit/lib.mjs')
   const block = (path) => (path === 'CLAUDE.md' ? t.text(path).match(/<!-- ai-kit:start[\s\S]*?ai-kit:end -->/)?.[0] ?? '' : '')
   return {
-    file: (path) => !!files[path] && createHash('sha256').update(t.text(path)).digest('hex') === files[path],
+    from: (path) => origin && path.startsWith('template/'),
+    file: (path) => !!files[path] && sha(t.text(path)) === files[path],
     // A line that stands outside of the block as well was written by somebody else too.
-    line: (path, line) => { const own = block(path); return own.includes(line) && !t.text(path).replace(own, '').includes(line) },
+    line: (path, line) => { const own = block(path); return !!own && sha(own) === manifest.block && own.includes(line) && !t.text(path).replace(own, '').includes(line) },
   }
 }
 const npmScripts = (t) => { try { return Object.keys(JSON.parse(t.text('package.json') || '{}').scripts ?? {}) } catch { return [] } }
@@ -141,7 +148,7 @@ export function impact({ before, now, files, feature = false, diff = {}, c = con
   const kit = written(now)
   for (const [path, { added, removed }] of Object.entries(diff).filter(([p]) => isLivingDoc(p, c) && !kit.file(p))) {
     for (const line of new Set(added.map((l) => l.trim()).filter((l) => l.length > 120 && !/^[|\s:-]+$/.test(l) && !kit.line(path, l)))) {
-      const other = docs.find((d) => d !== path && !kit.file(d) && now.text(d).includes(line) && !kit.line(d, line))
+      const other = docs.find((d) => d !== path && now.text(d).includes(line) && !(kit.from(path) && (kit.file(d) || kit.line(d, line))))
       if (other && !removed.some((l) => l.trim() === line)) out.wrong.push(`${path}: repeats a passage of ${other}; link to it instead: "${line.slice(0, 60)}…"`)
     }
   }

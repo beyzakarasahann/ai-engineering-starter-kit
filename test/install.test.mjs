@@ -134,7 +134,12 @@ test('work on the kit with the kit can begin: its own copy is no repeated text, 
   assert.match(said(), /self\/first does not exist/)
   r.write('self/plan.md', 'x\n')
   // Somebody's own copy is refused: in a new document, beside the block of the kit, and in a file of the kit that was edited.
-  const long = r.read('template/.ai-kit/README.md').split('\n').find((l) => l.length > 200)
+  const readme = r.read('template/.ai-kit/README.md')
+  const long = readme.split('\n').find((l) => l.length > 200)
+  // Work on the source, after which the copy is older than it.
+  r.write('template/.ai-kit/README.md', readme.replace(long, `${long} And more.`))
+  assert.doesNotMatch(said(), /WRONG/)
+  r.write('template/.ai-kit/README.md', readme)
   r.write('GUIDE.md', `${long}\n`)
   assert.match(said(), /WRONG +GUIDE\.md: repeats a passage/)
   r.run('clean', '-fdq', 'GUIDE.md')
@@ -144,6 +149,23 @@ test('work on the kit with the kit can begin: its own copy is no repeated text, 
   r.write('CLAUDE.md', claude)
   r.write('.claude/skills/remember/SKILL.md', `${r.read('.claude/skills/remember/SKILL.md')}\n${long}\n`)
   assert.match(said(), /WRONG +\.claude\/skills\/remember\/SKILL\.md: repeats a passage/)
+}))
+test('in a project: what the kit wrote is no source to copy from, and its markers hide nothing', () => using({ 'README.md': '# x\n' }, (r) => {
+  assert.equal(r.kit('install').code, 0)
+  r.merged()
+  r.run('checkout', '-q', '-b', 'docs/guide')
+  const said = () => r.node('.ai-kit/docs.mjs').out
+  const claude = r.read('CLAUDE.md')
+  const block = claude.slice(claude.indexOf('ai-kit:start'))
+  r.write('GUIDE.md', `${r.read('.ai-kit/README.md').split('\n').find((l) => l.length > 200)}\n`)
+  assert.match(said(), /WRONG +GUIDE\.md: repeats a passage/, 'copied from a file of the kit')
+  r.write('GUIDE.md', `${block.split('\n').find((l) => l.length > 130)}\n`)
+  assert.match(said(), /WRONG +GUIDE\.md: repeats a passage/, 'copied from the block of the kit')
+  const mine = `${'The project says something long about itself here, and it goes on. '.repeat(3)}End.`
+  r.write('GUIDE.md', `${mine}\n`)
+  assert.doesNotMatch(said(), /WRONG/)
+  r.write('CLAUDE.md', claude.replace('<!-- ai-kit:end -->', `${mine}\n<!-- ai-kit:end -->`))
+  assert.match(said(), /WRONG +CLAUDE\.md: repeats a passage/, 'an own sentence between the markers')
 }))
 test('only the top folder of a git repository is accepted', () => using({ 'a/b.txt': 'x' }, (r) => {
   const plain = mkdtempSync(join(tmpdir(), 'ai-kit-plain-'))

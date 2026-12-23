@@ -296,7 +296,10 @@ export function plan(root, { components, remove = false, moved = MOVED } = {}) {
 
   if (remove) { if (manifest) step('delete', MANIFEST) } else {
     for (const s of steps) if (s.do === 'conflict' && created.own[s.path] && read(root, s.path) === null) delete created.own[s.path]
-    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, offered: Object.keys(COMPONENTS), files, created }))
+    // As in the files: what the block looked like when it was written, so that docs.mjs knows whether it still does.
+    const text = on.includes('claude-md') ? withBlock(claude ?? '', on) : ''
+    const from = text.indexOf(START)
+    put(MANIFEST, json({ kit: 'ai-engineering-starter-kit', version: VERSION, components: on, offered: Object.keys(COMPONENTS), files, ...(from >= 0 ? { block: sha(text.slice(from, text.indexOf(END) + END.length)) } : {}), created }))
   }
   return steps
 }
