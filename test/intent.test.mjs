@@ -33,6 +33,9 @@ test('words of the product are no permission: a list to merge, a notification to
 test('an order that waits for something is about finishing, and no yes for now', () => {
   for (const say of ['merge it when CI is green', 'push it when it is done', 'push only if tests pass']) { const r = interpret(say, CASES.scenes.one); assert.deepEqual([r.objectives[0].act, r.yes], ['finish', []], say) }
 })
+test('publishing is heard in both spellings, as an order and as a prohibition', () => {
+  for (const w of ['yayınla', 'yayımla']) { assert.ok(interpret(w, CASES.scenes.one).yes.includes('publish'), w); assert.deepEqual(interpret(`${w}ma`, CASES.scenes.one).not, ['publish'], w) }
+})
 test('an order in everyday words is still an order', () => {
   for (const [say, yes] of [['merge it today', 'merge'], ['push it again', 'push'], ['push it upstream', 'push'], ['push it and tell me', 'push'], ['merge it to the main branch', 'merge'], ['merge it into main and push', 'merge'], ['deploy it to the server', 'publish']]) { const r = interpret(say, CASES.scenes.one); assert.equal(r.objectives[0].act, 'finish', say); assert.ok(r.yes.includes(yes), say) }
 })

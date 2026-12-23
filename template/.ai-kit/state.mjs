@@ -121,6 +121,11 @@ export function ownersYes(script, command, what = '', cwd = ROOT) {
   save('asked', asked.filter((k) => k !== key), cwd)
 }
 
+/** What was shown when a task ended, for its record: the criteria as they were judged, the checks, and whether the tests fail without the change. */
+export const proofOf = (criteria, receipt) => ({
+  ...(criteria?.some((k) => k.result) ? { criteria: criteria.filter((k) => k.result).slice(0, 12).map((k) => ({ text: k.text, result: k.result, ...(k.how ? { how: String(k.how).slice(0, 300) } : {}) })) } : {}),
+  ...(receipt?.result ? { checked: receipt.result } : {}), ...(receipt?.regressionProof?.result === 'proved' ? { red: true } : {}),
+})
 /** Files that decide what somebody sees. */
 export const FACE = /\.(tsx|jsx|vue|svelte|html?|css|scss|sass|less|erb|hbs|ejs|twig|astro)$|\.blade\.php$/
 /** What interface.mjs saw last of each view. */

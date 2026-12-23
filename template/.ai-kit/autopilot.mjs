@@ -37,7 +37,7 @@ import { condense } from './run.mjs'
 import { noGain, outcome, route, thoughtOf, unfinished } from './flow.mjs'
 import { cancelAll, outOf } from './team.mjs'
 import { wanted } from './roadmap.mjs'
-import { cli, currentBranch, learningDir, load, log, options, ownersYes, readLog, runCheck, save, slug } from './state.mjs'
+import { cli, currentBranch, learningDir, load, log, options, ownersYes, readLog, runCheck, save, slug, proofOf } from './state.mjs'
 import { judgeCommand } from './hooks/guard.mjs'
 
 const finished = (run, ...states) => run.tasks.filter((t) => states.includes(t.state))
@@ -213,7 +213,8 @@ function evaluate(run, t, o) {
   if (!failures.length) { checked = verify(); if (!checked.ok) failures.push(`verify does not pass:\n${checked.text}`) }
   const planned = t.files.map((f) => f.replace(/^new:/, ''))
   const unexpected = files.filter((f) => !planned.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, '')}/`)) && !isTest(f) && !/\.md$/.test(f))
-  return { todo, failures, files, lines, criteria, unexpected, commits }
+  const receipt = checked?.id ? readState(`verify-${checked.id}`) : null
+  return { todo, failures, files, lines, criteria, unexpected, commits, verified: receipt && { result: receipt.result, regressionProof: receipt.regressionProof } }
 }
 
 /** Minutes of work on a task, without pauses and silences. */
@@ -231,7 +232,7 @@ function close(run, t, state, why) {
   if (state !== 'done') putAside(t.id)
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
+  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(state === 'done' ? proofOf(t.criteria, t.verified) : {}), ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
   const [was, known] = [readLog('attempts'), lessons()]
   log('attempts', record)
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
@@ -518,7 +519,7 @@ export function main(argv) {
   if (r.todo.length) { keep(run); return { text: `not judged yet:\n${r.todo.map((x) => `- ${x}`).join('\n')}`, code: 1 } }
   if (!r.failures.length) {
     t.attempts.push({ at: new Date().toISOString(), did: o.did })
-    Object.assign(t, { ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: o.useful.slice(0, 300) } } : {}), skills: names(o.skills), lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits })
+    Object.assign(t, { ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: o.useful.slice(0, 300) } } : {}), skills: names(o.skills), lines: r.lines, criteria: r.criteria, unexpected: r.unexpected, commits: r.commits, verified: r.verified })
     close(run, t, 'done')
     return after(`KEPT: ${t.title}. ${r.criteria.map((k, i) => `${i + 1}: ${k.result}`).join(', ')}; verify passed${r.unexpected.length ? `; also changed ${r.unexpected.join(', ')}` : ''}`)
   }

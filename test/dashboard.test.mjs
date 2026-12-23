@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { MISJUDGED } from '../template/.ai-kit/backlog.mjs'
-import { server } from '../template/.ai-kit/dashboard.mjs'
+import { linkTo, server } from '../template/.ai-kit/dashboard.mjs'
 import { SECTIONS, clean, section, together } from '../template/.ai-kit/overview.mjs'
+import { interpret } from '../template/.ai-kit/intent.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { limitsOf } from '../template/.ai-kit/limits.mjs'
-import { log } from '../template/.ai-kit/state.mjs'
+import { log, proofOf } from '../template/.ai-kit/state.mjs'
 import { wish } from '../template/.ai-kit/time.mjs'
 import { repo, using } from './helpers.mjs'
 
@@ -240,6 +241,73 @@ test('the page loads nothing from elsewhere and builds no markup from text', () 
   for (const f of ['index.html', 'app.js', 'advanced.js', 'data.js', 'ui.js', 'words.js', 'charts.js', 'style.css']) {
     const text = readFileSync(new URL(f, dir), 'utf8')
     assert.doesNotMatch(text.replace("'http://www.w3.org/2000/svg'", ''), /https?:\/\/|innerHTML|insertAdjacentHTML|document\.write|\beval\(/, f)
+  }
+})
+test('what was solved shows its proof, and what has none says so', () => using(APP, (r) => {
+  r.kit('install')
+  r.merged()
+  const commit = (subject, files) => { for (const [f, t] of Object.entries(files)) r.write(f, t); r.run('add', '-A'); r.run('commit', '-qm', subject); return r.run('rev-parse', 'HEAD').trim() }
+  commit('fix(cart): the sum of an empty cart\n\nIt was not a number.\n\nReviewed-by: somebody', { 'src/a.js': 'export const a = 2\n', 'test/a.test.js': "test('an empty cart costs nothing', () => {})\ntest(`it's kept`, () => {})\n" })
+  commit('fix: a typo', { 'src/a.js': 'export const a = 3\n' })
+  commit('feat: something new', { 'src/b.js': '1\n' })
+  const known = commit('fix: known to a task', { 'src/a.js': 'export const a = 4\n', 'test/b.test.js': "it('works', () => {})\n" })
+  commit('chore: tidy', { 'test/b.test.js': "it('works well', () => {})\n" })
+  const task = (id, more) => log('attempts', { id, title: id, kind: 'bug', state: 'done', minutes: 1, tries: [{ did: 'x' }], files: [], ...more }, r.dir)
+  task('t-known', { commits: [known] })
+  task('t-red', { red: true, checked: 'passed' })
+  task('t-said', { criteria: [{ text: 'looks right', result: 'seen by the agent', how: 'looked' }], useful: { seen: false, text: 'later' }, came: null })
+  task('t-worse', { measured: { goal: 'ms', from: 5, to: 9, gain: false } })
+  task('t-gone', { commits: ['0123456789abcdef0123456789abcdef01234567'] })
+  log('attempts', { id: 't-no', title: 'no', kind: 'bug', state: 'blocked', minutes: 1, tries: [], files: [] }, r.dir)
+  const { list, counts } = section('solved', r.dir).data
+  const of = (title) => list.find((x) => x.title === title)
+  assert.deepEqual(Object.fromEntries(list.map((x) => [x.title, x.level])), { 'The sum of an empty cart': 'tested', 'A typo': 'none', 't-known': 'tested', 't-red': 'shown', 't-said': 'none', 't-worse': 'none', 't-gone': 'none' }, 'the word of the builder is no proof, a repair is there once, and an idea given up is not solved')
+  assert.deepEqual(counts, { shown: 1, tested: 2, none: 4 })
+  const cart = of('The sum of an empty cart')
+  assert.deepEqual([cart.was, cart.tests.map((t) => t.name), cart.files], ['It was not a number.', ['an empty cart costs nothing', "it's kept"], ['src/a.js']])
+  assert.deepEqual(of('t-known').tests.map((t) => [t.name, t.still]), [['works', false]], 'a test that is gone is said to be gone')
+}))
+test('what showed that a task is done is kept: only a test that failed before counts as that', () => {
+  const k = [{ text: 'a', result: 'proved', how: 'npm test', before: 'failed' }, { text: 'b' }]
+  assert.deepEqual(proofOf(k, { result: 'passed', regressionProof: { result: 'proved' } }), { criteria: [{ text: 'a', result: 'proved', how: 'npm test' }], checked: 'passed', red: true })
+  assert.deepEqual(proofOf(k.slice(1), { result: 'quick', regressionProof: { result: 'skipped' } }), { checked: 'quick' })
+  assert.deepEqual(proofOf(undefined, null), {})
+})
+test('Solve opens the app with the words typed in and begins nothing itself', async () => {
+  const r = repo(APP)
+  const dir = mkdtempSync(join(tmpdir(), 'ai-kit-test-'))
+  const before = process.env.AI_KIT_DASHBOARD_APP
+  const program = (code) => { writeFileSync(join(dir, 'app.sh'), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${dir}/got"\nexit ${code}\n`, { mode: 0o755 }); process.env.AI_KIT_DASHBOARD_APP = join(dir, 'app.sh') }
+  try {
+    r.kit('install', '--with', 'intelligence')
+    r.merged()
+    await up([r.dir], async (s, port, key) => {
+      const [{ id }] = (await ask(port, 'GET', '/api/projects', key)).json()
+      const open = (text, more = key) => ask(port, 'POST', `/api/open?project=${id}`, { ...more, body: { text } })
+      program(0)
+      assert.equal((await open('x', {})).code, 401, 'without the key of the page')
+      assert.equal((await open('x', { ...key, origin: 'https://evil.example' })).code, 403)
+      for (const t of ['', '  ', 'x'.repeat(4001)]) assert.equal((await open(t)).code, 400)
+      assert.equal(existsSync(join(dir, 'got')), false, 'nothing was opened for any of them')
+      assert.equal((await open('Solve "a" & b\nnow; $(x)')).code, 200)
+      const got = readFileSync(join(dir, 'got'), 'utf8').trim().split('\n')
+      assert.equal(got.length, 1, 'one address, and no word of it reaches a shell')
+      const url = new URL(got[0])
+      assert.deepEqual([url.protocol, url.searchParams.get('folder'), url.searchParams.get('q')], ['claude:', realpathSync(r.dir), 'Solve "a" & b now; $(x)'])
+      program(1)
+      assert.equal((await open('x')).code, 502, 'the page then shows the sentence')
+      assert.equal(JSON.parse((await ask(port, 'GET', `/api/data?part=now&project=${id}`, key)).text).data.run, null, 'nothing began')
+    })
+    assert.match(linkTo('/a b', 'c&folder=/x'), /folder=%2Fa%20b&q=c%26folder%3D%2Fx$/)
+  } finally { if (before === undefined) delete process.env.AI_KIT_DASHBOARD_APP; else process.env.AI_KIT_DASHBOARD_APP = before; rmSync(dir, { recursive: true, force: true }); r.done() }
+})
+test('the sentence of Solve is taken for a yes to one entry, and for no merge, push or publishing', async () => {
+  const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
+  for (const [name, w] of Object.entries(WORDS)) {
+    const u = interpret(w.solveSay('Merge the two lists', 'a1b2c3d4'), { open: [] })
+    assert.deepEqual(u.yes, [], name)
+    for (const k of ['merge', 'publish']) assert.ok(u.not.includes(k), `${name} ${k}`)
+    assert.match(w.solveSay('x', 'a1b2c3d4'), /flow\.mjs begin a1b2c3d4/)
   }
 })
 test('of something finished the page says what was expected, what came of it, and never takes finished for worth it', () => using(APP, (r) => {
