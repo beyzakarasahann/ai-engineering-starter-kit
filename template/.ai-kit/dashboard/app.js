@@ -53,7 +53,7 @@ function meant() {
     h('p', {}, m.wishes.some((w) => w.changes) ? say.mayChange : say.mayRead, ' ', m.yes.length ? say.named(heavy(m.yes)) : say.notNamed, ' ', m.not.length > 0 && say.forbidden(heavy(m.not))),
     m.known.length > 0 && labelled(say.keepsInMind, m.known.join(' · ')),
     m.ask ? block(m.ask.why === 'which' ? say.askWhich : say.askWhat, m.ask.choice.length > 0 && h('div', { class: 'actions' }, m.ask.choice.map((x) => h('button', { type: 'button', onclick: () => understand(`${wish.goal.trim().replace(/[\s.!?]+$/, '')}: ${x}`, note) }, x))), h('div', { class: 'actions' }, change), note)
-      : [paste(say.pasteThis, asTyped()), h('p', { class: 'quiet' }, say.pasteWhy), change],
+      : m.wishes.every((w) => w.act === 'thanks') ? change : [paste(say.pasteThis, asTyped()), h('p', { class: 'quiet' }, say.pasteWhy), change],
   ]
 }
 function begin(d) {

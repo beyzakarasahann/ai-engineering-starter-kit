@@ -34,8 +34,19 @@ test('a prohibition is heard in other words too', () => {
   for (const [say, not] of [['no need to push', 'push'], ["I don't want you to push", 'push'], ['nothing should be published', 'publish'], ['ask me before you publish', 'publish'], ["finish it but don't merge", 'merge']]) assert.deepEqual(limitsIn(say).not, [not], say)
   assert.deepEqual(limitsIn('yayınlama tarihini göster').not, [])
 })
-test('thanks and displeasure begin no work, and a delay of two hours is no run', () => {
-  for (const say of ['thanks', 'perfect!', 'beğenmedim', "that's not what I meant"]) assert.equal(interpret(say, CASES.scenes.one).ask?.why, 'what', say)
+test('thanks begin nothing and need no question; what is said after them still counts', () => {
+  for (const say of ['thanks', 'Thank you so much!', 'perfect!', 'teşekkürler', 'tesekkur ederim', 'harika, sağ ol', 'eline sağlık']) for (const scene of Object.values(CASES.scenes)) {
+    const r = interpret(say, scene)
+    assert.deepEqual([r.objectives.map((o) => o.act), r.ask, r.yes, r.assumed], [['thanks'], null, [], []], say)
+  }
+  for (const [say, acts, yes = []] of [['thanks, now fix the login page', ['bug']], ['Thanks! Add a filter to the list.', ['build']], ['teşekkürler, arama çok yavaş', ['faster']], ['great, merge it', ['finish'], ['merge']], ['fix the footer. Thanks', ['bug']]]) {
+    const r = interpret(say, CASES.scenes.one)
+    assert.deepEqual([r.objectives.map((o) => o.act), r.yes], [acts, yes], say)
+  }
+  for (const say of ['nice buttons for the start page', 'a good search for orders', 'add a thank you page']) assert.notEqual(interpret(say, CASES.scenes.empty).objectives[0].act, 'thanks', say)
+})
+test('displeasure begins no work and asks what is meant, and a delay of two hours is no run', () => {
+  for (const say of ['beğenmedim', "I don't like it", "that's not what I meant"]) assert.equal(interpret(say, CASES.scenes.one).ask?.why, 'what', say)
   assert.equal(interpret('bitti mi', CASES.scenes.one).objectives[0].act, 'status')
   assert.notEqual(interpret('fix the 2 hour delay in the work queue', CASES.scenes.one).objectives[0].act, 'run')
 })

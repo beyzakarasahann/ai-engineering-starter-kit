@@ -87,7 +87,7 @@ const EMPTY = new Set('please lütfen just now şimdi thing things idea ideas fi
 const AT_WORK = ['faster', 'bug', 'look', 'simplify', 'build', 'remove']
 const CHANGES = [...AT_WORK, 'continue', 'finish', 'undo', 'run', 'agree']
 const NEEDS_THING = ['continue', 'finish', 'undo', 'remove', 'faster', 'bug', 'look', 'simplify', 'build']
-export const ACTS = ['continue', 'status', 'question', 'discover', 'run', 'bug', 'faster', 'look', 'simplify', 'decide', 'plan', 'build', 'finish', 'remember', 'undo', 'remove', 'agree', 'hold']
+export const ACTS = ['continue', 'status', 'question', 'discover', 'run', 'bug', 'faster', 'look', 'simplify', 'decide', 'plan', 'build', 'finish', 'remember', 'undo', 'remove', 'agree', 'hold', 'thanks']
 /** The kind of discover.mjs, for the record and the method of the work. */
 const KIND = { bug: 'bug', faster: 'performance', look: 'user experience', simplify: 'simplification', remove: 'simplification' }
 /** The skill that knows the way, where it is installed. */
@@ -122,11 +122,18 @@ export function limitsIn(text) {
   return { not: [...new Set(not)], rest: tidy(rest) }
 }
 const orders = (t) => !!order(t) || (/^make /i.test(bare(t)) && !!sign(t))
+const PRAISE = "(?:thanks?|thank you|thx|great|perfect|nice|good(?: job)?|cool|super|harika|mukemmel|tesekkur\\p{L}*|sag ?ol\\p{L}*|eline saglik|begendim|guzel olmus)(?:[\\s,.!]+(?:a lot|so much|very much|cok|ederim))*"
+/** Nothing but thanks: nothing begins, and nothing has to be asked. */
+const THANKS = new RegExp(`^${PRAISE}(?:[\\s,.!]+${PRAISE})*[\\s.!]*$`, 'iu')
+/** Thanks in front of something else, which is what counts. */
+const BEFORE = new RegExp(`^${PRAISE}\\s*(?:[,.!:]+\\s*(?:(?:but|now|ama|simdi)\\s+)?|\\s(?:but|ama)\\s+)(?=\\p{L})`, 'iu')
 /** Several wishes in one text. "and" and a comma separate only two orders: "the login and signup pages" is one thing. */
 export function pieces(text) {
   const strong = text.split(/(?<=[.!?;\n])\s+|;\s*|\s*,?\s+(?:and then|then|after that)\s+|,\s*(?:sonra|ard[ıi]ndan|ayr[ıi]ca|also)\s+/iu).map((t) => t.trim()).filter((t) => /\p{L}/u.test(t))
   const out = []
   for (let s of strong) {
+    if (THANKS.test(plain(s))) { if (strong.every((x) => THANKS.test(plain(x))) && !out.length) out.push({ say: s, act: 'thanks' }); continue }
+    s = s.slice(BEFORE.exec(plain(s))?.[0].length ?? 0)
     // "Yes, and add a link" answers and asks; "yes, bring them in" only answers.
     const answer = ANSWER.exec(plain(s))
     const after = answer ? s.slice(answer[0].length) : ''
@@ -184,7 +191,7 @@ export function refer(piece, act, scene) {
   return past.length === 1 && act !== 'remove' ? { ...none, found: past[0] } : { ...none, choice: past }
 }
 
-const REACTION = /^(?:thanks?|thank you|thx|great|perfect|nice|good(?: job)?|cool|super|harika|mukemmel|tesekkur\p{L}*|sag ?ol\p{L}*|eline saglik|begen(?:dim|medim)|guzel olmus|i (?:do not|don't) like (?:it|this|that)|that'?s not what i (?:meant|wanted)|not what i meant|bunu demedim|oyle degil)(?:[\s,.!]+(?:a lot|so much|very much|cok|ederim|great|perfect))*[.!]*$/iu
+const REACTION = /^(?:begenmedim|i (?:do not|don't) like (?:it|this|that)|that'?s not what i (?:meant|wanted)|not what i meant|bunu demedim|oyle degil)(?:[\s,.!]+(?:a lot|so much|very much|cok|ederim|great|perfect))*[.!]*$/iu
 const FIXED = /^"(.+?)" means (\w+)/
 /** Corrections the owner made in their own words. They choose between ways of working, never what needs a yes. */
 const learned = (piece, prefs) => prefs.filter((l) => l.kind === 'preference').flatMap((l) => {
@@ -210,7 +217,7 @@ export function interpret(text, scene = {}) {
     // Only what the words themselves say is a yes. It is read before anything learned is applied.
     if (['finish', 'remove', 'undo'].includes(p.act) && !EACH_TIME.test(plain(p.say))) for (const [name, re] of Object.entries(NAMED)) if (re.test(plain(bare(p.say))) && !not.includes(name)) yes.push(name)
     if (p.act === 'undo') yes.push('delete')
-    const heavy = ['finish', 'undo', 'remove', 'run', 'agree', 'hold'].includes(p.act)
+    const heavy = ['finish', 'undo', 'remove', 'run', 'agree', 'hold', 'thanks'].includes(p.act)
     const use = heavy ? null : taught.find((t) => t.heard)
     const act = use?.act ?? p.act ?? 'build'
     const r = refer(p.say, act, scene)
@@ -218,7 +225,7 @@ export function interpret(text, scene = {}) {
       // Going on with the wrong thing costs a little; deleting or publishing it does not come back.
       if (r.choice.length && !r.unknown && !['finish', 'undo', 'remove'].includes(act) && fewer(prefs)) { r.found = r.choice[0]; assumed.push('latest') } else ask ??= { why: r.choice.length ? 'which' : 'what', act, choice: r.choice.slice(0, 4).map(({ id, title }) => ({ id, title })) }
     }
-    // "Thanks" and "I don't like it" ask for nothing that could begin.
+    // "I don't like it" names nothing that could begin.
     if (!p.act && !use && REACTION.test(plain(bare(p.say)))) ask ??= { why: 'what', act: null, choice: [] }
     if (!p.act && !use) assumed.push('act')
     return { say: p.say, act, sure: !!(p.act || use), refers: r.found, ...(use ? { learned: use.id } : {}), ...(!use && taught.length && !heavy ? { maybe: taught[0].act } : {}) }
@@ -263,6 +270,7 @@ export function wayOf(o, cwd = ROOT) {
   const begin = o.refers?.from === 'open' ? `go on in "${o.refers.title}"${o.refers.next ? `: ${o.refers.next}` : ''}` : `node .ai-kit/flow.mjs begin ${o.refers?.from === 'idea' ? o.refers.id : `${quoted(o.say)}${KIND[o.act] ? ` --kind "${KIND[o.act]}"` : ''} --files <those it is about>`}`
   switch (o.act) {
     case 'agree': return 'do exactly what you asked about last, and nothing beyond it. Without such a question: ask'
+    case 'thanks': return 'nothing to begin and nothing to ask; answer in a few words'
     case 'hold': return 'stop and leave everything as it is. A piece of work that ends with this: flow.mjs drop --why; an idea put off: discover.mjs defer <id> --why'
     case 'continue': return o.refers ? o.refers.from === 'open' ? o.refers.next ?? 'node .ai-kit/flow.mjs' : begin : 'node .ai-kit/flow.mjs'
     case 'status': return 'node .ai-kit/flow.mjs, then answer in two or three sentences'
@@ -294,6 +302,7 @@ export function understand(text, { cwd = ROOT, c = config(), places = true } = {
 
 const WHY = { what: 'nothing in the records says what this is about', which: 'it fits more than one thing' }
 export function tell(u) {
+  if (u.objectives.length && u.objectives.every((o) => o.act === 'thanks')) return `thanks: ${u.objectives[0].way}`
   const many = u.objectives.length > 1
   return [
     ...u.objectives.flatMap((o, i) => [
