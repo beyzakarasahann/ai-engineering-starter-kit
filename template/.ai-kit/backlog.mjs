@@ -165,7 +165,57 @@ export const isLarge = (x) => !!x.idea && large(x.idea, TYPES[x.kind]?.adds)
 /** What somebody thought of and dropped again: {title, type, dropped, why}. @returns why it cannot be kept like this, or null. */
 export const badDrop = (x) => (!text(x.title) || !Object.hasOwn(TYPES, x.type) ? 'title and type are needed' : !REASONS.includes(x.dropped) ? `dropped: one of ${REASONS.join(', ')}` : !text(x.why) ? 'why: in one sentence, with what you saw' : null)
 
-export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {} } }
+export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {}, came: kept.came ?? {} } }
+/* ---------- What came of it ---------- */
+// Finished and tested says that something was built. Whether it was worth building is seen later, by using it.
+
+const CAME = { yes: 1, partly: 0.5, no: 0 }
+/** What the choice got wrong, and the question that would have shown it before. */
+export const MISJUDGED = {
+  'wrong problem': 'What did the people concerned do about it so far? A problem nobody works around is rarely one.',
+  'nobody used it': 'Who will meet it on the way they go anyway, without being told?',
+  'cost too much': 'Which half of it would have given most of the gain?',
+  'better way existed': 'What was there already that could have carried it, and was it looked at?',
+  'only technical': 'What does anybody outside the code notice of it?',
+  'made it harder': 'What has to be known, kept up or explained from now on because of it?',
+}
+const later = (day, days) => new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10)
+/** Finished improvements that promised something and of which nobody has said what came of it. due: long enough ago to know. */
+export function unanswered(kept, today = new Date().toISOString().slice(0, 10), wait = 14) {
+  return Object.entries(kept.decisions).filter(([id, d]) => d.state === 'done' && d.at && text(kept.ideas[id]?.success) && !Object.hasOwn(CAME, kept.came[id]?.is)).map(([id, d]) => {
+    const on = kept.came[id]?.again ?? later(d.at.slice(0, 10), wait)
+    return { id, title: d.title, success: kept.ideas[id].success, done: d.at.slice(0, 10), on, due: on <= today }
+  }).sort((a, b) => (a.on < b.on ? -1 : 1))
+}
+/** Keeps an answer. It needs what was seen, and a "no" what was misjudged: that is what the next choice can use. */
+export function answerWorth(kept, id, { is, saw, misjudged, again }, now = new Date().toISOString()) {
+  const d = kept.decisions[id]
+  if (d?.state !== 'done') throw new Error(`${id ?? ''} is no finished entry: worth`)
+  if (is === 'later') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(again ?? '') || Number.isNaN(Date.parse(again)) || again <= now.slice(0, 10)) throw new Error('--again: the day to ask again, such as 2030-01-31')
+    kept.came[id] = { ...kept.came[id], again }
+    return kept.came[id]
+  }
+  if (!Object.hasOwn(CAME, is)) throw new Error('worth <id> yes | partly | no | later')
+  if (!text(saw)) throw new Error('--saw: what was seen in use that shows it. That it was built and passes its tests is not that')
+  if (misjudged !== undefined && !Object.hasOwn(MISJUDGED, misjudged)) throw new Error(`--misjudged: one of ${Object.keys(MISJUDGED).join(', ')}`)
+  if (is === 'no' && !misjudged) throw new Error(`--misjudged: what the choice got wrong, one of ${Object.keys(MISJUDGED).join(', ')}`)
+  kept.came[id] = { is, saw: saw.trim().slice(0, 300), ...(misjudged ? { misjudged } : {}), kind: d.kind, title: d.title, at: now }
+  return kept.came[id]
+}
+const answered = (kept) => Object.values(kept.came).filter((x) => Object.hasOwn(CAME, x.is))
+/** How often work of this kind was worth it: 0.7 to 1.3, 1 without answers. One answer moves it a little. */
+export function delivered(kind, kept) {
+  const all = answered(kept).filter((x) => x.kind === kind)
+  return 0.7 + 0.6 * ((all.reduce((n, x) => n + CAME[x.is], 0) + 1) / (all.length + 2))
+}
+/** What earlier choices got wrong, the most frequent first, with the question to ask this time. */
+export function misjudgements(kept) {
+  const by = new Map()
+  for (const x of answered(kept)) if (x.misjudged) by.set(x.misjudged, [...(by.get(x.misjudged) ?? []), x.title])
+  return [...by].sort((a, b) => b[1].length - a[1].length).map(([what, titles]) => ({ what, times: titles.length, last: titles.at(-1), ask: MISJUDGED[what] }))
+}
+
 /** What an answer means today: what was put off comes back when its day has come, without the yes it may have had. */
 export const stateOf = (d, today = new Date().toISOString().slice(0, 10)) => (d?.state === 'deferred' && d.until && d.until <= today ? undefined : d?.state)
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */

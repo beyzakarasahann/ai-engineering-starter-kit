@@ -123,7 +123,10 @@ test('what never ends is stopped with all it started', { skip: process.platform 
   const mark = `never-${process.pid}`
   r.write(`${mark}.cjs`, 'for (;;) {}')
   assert.equal(runCheck(`cd . && node ${mark}.cjs && true`, { cwd: r.dir, minutes: 0.02, alone: true }).ok, false)
-  assert.equal(spawnSync('pgrep', ['-f', `${mark}.cjs`], { encoding: 'utf8' }).stdout.trim(), '')
+  // It was told to end; how soon it is gone from the list of processes depends on how busy the computer is.
+  const running = () => spawnSync('pgrep', ['-f', `${mark}.cjs`], { encoding: 'utf8' }).stdout.trim()
+  for (let i = 0; i < 50 && running(); i++) spawnSync('sleep', ['0.1'])
+  assert.equal(running(), '')
 }))
 test('stopped from outside, it leaves nothing running', { skip: process.platform === 'win32' }, async () => {
   const mark = `orphan-${process.pid}`

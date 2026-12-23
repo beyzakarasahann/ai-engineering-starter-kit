@@ -31,20 +31,6 @@ export const complexity = (text) => (text.match(BRANCH) ?? []).length
 const CLOSE = 5
 /** Does this file load the other one in the open? Then nobody is surprised that they change together. */
 const names = (text, other) => { const stem = other.split('/').pop().replace(/\.\w+$/, ''); return text.split('\n').some((l) => /^\s*(import|export|from|use|using|require|include|#include|@import|const|let|var)\b/.test(l) && new RegExp(`(^|[/."'\\s])${stem.replace(/[^\w]/g, '\\$&')}(\\.\\w+)?["';\\s)]*(\\)|;|$|\\s)`).test(l)) }
-// At the margin only: an indented const is a variable.
-const DEFINES = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|def|fn|func|interface|type)\s+([\w$]+)/
-/** Where repairs of one file met: the definition that most of them changed, or null when they are scattered. diff: "git show -U0" with \x01 before each commit. */
-export function meeting(diff) {
-  const by = new Map()
-  for (const [i, part] of diff.split('\x01').entries()) {
-    const seen = new Set()
-    // git names the line above the change; a change that begins with a definition is about that one.
-    for (const m of part.matchAll(/^@@[^@]*@@ ?(.*)\n[-+](.*)/gm)) { const name = DEFINES.exec(m[2])?.[1] ?? DEFINES.exec(m[1])?.[1]; if (name) seen.add(name) }
-    for (const name of seen) by.set(name, (by.get(name) ?? new Set()).add(i))
-  }
-  const [best] = [...by].map(([name, s]) => ({ name, times: s.size })).sort((a, b) => b.times - a.times)
-  return best?.times >= 3 ? best : null
-}
 export function quality(repo, commits, { c = config() } = {}) {
   const product = new Set(repo.paths.filter((p) => SOURCE.test(p) && isCode(p, c) && !isTest(p, c) && !matches(p, ['.ai-kit/**', '.claude/**'])))
   const tests = repo.paths.filter((p) => isTest(p, c) && SOURCE.test(p))

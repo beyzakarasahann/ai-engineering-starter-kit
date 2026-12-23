@@ -36,7 +36,7 @@ test('guard: irreversible commands ask the owner', () => {
 test('guard: ordinary work is not interrupted', () => {
   for (const line of [
     'git commit -m "docs: never run git push origin main or rm -rf /"', "git commit -F - <<'EOF'\nfix: git reset --hard is blocked\nEOF", 'git push -u origin fix/main-menu', 'git push', 'git switch -c x', 'git branch -d merged',
-    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm -rf dist 2>/dev/null', 'rm a.txt', 'node .ai-kit/run.mjs npm test', 'git log > run.mjs', 'node .ai-kit/run.mjs', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
+    'rm -rf dist node_modules', 'rm -rf ./dist/a', 'rm -rf dist 2>/dev/null', 'rm a.txt', 'node .ai-kit/run.mjs npm test', 'git log > run.mjs', 'git config --get core.hooksPath', 'node .ai-kit/run.mjs', 'npm test 2>&1 | tail -5', 'grep -rn "DROP TABLE" src', 'docker compose down', 'psql $URL -c "select 1"', 'gh pr view 5', 'gh release list', 'ls .git/ai-kit-receipts/', 'git config core.hooksPath .ai-kit/githooks',
   ]) assert.equal(decision(line), 'allow', line)
 })
 test('guard: from a main branch, a bare push is a push to it; the branches are a setting', () => {

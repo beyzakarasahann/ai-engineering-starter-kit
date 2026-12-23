@@ -90,7 +90,7 @@ Each script explains its commands in its first lines.
 | Script | Use |
 |---|---|
 | `flow.mjs` | the way through all of these for one piece of work: `begin`, `draft`, `failed`, `done`, `drop`; without a command, what is open here and the one next step |
-| `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`, `defer`, `prefer`; `backlog`; `export` and `import <file>` carry it to another clone, without its yes. `perspectives.mjs` and `backlog.mjs` are its parts |
+| `discover.mjs` | `look`: what the project is and from which sides to look at it; `propose`: checks ideas and adds them; ranked list; `prompt <id>` and `next` write the task; `accept`, `done`, `dismiss`, `defer`, `prefer`; `worth`: what came of finished improvements, asked again after two weeks, by the next look; `backlog`; `export` and `import <file>` carry it to another clone, without its yes. `perspectives.mjs` and `backlog.mjs` are its parts |
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |

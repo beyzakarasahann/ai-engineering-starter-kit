@@ -72,7 +72,7 @@ export function skillsFor(f, level, root = ROOT, c = config()) {
     const s = all.find((x) => x.name === name) ?? (more.trial ? { name, text: more.text } : null)
     if (s && !found.some((x) => x.name === name)) found.push({ name, why, weight, part: PART[name] ?? 'how', text: s.text, ...more })
   }
-  const puzzling = f.failures >= 2 || (['repeated failure', 'repaired again and again', 'unstable check'].includes(f.kind) && level !== 'direct')
+  const puzzling = f.failures >= 2 || (['repeated failure', 'unstable check'].includes(f.kind) && level !== 'direct')
   for (const x of evolved(root)) {
     const why = applies(x.applies, f)
     if (!why || /:/.test(x.name) || x.kind === 'improve agent') continue

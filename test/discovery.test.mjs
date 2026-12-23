@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { test } from 'node:test'
-import { admit, gradeOf, refusals, stateOf, twin, untrue, worth } from '../template/.ai-kit/backlog.mjs'
+import { admit, answerWorth, delivered, gradeOf, misjudgements, refusals, stateOf, twin, unanswered, untrue, worth } from '../template/.ai-kit/backlog.mjs'
 import { choose, fromIdeas, prompt, rank, specification } from '../template/.ai-kit/discover.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
 import { leads, profile, select } from '../template/.ai-kit/perspectives.mjs'
@@ -212,14 +212,51 @@ test('installed: a false statement of the project is found, one of the kit itsel
   assert.match(out, /README\.md:1: src\/gone\.js/)
   assert.doesNotMatch(out, /false statement: \.ai-kit\//)
 }))
-test('installed: repairs that came back to one function are a finding and name it, scattered ones are none', () => using({ 'src/a.js': 'export function total(l) {\n  const x = 1\n  return l\n}\nexport function other(l) {\n  const y = 1\n  return l\n}\n', 'src/main.js': "import { total, other } from './a.js'\ntotal(other([]))\n" }, (r) => {
+test('installed: often repaired is no task, and a place where a look starts', () => using({ 'src/a.js': 'export const total = 0\n' }, (r) => {
   r.kit('install', '--with', 'intelligence')
   r.merged()
-  const repair = (from, to, n) => { r.write('src/a.js', r.read('src/a.js').replace(from, to)); r.commit(`fix: repair ${n}`) }
-  repair('x = 1', 'x = 2', 1)
-  repair('y = 1', 'y = 2', 2)
-  repair('x = 2', 'x = 3', 3)
+  for (const n of [1, 2, 3]) { r.write('src/a.js', `export const total = ${n}\n`); r.commit(`fix: repair ${n}`) }
   assert.doesNotMatch(r.node('.ai-kit/discover.mjs', ['--all']).out, /again and again/)
-  repair('x = 3', 'x = 4', 4)
-  assert.match(r.node('.ai-kit/discover.mjs', ['--all']).out, /src\/a\.js: 3 of 4 repairs changed total/)
+  assert.match(r.node('.ai-kit/discover.mjs', ['look', '--sides', 'reliability']).out, /repaired most: is there one cause behind it\?: src\/a\.js \(3 repairs\)/)
+}))
+test('was it worth it: asked when it can be known, answered with what was seen, and never by being finished', () => {
+  const kept = () => ({ decisions: { a: { state: 'done', kind: 'automation', title: 'A', at: '2030-01-01T10:00:00Z' }, b: { state: 'done', kind: 'bug', title: 'B', at: '2030-01-01T10:00:00Z' }, c: { state: 'accepted', kind: 'automation' } }, ideas: { a: { success: 'fewer calls' }, b: {}, c: { success: 'x' } }, came: {} })
+  const k = kept()
+  assert.deepEqual(unanswered(k, '2030-01-14').map((x) => [x.id, x.due]), [['a', false]], 'only what promised something, and not at once')
+  assert.equal(unanswered(k, '2030-01-15')[0].due, true)
+  assert.equal(delivered('automation', k), 1, 'finished is no success')
+  const say = (x, id = 'a') => answerWorth(k, id, x, '2030-01-15T00:00:00Z')
+  assert.throws(() => say({ is: 'yes' }), /--saw/)
+  assert.throws(() => say({ is: 'no', saw: 'nobody opened it' }), /--misjudged/)
+  assert.throws(() => say({ is: 'no', saw: 'x', misjudged: 'bad luck' }), /one of wrong problem/)
+  assert.throws(() => say({ is: 'great', saw: 'x' }), /yes \| partly/)
+  assert.throws(() => say({ is: 'yes', saw: 'x' }, 'c'), /no finished entry/)
+  for (const again of [undefined, 'soon', '2030-01-15', '2030-13-01']) assert.throws(() => say({ is: 'later', again }), /--again/)
+  say({ is: 'later', again: '2030-03-01' })
+  assert.deepEqual(unanswered(k, '2030-02-28').map((x) => x.due), [false])
+  assert.equal(delivered('automation', k), 1, 'put off is no answer')
+  say({ is: 'no', saw: 'nobody opened it in two weeks', misjudged: 'nobody used it' })
+  assert.deepEqual(unanswered(k, '2031-01-01'), [])
+  assert.ok(delivered('automation', k) < 1 && delivered('automation', k) >= 0.7)
+  assert.equal(delivered('bug', k), 1)
+  assert.deepEqual(misjudgements(k).map((x) => [x.what, x.times, x.last]), [['nobody used it', 1, 'A']])
+})
+test('was it worth it: the answer moves the order and lifts nothing over a limit', () => {
+  const x = (id, kind) => ({ id, kind, title: id, files: [], items: ['p'], idea: { ...IDEA, type: kind } })
+  const list = (is) => rank([x('a', 'automation')], { q: NONE, c: DEFAULTS, came: { z: { is, kind: 'automation', title: 'Z' }, y: { is, kind: 'automation', title: 'Y' } } })[0]
+  assert.ok(list('yes').score > list('partly').score && list('partly').score > list('no').score)
+  assert.equal(list('yes').plain, list('no').plain)
+})
+test('installed: a look asks first what came of the last work', () => using({ 'src/a.js': 'export const a = 1\n' }, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const keep = `import('${r.dir}/.ai-kit/state.mjs').then((m) => m.save('opportunities', { ideas: { abcdef01: { id: 'abcdef01', type: 'automation', title: 'Reminders', files: ['src/a.js'], evidence: [], success: 'fewer calls' } }, decisions: { abcdef01: { state: 'done', kind: 'automation', title: 'Reminders', at: '2020-01-01T00:00:00Z' } } }, '${r.dir}'))`
+  execFileSync('node', ['-e', keep], { cwd: r.dir })
+  const kit = (...args) => r.node('.ai-kit/discover.mjs', args)
+  assert.match(kit('worth').out, /abcdef01 {2}ASK NOW .*Reminders - promised: fewer calls/)
+  assert.match(kit('look').out, /# Look back first[\s\S]*abcdef01 Reminders/)
+  assert.match(kit().out, /1 finished improvement\(s\): nobody has said/)
+  assert.match(kit('worth', 'abcdef01', 'no', '--saw', 'nobody opened it', '--misjudged', 'nobody used it').out, /counts 90% of its worth.*Next time ask: Who will meet it/)
+  assert.doesNotMatch(kit('look').out, /Look back first/)
+  assert.match(kit('look').out, /# What earlier choices got wrong\n- nobody used it, 1 time/)
 }))

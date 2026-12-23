@@ -103,6 +103,7 @@ export function leads(repo, p, { q, findings = [] }) {
   for (const x of halfDone(p)) add('product', 'can be created only', x)
   for (const [path, text] of p.product) for (const m of text.matchAll(/\bCREATE TABLE (?:IF NOT EXISTS )?["`]?(\w+)|^model (\w+) \{|^class (\w+)\((?:Base|db\.Model|models\.Model)\)/gim)) add('innovation', 'is stored', `${m[1] ?? m[2] ?? m[3]} (${path})`)
   for (const x of q.coupled.filter((p) => p.hidden).slice(0, 4)) add('architecture', 'change together although far apart', `${x.a} + ${x.b} (${x.together} times)`)
+  for (const x of q.hot.filter((y) => y.repairs >= 3).sort((a, b) => b.repairs - a.repairs).slice(0, 3)) add('reliability', 'repaired most: is there one cause behind it?', `${x.path} (${x.repairs} repairs)`)
   for (const x of q.hot.slice(0, 4)) add('architecture', 'changes most', `${x.path} (${x.changes} changes, ${x.repairs} repairs)`)
   for (const x of q.hot.slice(0, 15).filter((y) => !y.tests.length).slice(0, 4)) add('reliability', 'changes often and no test names it', x.path)
   for (const f of findings) {

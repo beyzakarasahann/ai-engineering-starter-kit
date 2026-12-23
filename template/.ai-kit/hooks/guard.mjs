@@ -128,7 +128,7 @@ function judgeGit(args, branchOf, main, folders, elsewhere) {
   const has = (...flags) => rest.some((a) => flags.includes(a))
   const short = (letter) => rest.some((a) => /^-[a-zA-Z]+$/.test(a) && a.includes(letter))
   if ((sub === 'commit' || sub === 'push' || sub === 'merge') && (has('--no-verify') || (sub === 'commit' && short('n')))) return deny('Hooks must not be skipped. Fix what the hook reports.')
-  if (sub === 'config' && rest.some((a) => /core\.hookspath/i.test(a)) && !rest.includes('.ai-kit/githooks') && !has('--get')) return deny('The repository hooks stay on.')
+  if (sub === 'config' && rest.some((a) => /core\.hookspath/i.test(a)) && !rest.includes('.ai-kit/githooks') && !has('--get')) return deny('The repository hooks stay on. To read the setting: git config --get core.hooksPath')
   if (sub === 'push') {
     const refs = rest.filter((a) => !a.startsWith('-')).slice(1)
     if (refs.some((r) => main.includes(r.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, ''))) || has('--all', '--mirror')

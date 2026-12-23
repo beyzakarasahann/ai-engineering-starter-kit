@@ -31,7 +31,7 @@ export function understandingText({ known, open }) {
 /** when: what has to be known about a task (facts of reason.mjs). The first that fit are named, at most three. */
 const LENSES = [
   ['from the ground up', (f) => f.failures >= 2, 'Two ways failed. What must be true whatever is built, and which part of the present way is only habit? Build up from the first.'],
-  ['cause, not coincidence', (f) => ['bug', 'performance', 'reliability', 'repeated failure', 'unstable check', 'repaired again and again'].includes(f.kind) || f.failures === 1, 'What would you see if your cause were wrong? Look for exactly that before you repair.'],
+  ['cause, not coincidence', (f) => ['bug', 'performance', 'reliability', 'repeated failure', 'unstable check'].includes(f.kind) || f.failures === 1, 'What would you see if your cause were wrong? Look for exactly that before you repair.'],
   ['the way of a person', (f) => ['user experience', 'accessibility', 'incomplete workflow'].includes(f.kind), 'What did they do just before, what do they do next, and what can they not know here? Follow it to the end, not only on this screen.'],
   ['without it', (f) => f.adds || (f.impact >= 4 && f.effort >= 3), 'If this were never built, who would notice within a month? Which removal or better use of what exists gives most of it?'],
   ['the second consequence', (f) => f.users >= 4 || f.structural || ['medium', 'high'].includes(f.risk), 'What will those who rely on it do differently afterwards, and what does that change for the next one?'],

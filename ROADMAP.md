@@ -335,13 +335,22 @@ Older entries that wait for the measurements: model choice by kind of task, outp
 - More freedom never removes a gate: access, secrets, deletion, publishing, spending and merging stay behind the guard or the owner.
 - No paid service, dependency or background process without the owner's yes.
 
-## What the kit found when it was used on itself (pilot 1, prepared)
-Installed into its own repository with `--self`; the criteria are in `self/` on the branch of the pilot. Seen in the first hour, by using it:
-- It refused to be installed here. Repaired: `--self`.
-- "Improve this starter kit for 90 minutes" silently became a run that only looks: the words "starter kit" mean the kit itself in every other project. It has to say why it looks only.
-- The guard refuses `git config core.hooksPath`, which only reads. Of 432 commands really used while building the kit it would have stopped 28, several for words inside a file that was being written.
-- Ten of its eleven findings here are "repaired again and again" or "changed together". They are true and say nothing about what to do.
-- The copy it installs counts as repeated text of `template/`, so a run cannot begin. Open: the owner decides what the pilot is compared with.
-- `/autopilot` was one of several entries. Repaired: `/improve 3h`.
+## What the kit found when it was used on itself
+Installed into its own repository with `--self`; criteria, fixture and result are in `self/`, written before the run and closed to it. Pilot 1, 30 minutes allowed, 8 used, two tasks kept, no question to the owner:
 
-Next, in this order: the pilot; findings that name an action (21); why something was chosen, what was expected and what came of it (22); how many words a finished piece of work costs the owner; the comparison with other tools and the README for newcomers (23).
+| Criterion | Result |
+|---|---|
+| 1 The list of findings | **the same**: a reader who did not know the version found no entry worth an hour that also said what to do, in either |
+| 2 What every session pays | the same, 7044 characters |
+| 3 What stands in the way | the same: 28 of 432 real commands stopped |
+| 4 Nothing broke | the tests of the start pass against the end |
+| 5 The run | 2 tasks, 3 minutes each against 10 and 20 expected, 24176 tokens |
+
+So the first self-improvement improved nothing that was measured. What it showed was worth more, and is repaired since:
+- "Repaired again and again" and "changed together" were ten of eleven findings. Naming the function did not help, and once named the wrong one. They are no tasks any more, only places where a look starts.
+- "Later" was accepted as the benefit of a task, and nobody ever asked again: `discover.mjs worth`.
+- The best idea of the run was not taken, because 20 minutes were expected and 19 left, and it did not say so. It does now. That the expectation is far too high here is open: it needs more finished tasks.
+- It refused to be installed here: `--self`. `/autopilot` was one of several entries: `/improve 3h`.
+- A look at `core.hooksPath` was refused without naming the way that is allowed. The refusal names it now.
+
+Open: the guard stops commands for words inside a file that is being written.

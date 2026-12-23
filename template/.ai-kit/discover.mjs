@@ -10,21 +10,25 @@
 //   node .ai-kit/discover.mjs accept <id ...> | done <id> | dismiss <id> --why "..."
 //   node .ai-kit/discover.mjs defer <id> --why "..." [--until 2030-01-31] | prefer <id> high|normal|low
 //                                               not now; first or last among what is allowed
+//   node .ai-kit/discover.mjs worth             finished improvements of which nobody knows whether they were worth it
+//   node .ai-kit/discover.mjs worth <id> yes|partly|no --saw "what was seen in use" [--misjudged "wrong problem"]
+//                                               or: later --again 2030-01-31
 //   node .ai-kit/discover.mjs backlog           everything, also what was answered or is no longer true
 //   node .ai-kit/discover.mjs export | import <file|->  the backlog for another clone; a yes stays where it was given
-// Every answer moves later rankings: kinds that are dismissed sink, kinds that are accepted rise.
+// Every answer moves later rankings: kinds that are dismissed or brought nothing sink, the others rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, RISK, TYPES, admit, backlog, badDrop, basisOf, isLarge, locate, proof, untrue, worth, stateOf } from './backlog.mjs'
+import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, unanswered, untrue, worth, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
+import { redact } from './integrity.mjs'
 import { gather, proposals } from './learn.mjs'
 import { absorb, experienceWith } from './experience.mjs'
 import { BEFORE, REASONS, understanding, understandingText } from './judgement.mjs'
 import { leaning, lessons, line, relevant } from './memory.mjs'
 import { SIDES, commitsSince, leads, profile, select } from './perspectives.mjs'
-import { about, meeting, quality } from './quality.mjs'
+import { about, quality } from './quality.mjs'
 import { assess } from './reason.mjs'
 import { skillLines, wording } from './skills.mjs'
 import { cli, load, locked, log, options, ownersYes, readLog, save, shortId } from './state.mjs'
@@ -34,9 +38,7 @@ const KINDS = {
   'repeated failure': { side: 'reliability', value: 3, impact: 4, technical: 5, effort: 2, sure: 0.9, why: 'the same failure costs every task again', how: 'Find the shared cause and remove it, or make a check that fails earlier.', criteria: ['the cause is named with file:line', 'a check or test fails without the remedy and passes with it'] },
   'unstable check': { side: 'reliability', value: 3, impact: 4, technical: 5, effort: 2, sure: 0.9, why: 'nobody can trust a check that contradicts itself', how: 'Remove what it depends on besides the code: time, order, network, shared state.', criteria: ['what the check depended on is named', 'it passes 20 times in a row, also in another order'] },
   'repeated review finding': { side: 'reliability', value: 2, impact: 3, technical: 4, effort: 1, sure: 0.8, why: 'reviews find the same thing again', how: 'Write down what the findings share where the next change will meet it.', criteria: ['what the findings share is written as a lesson, rule or check'] },
-  'repaired again and again': { side: 'reliability', value: 3, impact: 4, technical: 4, effort: 3, sure: 0.6, why: 'several repairs suggest a cause nobody reached', how: 'Read the repairs together and repair the cause behind them.', criteria: ['each past repair is explained by the cause, or shown to be unrelated', 'a test covers the cause'] },
   'untested hotspot': { side: 'reliability', value: 2, impact: 4, technical: 4, effort: 2, sure: 0.7, why: 'it changes often and nothing would notice a mistake', how: 'Describe the present behaviour with tests, the risky paths first.', criteria: ['tests describe the present behaviour, including one edge case that was wrong before', 'breaking the code on purpose makes a test fail', 'no product code changed'] },
-  'hidden dependency': { side: 'architecture', value: 1, impact: 2, technical: 4, effort: 2, sure: 0.5, why: 'changing one and forgetting the other breaks something', how: 'Put the shared knowledge in one place, or make a test guard the pair.', criteria: ['the reason they change together is named', 'it is removed, or a test fails when only one changes'] },
   'skipped test': { side: 'reliability', value: 1, impact: 3, technical: 3, effort: 1, sure: 0.8, why: 'it looks like protection and is none', how: 'Make it run, or delete it.', criteria: ['the test runs and passes, or is deleted with the reason'] },
   duplicate: { side: 'simplification', upkeep: 'less', value: 1, impact: 2, technical: 3, effort: 2, sure: 0.7, why: 'a repair in one copy misses the other', how: 'Keep one, and use it in both places.', criteria: ['one place holds the logic, or the reason for two is written next to them', 'behaviour is unchanged: the existing tests pass untouched'] },
   'unused file': { side: 'simplification', upkeep: 'less', value: 1, impact: 2, technical: 2, effort: 1, sure: 0.6, why: 'it is read, maintained and migrated for nothing', how: 'Delete it.', criteria: ['a search for dynamic use (strings, configuration, framework conventions) found none, and is reported', 'the file is gone and all checks pass'] },
@@ -56,7 +58,7 @@ export const METHOD = {
   measure: 'Measure first with a command that can be repeated, and again afterwards with the same one. Without a clear gain, take the change back and report that.',
   keep: 'Behaviour stays the same. The existing tests pass untouched; where none cover it, write them first and commit them separately.',
 }
-export const methodOf = (kind) => ({ bug: 'bug', performance: 'measure', 'user experience': 'show', accessibility: 'show', simplification: 'keep', architecture: 'keep', maintainability: 'keep', duplicate: 'keep', 'unused file': 'keep', 'unused definition': 'keep', 'unused dependency': 'keep', 'hidden dependency': 'keep' })[kind] ?? (TYPES[kind]?.adds || kind === 'incomplete workflow' ? 'add' : null)
+export const methodOf = (kind) => ({ bug: 'bug', performance: 'measure', 'user experience': 'show', accessibility: 'show', simplification: 'keep', architecture: 'keep', maintainability: 'keep', duplicate: 'keep', 'unused file': 'keep', 'unused definition': 'keep', 'unused dependency': 'keep' })[kind] ?? (TYPES[kind]?.adds || kind === 'incomplete workflow' ? 'add' : null)
 /** 1 to 5: how it was rated, or what its kind usually takes. */
 export const effortOf = (x) => (x.idea ?? x.rated ?? KINDS[x.kind])?.effort ?? x.effort ?? 2
 export const sideOf = (kind) => KINDS[kind]?.side ?? TYPES[kind]?.side ?? null
@@ -76,7 +78,6 @@ export function candidates({ findings, q, repeated, stale, falseStatements }) {
   }
   for (const p of repeated) add(p.kind, p.files, p.what, `${p.evidence}; ${p.proposal}`)
   for (const x of q.hot.slice(0, 15).filter((y) => !y.tests.length)) add('untested hotspot', [x.path], `${x.path}: ${x.changes} changes, ${x.repairs} repairs, ${x.complexity} branches, and no test names it`)
-  for (const p of q.coupled.filter((x) => x.hidden).slice(0, 5)) add('hidden dependency', [p.a, p.b], `${p.a} and ${p.b} changed together ${p.together} times (${Math.round(p.share * 100)}%), and neither loads the other`)
   for (const s of stale) add('stale lesson', [], s)
   for (const s of falseStatements) add('false statement', [], s)
   return [...out.values()].map((x) => ({ ...x, title: `${capital(x.kind)}: ${x.files.join(', ') || x.items[0].slice(0, 100)}` }))
@@ -97,7 +98,7 @@ export const trustSide = (side, decisions) => agreed(Object.values(decisions).fi
 /** plain: without what the owner said about more or less of it. That moves the order, and lifts nothing over a limit. */
 const scores = (x, how, lean) => ({ score: worth(x, { ...how, trust: how.trust * lean }), plain: worth(x, how) })
 const WANTED = { high: 1, low: -1 }
-export function rank(list, { q, decisions = {}, known = [], c = config(), wanted = {} }) {
+export function rank(list, { q, decisions = {}, known = [], c = config(), wanted = {}, came = {} }) {
   const place = new Map(q.hot.map((x, i) => [x.path, i]))
   const ranked = list.filter((x) => !['dismissed', 'done'].includes(decisions[x.id]?.state)).map((x) => {
     const k = KINDS[x.kind]
@@ -109,7 +110,7 @@ export function rank(list, { q, decisions = {}, known = [], c = config(), wanted
     const risk = x.idea && RISK[x.idea.risk] > RISK[found] ? x.idea.risk : found
     const type = TYPES[x.kind]
     const factors = x.idea ? { ...x.idea, sure: proof(x.idea) * (basisOf(x.idea) === 'speculative' ? 0.5 : 1), aligned: !!x.idea.goal, upkeep: type.adds ? 'more' : x.kind === 'simplification' ? 'less' : null } : { ...k, aligned: true }
-    return { ...x, side: sideOf(x.kind), risk, state: stateOf(decisions[x.id]), because: stateOf(decisions[x.id]) && decisions[x.id].why, ...(WANTED[wanted[x.id]] ? { wanted: wanted[x.id] } : {}), ...(factors.sure !== undefined ? { sure: factors.sure } : {}), ...scores({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }, leaning(known, x)) }
+    return { ...x, side: sideOf(x.kind), risk, state: stateOf(decisions[x.id]), because: stateOf(decisions[x.id]) && decisions[x.id].why, ...(WANTED[wanted[x.id]] ? { wanted: wanted[x.id] } : {}), ...(factors.sure !== undefined ? { sure: factors.sure } : {}), ...scores({ ...factors, risk }, { weights: c.discovery.weights, trust: trust(x.kind, decisions), warm, size }, leaning(known, x) * delivered(x.kind, { came })) }
     // What the owner wants first or last. It moves the order and lifts nothing over a limit.
   }).sort((a, b) => (WANTED[b.wanted] ?? 0) - (WANTED[a.wanted] ?? 0) || b.score - a.score || RISK[a.risk] - RISK[b.risk])
   // Building on something that should go first is work done twice.
@@ -132,7 +133,7 @@ export function factsOf(x, { repo = null, c = config(), known = [] }) {
   const criteria = x.idea?.criteria ?? []
   return {
     task: x.id, kind: x.kind, title: x.title, problem: x.idea?.problem ?? '', files: x.files, risk: x.risk, effort: rated.effort, impact: rated.impact,
-    requirements: x.idea?.requirements.length ?? 0, adds: !!TYPES[x.kind]?.adds, structural: ['architecture', 'hidden dependency'].includes(x.kind),
+    requirements: x.idea?.requirements.length ?? 0, adds: !!TYPES[x.kind]?.adds, structural: x.kind === 'architecture',
     users: repo ? new Set(x.files.filter((f) => !f.startsWith('new:')).slice(0, 6).flatMap((f) => users(f, repo, c))).size : 0,
     ...(x.idea ? { proof: proof(x.idea), unproved: !criteria.some((k) => k.check) } : { proof: rated.sure }), failures: failuresAt(x).length,
     ...experienceWith(x), learned: relevant(known.filter((l) => l.skill), { kind: x.kind, c }),
@@ -252,15 +253,11 @@ export function survey({ repo = tree(), c = config(), until } = {}) {
   const outdated = open.flatMap((x) => { const why = untrue(x.idea, repo, c); return why.length ? [{ ...x, outdated: why }] : [] })
   const current = open.filter((x) => !outdated.some((y) => y.id === x.id))
   // The kit's own documents name files that a project can do without. docs.mjs, the gate, still reads them.
-  // That a file was repaired often is no task. A function that several repairs came back to is one.
-  const repeated = proposals(data).flatMap((p) => {
-    if (p.kind !== 'repaired again and again' || !p.files.length) return [p]
-    const shas = data.commits.filter((x) => x.repair && x.files.includes(p.files[0])).map((x) => x.commit)
-    const at = meeting(git(['show', '-U0', '--format=%x01', ...shas, '--', p.files[0]], { allowFail: true }))
-    return at && at.times * 2 >= shas.length ? [{ ...p, what: `${p.files[0]}: ${at.times} of ${shas.length} repairs changed ${at.name}` }] : []
-  })
+  // That a file was repaired often, or changes together with another, is no task: it says nothing about what to do.
+  // A look starts there (perspectives.mjs), and what it finds there is one.
+  const repeated = proposals(data).filter((p) => p.kind !== 'repaired again and again')
   const found = candidates({ findings, q, repeated, stale, falseStatements: wrong(repo, undefined, c).filter((said) => !said.startsWith('.ai-kit/')) })
-  return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c, wanted: kept.wanted }), q, known, repo, c, findings, outdated, ...kept }
+  return { list: rank([...found, ...current], { q, decisions: kept.decisions, known, c, wanted: kept.wanted, came: kept.came }), q, known, repo, c, findings, outdated, ...kept }
 }
 /** Everything that was ever on the list, in the form that new entries are compared with. */
 const everything = (s) => {
@@ -368,6 +365,14 @@ export function look(s, only = []) {
       part('Rejected', answered.filter((x) => x.state === 'dismissed').map(show)), part('Done', answered.filter((x) => x.state === 'done').map(show)),
       part('On the list', answered.filter((x) => !['dismissed', 'done'].includes(x.state)).slice(0, 25).map(show)),
     ].filter(Boolean).join('\n') || 'nothing yet'}`,
+    ...(() => {
+      const ask = unanswered(s).filter((x) => x.due).slice(0, 3)
+      const wrong = misjudgements(s).slice(0, 3)
+      return [
+        ask.length ? `# Look back first\nThese were built because they promised something. Find out from the product, its data or its records whether it came true, and say so: \`node .ai-kit/discover.mjs worth <id> yes|partly|no --saw "..."\`. If only the owner can know, put the question in your report and take "later --again <day>".\n${bullets(ask.map((x) => `${x.id} ${x.title} (${x.done}) - promised: ${x.success}`))}` : '',
+        wrong.length ? `# What earlier choices got wrong\n${bullets(wrong.map((x) => `${x.what}, ${x.times} time(s), last: ${x.last}. Ask this time: ${x.ask}`))}` : '',
+      ]
+    })(),
     `# Before you hand in\nCompare every idea with doing nothing, and with taking something away. One thing that changes how people work is worth more than five small ones. "nothing", "success" and "mustNot" are needed for what adds something or takes effort 3 and more. What you considered and dropped, hand in as well, so that nobody thinks of it again: {"title", "type", "dropped": "${REASONS.join(' | ')}", "why"}.`,
     `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project. Take the principle, not the product. What you found goes into "outside": [{"text", "is": "verified | inferred | idea | market guess", "source": "https://..."}].' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
@@ -394,6 +399,15 @@ if (isMain(import.meta.url)) cli((argv) => {
     if (command === 'accept') for (const x of ids) ownersYes('discover', 'accept', x)
     for (const x of ids) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed', defer: 'deferred' }[command], o.why, [...s.list, ...s.outdated], undefined, o.until)
     return `${o._.slice(1).join(', ')}: ${command}`
+  }
+  if (command === 'worth') {
+    if (!id) {
+      const list = unanswered(s)
+      return [...list.map((x) => `${x.id}  ${x.due ? 'ASK NOW   ' : x.on}  ${x.title} - promised: ${x.success}`), ...Object.entries(s.came).filter(([, x]) => x.is).map(([key, x]) => `${key}  ${x.is.padEnd(10)}  ${x.title}: ${x.saw}${x.misjudged ? ` (${x.misjudged})` : ''}`)].join('\n') || 'nothing finished here has promised anything yet'
+    }
+    const said = locked('opportunities', ROOT, () => { const kept = backlog(); const x = answerWorth(kept, id, { is: o._[2], saw: o.saw && redact(o.saw), misjudged: o.misjudged, again: o.again }); save('opportunities', kept); return x })
+    log('opportunities', { id, came: said.is ?? 'later', ...(said.misjudged ? { misjudged: said.misjudged } : {}) })
+    return said.is ? `${id}: ${said.is}. Work of this kind now counts ${Math.round(delivered(said.kind, backlog()) * 100)}% of its worth in the order${said.misjudged ? `. Next time ask: ${MISJUDGED[said.misjudged]}` : ''}` : `${id}: asked again on ${said.again}`
   }
   if (command === 'look') return look(s, sides(o.sides))
   if (command === 'propose') {
@@ -443,7 +457,7 @@ if (isMain(import.meta.url)) cli((argv) => {
     ...s.list.map(row), ...s.outdated.map((x) => `${x.id}    -  NO LONGER TRUE  ${x.title}: ${x.outdated[0]}`),
     ...Object.entries(s.decisions).filter(([, d]) => ['dismissed', 'done'].includes(d.state)).map(([key, d]) => `${key}    -  ${d.state} ${d.at?.slice(0, 10) ?? ''}  ${d.title ?? d.kind}${d.why ? ` - ${d.why}` : ''}`),
   ].join('\n') || 'empty'
-  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, defer, prefer, backlog, export, import')
+  if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, defer, prefer, worth, backlog, export, import')
   if (o.json) return JSON.stringify(s.list, null, 1)
   const shown = o.all ? s.list : top(s.list)
   const answered = Object.values(s.decisions).filter((d) => !['run', 'look'].includes(d.by) && !['blocked', 'deferred'].includes(d.state))
@@ -451,6 +465,7 @@ if (isMain(import.meta.url)) cli((argv) => {
     ...shown.map(row),
     s.list.length > shown.length ? `... ${s.list.length - shown.length} more with --all` : '',
     s.outdated.length ? `${s.outdated.length} no longer true: backlog` : '',
+    (() => { const n = unanswered(s).filter((x) => x.due).length; return n ? `${n} finished improvement(s): nobody has said whether they were worth it: worth` : '' })(),
     answered.length ? `answers so far: ${answered.filter((d) => d.state !== 'dismissed').length} of ${answered.length} accepted` : '',
   ].filter(Boolean).join('\n') || 'nothing stands out'
 })

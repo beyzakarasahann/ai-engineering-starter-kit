@@ -266,7 +266,7 @@ test('installed: discovery looks, changes nothing and ends; the hooks hold the r
   assert.match(stop(), /"block".*The run is not finished/)
   assert.equal(stop(), '', 'nothing happened since')
   propose([idea(0)])
-  assert.match(pilot('next').out, /DISCOVER: the last look/)
+  assert.match(pilot('next').out, /DISCOVER: the last look[\s\S]*The best open entry was not taken: \w{8} Polite alpha the mode is discovery/)
   // A new session asks again without having looked: the look is repeated, and not for ever.
   assert.match(pilot('next').out, /DISCOVER: nothing was handed in for this look yet/)
   assert.match(pilot('next').out, /here it is again/)

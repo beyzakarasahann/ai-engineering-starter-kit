@@ -1,0 +1,7 @@
+{
+ "name": "shelf",
+ "type": "module",
+ "scripts": {
+  "test": "node --test"
+ }
+}
