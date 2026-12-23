@@ -252,25 +252,35 @@ test('what was solved shows its proof, and what has none says so', () => using(A
   commit('feat: something new', { 'src/b.js': '1\n' })
   const known = commit('fix: known to a task', { 'src/a.js': 'export const a = 4\n', 'test/b.test.js': "it('works', () => {})\n" })
   commit('chore: tidy', { 'test/b.test.js': "it('works well', () => {})\n" })
+  // Taken back, taken back and brought again, and given up: only the second is solved.
+  const undo = (id) => { r.run('revert', '--no-edit', id); return r.run('rev-parse', 'HEAD').trim() }
+  undo(commit('fix: taken back', { 'src/c.js': '1\n', 'test/c.test.js': "test('c', () => {})\n" }))
+  undo(undo(commit('fix: brought again', { 'src/d.js': '1\n', 'test/ö.test.js': "test('d', () => {})\n" })))
+  const given = commit('fix: given up', { 'src/e.js': '1\n' })
+  const back = commit('feat: of a task', { 'src/f.js': '1\n' }); undo(back)
   const task = (id, more) => log('attempts', { id, title: id, kind: 'bug', state: 'done', minutes: 1, tries: [{ did: 'x' }], files: [], ...more }, r.dir)
   task('t-known', { commits: [known] })
+  task('t-quick', { checked: 'quick' })
+  task('t-full', { checked: 'passed' })
   task('t-red', { red: true, checked: 'passed' })
   task('t-said', { criteria: [{ text: 'looks right', result: 'seen by the agent', how: 'looked' }], useful: { seen: false, text: 'later' }, came: null })
   task('t-worse', { measured: { goal: 'ms', from: 5, to: 9, gain: false } })
   task('t-gone', { commits: ['0123456789abcdef0123456789abcdef01234567'] })
-  log('attempts', { id: 't-no', title: 'no', kind: 'bug', state: 'blocked', minutes: 1, tries: [], files: [] }, r.dir)
+  log('attempts', { id: 't-no', title: 'no', kind: 'bug', state: 'blocked', minutes: 1, tries: [], files: [], commits: [given] }, r.dir)
+  task('t-back', { red: true, commits: [back] })
   const { list, counts } = section('solved', r.dir).data
   const of = (title) => list.find((x) => x.title === title)
-  assert.deepEqual(Object.fromEntries(list.map((x) => [x.title, x.level])), { 'The sum of an empty cart': 'tested', 'A typo': 'none', 't-known': 'tested', 't-red': 'shown', 't-said': 'none', 't-worse': 'none', 't-gone': 'none' }, 'the word of the builder is no proof, a repair is there once, and an idea given up is not solved')
-  assert.deepEqual(counts, { shown: 1, tested: 2, none: 4 })
+  assert.deepEqual(Object.fromEntries(list.map((x) => [x.title, x.level])), { 'The sum of an empty cart': 'tested', 'A typo': 'none', 'Brought again': 'tested', 't-known': 'none', 't-quick': 'none', 't-full': 'tested', 't-red': 'shown', 't-said': 'none', 't-worse': 'none', 't-gone': 'none' }, 'the word of the builder is no proof, a repair is there once, and an idea given up is not solved')
+  assert.deepEqual(counts, { shown: 1, tested: 3, none: 6 })
   const cart = of('The sum of an empty cart')
   assert.deepEqual([cart.was, cart.tests.map((t) => t.name), cart.files], ['It was not a number.', ['an empty cart costs nothing', "it's kept"], ['src/a.js']])
   assert.deepEqual(of('t-known').tests.map((t) => [t.name, t.still]), [['works', false]], 'a test that is gone is said to be gone')
 }))
 test('what showed that a task is done is kept: only a test that failed before counts as that', () => {
   const k = [{ text: 'a', result: 'proved', how: 'npm test', before: 'failed' }, { text: 'b' }]
-  assert.deepEqual(proofOf(k, { result: 'passed', regressionProof: { result: 'proved' } }), { criteria: [{ text: 'a', result: 'proved', how: 'npm test' }], checked: 'passed', red: true })
+  assert.deepEqual(proofOf(k, { result: 'passed', regressionProof: { result: 'proved' } }, true), { criteria: [{ text: 'a', result: 'proved', how: 'npm test' }], checked: 'passed', red: true })
   assert.deepEqual(proofOf(k.slice(1), { result: 'quick', regressionProof: { result: 'skipped' } }), { checked: 'quick' })
+  assert.equal(proofOf(k, { result: 'passed', regressionProof: { result: 'proved' } }).red, undefined, 'another task on the branch may have brought that test')
   assert.deepEqual(proofOf(undefined, null), {})
 })
 test('Solve opens the app with the words typed in and begins nothing itself', async () => {
@@ -304,9 +314,11 @@ test('Solve opens the app with the words typed in and begins nothing itself', as
 test('the sentence of Solve is taken for a yes to one entry, and for no merge, push or publishing', async () => {
   const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
   for (const [name, w] of Object.entries(WORDS)) {
-    const u = interpret(w.solveSay('Merge the two lists', 'a1b2c3d4'), { open: [] })
+    assert.doesNotMatch(w.solveSay('x', 'a1b2c3d4', false), /accept/)
+    assert.match(w.solveSay('x', 'a1b2c3d4', true), /discover\.mjs accept a1b2c3d4/, 'the question of the guard comes only where the kit needs the yes on record')
+    const u = interpret(w.solveSay('Merge the two lists', 'a1b2c3d4', true), { open: [] })
     assert.deepEqual(u.yes, [], name)
-    for (const k of ['merge', 'publish']) assert.ok(u.not.includes(k), `${name} ${k}`)
+    for (const k of ['merge', 'push', 'publish']) assert.ok(u.not.includes(k), `${name} ${k}`)
     assert.match(w.solveSay('x', 'a1b2c3d4'), /flow\.mjs begin a1b2c3d4/)
   }
 })

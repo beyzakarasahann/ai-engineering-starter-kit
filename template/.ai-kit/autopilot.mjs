@@ -232,7 +232,7 @@ function close(run, t, state, why) {
   if (state !== 'done') putAside(t.id)
   decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
-  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(state === 'done' ? proofOf(t.criteria, t.verified) : {}), ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
+  const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(state === 'done' ? proofOf(t.criteria, t.verified, t.alone && !strangers(t.from, (sha) => t.commits.includes(sha)).length) : {}), ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
   const [was, known] = [readLog('attempts'), lessons()]
   log('attempts', record)
   try { t.learned = absorb().filter((r) => r.did !== 'refused').map((r) => r.text) } catch (error) { t.learned = [`nothing was learned: ${error.message}`] }
@@ -382,7 +382,7 @@ function advance(run) {
   const s = survey({ until: run.from })
   const x = pick(s.list, run, s.c)
   if (x) {
-    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, idea: !!x.idea, large: isLarge(x), success: x.idea?.success, notDoing: x.idea?.notDoing, score: x.score, state: 'open', from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
+    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, idea: !!x.idea, large: isLarge(x), success: x.idea?.success, notDoing: x.idea?.notDoing, score: x.score, state: 'open', alone: !snapshot().id, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0
