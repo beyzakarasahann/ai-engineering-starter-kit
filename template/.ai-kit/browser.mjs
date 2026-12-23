@@ -110,6 +110,7 @@ export async function visit(url, looks, expression, { path, root = null, seconds
     child.kill()
     await ended
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    // Its helpers can still write there for a moment. A temporary folder that stays must not cost the result, or hide the reason.
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* the system clears it */ }
   }
 }

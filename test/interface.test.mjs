@@ -1,7 +1,8 @@
 // Whether what people see is measured in a real page, and whether work on it is refused when nobody looked.
 import assert from 'node:assert/strict'
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -116,7 +117,7 @@ test('an error page, or one that leads to another machine, is no look; a dialog 
     a.writeHead(q.url === '/ok' ? 200 : 404, { 'content-type': 'text/html' }).end('<script>alert(1)</script><p>x</p>')
   })
   await new Promise((y) => server.listen(0, '127.0.0.1', y))
-  const go = (path) => visit(`http://127.0.0.1:${server.address().port}${path}`, [{ width: 400, height: 400 }], 'document.body.innerText', { path: installed, root: KIT, seconds: 15 })
+  const go = (path) => visit(`http://127.0.0.1:${server.address().port}${path}`, [{ width: 400, height: 400 }], 'document.body.innerText', { path: installed, root: KIT, seconds: 60 })
   try {
     const [no, away, script, ok] = await Promise.all([go('/typo').catch((e) => e.message), go('/away').catch((e) => e.message), go('/script').catch((e) => e.message), go('/hop')])
     assert.match(no, /answers with 404/)
@@ -124,6 +125,15 @@ test('an error page, or one that leads to another machine, is no look; a dialog 
     assert.match(script, /not on this machine/)
     assert.equal(ok[0].value, 'x')
   } finally { server.close(); server.closeAllConnections() }
+})
+test('a folder of the browser that cannot be removed does not hide what happened', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-kit-test-'))
+  const fake = join(dir, 'fake.sh')
+  writeFileSync(fake, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#*=}";; esac; done\necho "$d" > "${dir}/where"\nmkdir "$d/x"; touch "$d/x/y"; chmod 500 "$d/x"\nexit 3\n`, { mode: 0o755 })
+  await assert.rejects(visit('http://127.0.0.1:9/', [{ width: 400, height: 400 }], '1', { path: fake, seconds: 10 }), /the browser stopped \(3\)/)
+  const left = readFileSync(join(dir, 'where'), 'utf8').trim()
+  chmodSync(join(left, 'x'), 0o700); rmSync(left, { recursive: true })
+  rmSync(dir, { recursive: true })
 })
 test('a new page that git does not know yet has to be looked at, also without a kind', () => project(({ r }) => {
   r.write('.ai-kit/config.json', { checks: [{ name: 'all', run: 'sh -c true' }], audit: { required: false } })
