@@ -329,6 +329,17 @@ What the owner has to say again and again, why, and whether it gets less. A part
 
 So it is shown that repetitions are found, and not that they end. That takes approved wishes and some weeks. Known and left: wishes already in `CLAUDE.md` are judged from the day git knows; a session that is deleted before anything read it is not counted; the categories of a long message go by its opening only; the detailed page is partly English in Turkish, as the other detailed pages are.
 
+### Phases 21 to 23, how far they are
+Discovery and value were made better by taking away: no second engine, no portfolio of its own, no new skill.
+
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| 21 Discovery | what is reproduced, observed, supported, inferred or a bet is told apart by the evidence, not by whoever had the idea; findings that name no action are gone | the questions of each side; one cause behind several places | pilot 1: the list was worth nothing to a reader, and was changed afterwards | whether it is worth something now |
+| 22 Value | `worth`: asked after two weeks; an answer needs what was seen, a "no" what was misjudged; it moves the order slowly and no limit | finding out before asking the owner | tests, and the page with invented records | that anybody answers; that choices get better |
+| 23 First minute | - | - | the README rewritten, the rest in `docs/`; comparison 1 with no difference; four tools read, none tried | somebody new who installs it by the README alone |
+
+Left out on purpose: a score of its own for a set of ideas (the order and "goes first" do that), research on competitors by itself (only with `discovery.web`), and more ways of thinking. Open: a comparison that a good model does not solve at a glance; a licence, which the owner chooses.
+
 ### The review of phases 9 to 16
 Two readers who had not built it tried to break one half each, in throwaway projects. They rejected both: 20 serious findings and 14 smaller ones. The heaviest: a check counted as passed although built output, a local file, the environment or a document had changed; the budget of an objective could be won back by taking tasks out of the plan; taking an update back could write outside of the repository; names the text called refused could leave the project; an endless loop made by `probe` went on after it. The same two looked at the repairs once more and rejected again: five serious gaps were left or new, such as a folder nobody may read stopping every check, and tasks of the same words counted once. These are repaired with tests as well; nobody else has looked at this last round. Known and left: a `probe` that is stopped from outside leaves its temporary checkout, and `judged` belongs to the content at the time it is entered, not to what the reader had read.
 
