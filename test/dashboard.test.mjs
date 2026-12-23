@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { MISJUDGED } from '../template/.ai-kit/backlog.mjs'
 import { linkTo, server } from '../template/.ai-kit/dashboard.mjs'
-import { SECTIONS, clean, section, together } from '../template/.ai-kit/overview.mjs'
+import { SECTIONS, clean, proposed, section, shown, together } from '../template/.ai-kit/overview.mjs'
 import { interpret } from '../template/.ai-kit/intent.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { limitsOf } from '../template/.ai-kit/limits.mjs'
@@ -141,6 +141,11 @@ test('the page can turn an idea down, put it off or put it last, and can neither
       const first = await it()
       assert.deepEqual([first.state, first.about, first.grade, first.area, first.from.session, first.ratings.value], ['open', 'product', 'code-supported', 'Product opportunities', true, 4])
       assert.equal(first.measured, null, 'nothing was measured, and nothing is claimed')
+      const questions = async () => (await ask(port, 'GET', `/api/data?part=discoveries&project=${id}`, key)).json().data.proposed.ask
+      assert.deepEqual(await questions(), [entry])
+      const { WORDS, yesTo } = await import('../template/.ai-kit/dashboard/words.js')
+      for (const w of Object.values(WORDS)) assert.match(yesTo(w, first), new RegExp(`Cancel an order.*discover\\.mjs accept ${entry}.*flow\\.mjs begin ${entry}`), 'what is added has the yes on record first')
+      assert.equal((await decide({ action: 'defer', why: 'later', until: '2020-01-01' })).code, 400, 'a day that is over puts nothing off')
       const spec = (await ask(port, 'GET', `/api/data?part=spec&id=${entry}&project=${id}`, key)).json().data.text
       assert.match(spec, /Cancel an order[\s\S]*a cancelled order keeps its reason[\s\S]*a paid order disappears|Cancel an order[\s\S]*a paid order disappears[\s\S]*a cancelled order keeps its reason/)
       for (const action of ['accept', 'prefer', 'high', 'done', 'constructor', undefined]) assert.equal((await decide({ action, why: 'x' })).code, 400, String(action))
@@ -154,6 +159,7 @@ test('the page can turn an idea down, put it off or put it last, and can neither
       assert.deepEqual([(await it()).state, (await it()).until, (await it()).why], ['deferred', '2999-01-01', 'all of it later'])
       assert.equal((await decide({ action: 'dismiss', why: 'shops want to be phoned' })).code, 200)
       assert.deepEqual([(await it()).state, (await it()).why], ['dismissed', 'shops want to be phoned'], 'a rejected one stays in the list')
+      assert.deepEqual(await questions(), [], 'and is not asked again')
     })
     assert.match(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([{ ...idea, title: 'Order can be cancelled' }])).out, /said no: shops want/)
   } finally { r.done() }
@@ -188,6 +194,7 @@ test('both languages say the same things, and the simple pages speak no jargon',
   const jargon = /\b(agents?|hooks?|skills?|orchestrat\w*|commits?|branch\w*|tokens?|repositor\w*|backlog|prompts?|ajan\w*|kanca\w*)\b/i
   for (const l of Object.keys(WORDS)) for (const t of flat(WORDS[l])) assert.doesNotMatch(t, jargon, l)
   const app = readFileSync(new URL('../template/.ai-kit/dashboard/app.js', import.meta.url), 'utf8')
+  assert.equal(app.split('yesTo(say, x)').length, 3, 'Solve and Add it send this sentence')
   for (const [, k] of app.matchAll(/\bsay\.(\w+)/g)) assert.ok(k in WORDS.en, `say.${k} has no words`)
   assert.ok(Object.values(DETAIL).every((v) => typeof v === 'string' && v))
 })
@@ -315,7 +322,7 @@ test('Solve opens the app with the words typed in and begins nothing itself', as
     assert.match(linkTo('/a b', 'c&folder=/x'), /folder=%2Fa%20b&q=c%26folder%3D%2Fx$/)
   } finally { if (before === undefined) delete process.env.AI_KIT_DASHBOARD_APP; else process.env.AI_KIT_DASHBOARD_APP = before; rmSync(dir, { recursive: true, force: true }); r.done() }
 })
-test('the sentence of Solve is taken for a yes to one entry, and for no merge, push or publishing', async () => {
+test('the sentence of Solve and Add is taken for a yes to one entry, and for no merge, push or publishing', async () => {
   const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
   for (const [name, w] of Object.entries(WORDS)) {
     assert.doesNotMatch(w.solveSay('x', 'a1b2c3d4', false), /accept/)
@@ -356,6 +363,21 @@ test('all at once: what only waits for a yes, in a time that is enough, and the 
     assert.match(said, /^\/improve .*: aaaaaaaa bbbbbbbb cccccccc$/, name)
     assert.equal(wish(said).minutes, 120, name)
   }
+})
+test('new features: only what is worth it is asked, three at a time, and nothing that was answered', async () => {
+  const x = (id, more) => ({ id, about: 'product', spec: true, state: 'open', kind: 'new feature', grade: 'code-supported', wanted: null, ratings: { value: 4, impact: 3, effort: 2 }, ...more })
+  const asked = (more) => proposed([x('a', more)]).ask.length === 1
+  assert.ok(asked({}))
+  assert.ok(asked({ kind: 'innovation', grade: 'inferred' }), 'made from parts that exist')
+  for (const kind of ['bug', 'simplification', 'unused file', 'user experience', 'toString']) assert.ok(!asked({ kind }), `${kind} is no new feature`)
+  for (const state of ['accepted', 'done', 'dismissed', 'deferred', 'blocked', 'outdated']) assert.ok(!asked({ state }), `${state} was answered`)
+  assert.ok(!asked({ wanted: 'low' }))
+  assert.ok(!asked({ about: 'kit' }))
+  assert.ok(!asked({ ratings: null }))
+  for (const [weak, more] of Object.entries({ bet: { grade: 'speculative' }, 'nice to have': { ratings: { value: 3, impact: 3, effort: 1 } }, 'reaches nobody': { ratings: { value: 5, impact: 2, effort: 1 } }, 'more work than use': { ratings: { value: 4, impact: 4, effort: 5 } } })) assert.deepEqual(proposed([x('a', more)]), { ask: [], more: 0, unasked: 1 }, weak)
+  assert.deepEqual(proposed(['a', 'b', 'c', 'd', 'e'].map((id) => x(id))), { ask: ['a', 'b', 'c'], more: 2, unasked: 0 })
+  const long = [...Array.from({ length: 400 }, (_, i) => x(`b${i}`, { kind: 'bug' })), x('a')]
+  assert.deepEqual([shown(long, proposed(long).ask).length, shown(long, proposed(long).ask).at(-1).id], [301, 'a'], 'what is asked is there, however long the list')
 })
 test('every way to misjudge has its sentence in both languages', async () => {
   const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')

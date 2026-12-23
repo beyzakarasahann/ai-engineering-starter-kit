@@ -114,6 +114,20 @@ export function together(list, attempts = [], a = config().autonomy) {
   const most = Math.max(1, Math.floor(a.maxSessionMinutes / 60))
   return { ids: all.map((x) => x.id), hours: Math.min(hours, most), fits: hours <= most, risky: all.filter((x) => x.risk === 'high').length, looksOnly: a.mode === 'discovery' }
 }
+/** So many at once are read; a longer row of questions is clicked away. */
+const ASKED = 3
+/**
+ * New things the page asks about, best first: "shall we add this?". Only what is worth the question: it rests on the
+ * project and is no bet, it is very useful to somebody and no less than useful in the other respect, and that is not less
+ * than its work. The others stay in the list, unasked. Whatever was answered, put off or put last is not asked again.
+ */
+export function proposed(list) {
+  const fresh = list.filter((x) => x.about === 'product' && x.spec && x.state === 'open' && x.wanted !== 'low' && TYPES[x.kind]?.adds)
+  const good = fresh.filter(({ grade, ratings: r }) => r && grade !== 'speculative' && Math.min(r.value, r.impact) >= 3 && Math.max(r.value, r.impact) >= Math.max(4, r.effort))
+  return { ask: good.slice(0, ASKED).map((x) => x.id), more: Math.max(0, good.length - ASKED), unasked: fresh.length - good.length }
+}
+/** What the page is given of a long list: its beginning, and in any case what it asks about. */
+export const shown = (list, ask, most = 300) => list.filter((x, i) => i < most || ask.includes(x.id))
 export function discoveries(cwd = ROOT, c = config()) {
   const s = survey({ c })
   const attempts = readLog('attempts', cwd)
@@ -147,8 +161,9 @@ export function discoveries(cwd = ROOT, c = config()) {
   for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.came?.is ? x.came.is !== 'no' : x.work.at(-1)?.useful?.seen) add(x.came?.at ?? x.work.at(-1).at, 'seen') }
   const rank = (x) => (x.score ?? -1) + (['done', 'dismissed'].includes(x.state) ? -1000 : 0) + ({ high: 500, low: -500 }[x.wanted] ?? 0)
   all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at)))
+  const asked = proposed(all)
   return {
-    list: all.slice(0, 300), total: all.length, together: together(all, attempts, c.autonomy), areas: [...Object.keys(AREAS), OWN],
+    list: shown(all, asked.ask), total: all.length, proposed: asked, together: together(all, attempts, c.autonomy), areas: [...Object.keys(AREAS), OWN],
     months: Object.entries(months).sort().slice(-12).map(([from, m]) => ({ from, ...m })), looked: Object.entries(s.looked).map(([side, l]) => ({ side, at: l.at })),
     product: [...u.known.map((x) => ({ question: QUESTIONS[x.key], answer: x.answer })), ...u.open.map((x) => ({ question: QUESTIONS[x.key], answer: null, outdated: x.outdated }))],
   }

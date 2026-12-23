@@ -4,7 +4,7 @@ import { DETAILS } from '/advanced.js'
 import { h } from '/charts.js'
 import { act, api, date, door, get, had, of, picture, spoken, toast } from '/data.js'
 import { at, command, fold, language, pairs, say, speak } from '/ui.js'
-import { LANGUAGES } from '/words.js'
+import { LANGUAGES, yesTo } from '/words.js'
 
 const $ = (id) => document.getElementById(id)
 const PAGES = { home: 'now', discoveries: 'discoveries', history: 'tasks', solved: 'solved', learning: 'memory', settings: 'now' }
@@ -135,6 +135,7 @@ function home(d) {
   const count = (n, text) => [h('span', {}, n ? text(n) : say.none), n > 0 && n <= 150 && h('span', { class: 'marks', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i')))]
   return [
     d.run ? running(d.run) : begin(d),
+    !wish.sent && !wish.meant && later('discoveries', (x) => (x.proposed?.ask.length ? h('p', { class: 'notice' }, say.addWaits(x.proposed.ask.length), ' ', link('discoveries', say.addSee)) : null)),
     d.health.some((x) => x.bad) && h('p', { class: 'notice' }, say.repair, ' ', link('settings', say.repairLink)),
     !d.run && !wish.sent && !wish.meant && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
     !wish.sent && !wish.meant && block(say.soFarHere, h('ul', { class: 'rooms' },
@@ -152,11 +153,12 @@ const REAL = ['reproduced', 'observed', 'code-supported']
 /** Scripts name their findings by kind; the page says them in the reader's words. */
 const naming = (x) => (x.about === 'kit' ? [say.own[x.kind] ?? x.title, x.text ?? x.title] : say.found[x.kind] ?? [x.title, x.text])
 const stateText = (x) => (x.state === 'deferred' && x.until ? say.untilDay(date(x.until)) : say.state[x.state] ?? x.state)
-function answer(x) {
+/** add: the sentence that says yes to something new. */
+function answer(x, add = null) {
   const holder = h('div', { class: 'answer' })
   const ask = (action) => {
     const why = h('input', { 'aria-label': say.reason, placeholder: say.reason, maxlength: 300 })
-    const until = h('input', { type: 'date', 'aria-label': say.until })
+    const until = h('input', { type: 'date', 'aria-label': say.until, min: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) })
     const note = h('p', { class: 'quiet', role: 'status' })
     holder.replaceChildren(h('form', { class: 'reason', onsubmit: async (e) => {
       e.preventDefault()
@@ -165,7 +167,8 @@ function answer(x) {
     } }, h('label', {}, say.reason, why), action === 'defer' && h('label', {}, say.until, until), h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.send), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)), note))
     why.focus()
   }
-  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
+  const instead = h('div', {})
+  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, add && h('button', { type: 'button', class: 'main', 'data-id': `add-${x.id}`, 'aria-label': `${say.add}: ${x.title}`, onclick: () => tell(add, instead) }, say.add), x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)), instead)
   buttons()
   return holder
 }
@@ -193,7 +196,7 @@ function discovery(x) {
   const kit = x.about === 'kit'
   const text = x.spec && h('details', { class: 'small', 'data-id': `spec-${x.id}`, ontoggle: async (e) => { const el = e.target; if (!el.open || el.full) return; el.full = true; const pre = h('pre', {}, say.loading); el.append(pre); try { pre.textContent = (await get('spec', x.id)).data.text } catch (error) { pre.textContent = error.message; el.full = false } } }, h('summary', {}, say.readTask))
   const instead = h('div', {})
-  const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(say.solveSay(x.title.replace(/[“”"\s]+/g, ' ').trim().slice(0, 200), x.id, x.asks), instead) }, say.solve)
+  const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(yesTo(say, x), instead) }, say.solve)
   return h('li', { class: x.spec ? 'solvable' : null }, solve, instead, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], x.spec && x.state === 'open' ? null : h('span', { class: `status ${x.state}` }, stateText(x)), () => [
     x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
     h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), !x.proof?.some((p) => p.before) && x.pictures.map((p) => h('figure', {}, picture(p, name))),
@@ -210,6 +213,15 @@ function discovery(x) {
       [say.files, x.files.join(', ')], [say.commits, x.work.flatMap((w) => w.commits).join(', ')], [say.checks, x.work.at(-1)?.checked && String(x.work.at(-1).checked)],
     ]), text, x.spec && h('div', { class: 'actions' }, x.wanted !== 'high' && h('button', { type: 'button', class: 'plain', onclick: (e) => e.target.replaceWith(paste(say.yesSay, `node .ai-kit/discover.mjs prefer ${x.id} high`)) }, say.first), h('button', { type: 'button', class: 'plain', onclick: () => decide(x, x.wanted ? 'normal' : 'low', {}) }, x.wanted ? say.normal : say.lastOne))),
   ]))
+}
+/** New things that are worth a question, each with what speaks for it. The page asks; the yes is sent by the owner. */
+function questions(d) {
+  const { ask, more, unasked } = d.proposed
+  const one = (x) => h('li', {}, h('h3', {}, x.title), h('p', {}, x.solution), labelled(say.forWhom, x.who), labelled(say.addWhy, x.text), labelled(say.without, x.nothing),
+    h('p', { class: 'quiet' }, [say.grade[x.grade], say.useful[x.ratings.value], say.work[x.ratings.effort]].join(' · '), ` (${say.estimate}).`, x.risk === 'high' && ` ${say.addRisky}`), answer(x, yesTo(say, x)))
+  return h('section', { class: 'questions' }, h('h2', {}, say.addTitle), ask.length ? h('ul', { class: 'lines' }, ask.map((id) => one(d.list.find((x) => x.id === id)))) : h('p', { class: 'quiet' }, say.addNone),
+    more + unasked > 0 && h('p', { class: 'quiet' }, [more > 0 && say.addMore(more), unasked > 0 && say.addUnasked(unasked)].filter(Boolean).join(' ')),
+    h('details', { class: 'small', 'data-id': 'find-new' }, h('summary', {}, say.addFind), paste(say.addFindHow, '/improve-codebase product, innovation')))
 }
 /** Everything at once: the page writes the sentence, the owner sends it and is asked once more there. */
 function everything(t) {
@@ -228,10 +240,12 @@ function discoveries(d) {
   const more = h('div', { class: 'actions' })
   const fill = () => {
     const words = look.find.toLocaleLowerCase(language.now).split(/\s+/).filter(Boolean)
-    let hits = d.list.filter((x) => x.about === look.about && (!look.show || GROUP[look.show].includes(x.state)) && (!look.area || x.area === look.area) && (!look.proof || (look.proof === 'real') === REAL.includes(x.grade ?? '')) && words.every((w) => [...naming(x), x.title, x.text, x.solution, x.id, ...x.files].join(' ').toLocaleLowerCase(language.now).includes(w)))
+    // What is asked above is not shown twice, unless somebody looks for something.
+    const above = look.about === 'product' && look.show === 'open' && !words.length && !look.area && !look.proof ? d.proposed?.ask ?? [] : []
+    let hits = d.list.filter((x) => !above.includes(x.id) && x.about === look.about && (!look.show || GROUP[look.show].includes(x.state)) && (!look.area || x.area === look.area) && (!look.proof || (look.proof === 'real') === REAL.includes(x.grade ?? '')) && words.every((w) => [...naming(x), x.title, x.text, x.solution, x.id, ...x.files].join(' ').toLocaleLowerCase(language.now).includes(w)))
     if (SORT[look.order]) hits = hits.slice().sort((a, b) => SORT[look.order](b) - SORT[look.order](a))
     list.replaceChildren(...hits.slice(0, look.most).map(discovery))
-    if (!hits.length) list.append(h('li', { class: 'none' }, d.list.some((x) => x.about === look.about) ? say.nothingFits : [h('p', {}, say.foundNothing), look.about === 'product' && paste(say.foundHow, say.foundSay)]))
+    if (!hits.length && !above.length) list.append(h('li', { class: 'none' }, d.list.some((x) => x.about === look.about) ? say.nothingFits : [h('p', {}, say.foundNothing), look.about === 'product' && paste(say.foundHow, say.foundSay)]))
     more.replaceChildren(...(hits.length > look.most ? [h('button', { type: 'button', onclick: () => { look.most += 30; fill() } }, say.moreN(hits.length - look.most))] : []))
   }
   const pick = (key, label, options) => h('label', {}, h('span', {}, label), h('select', { 'data-id': `look-${key}`, onchange: (e) => { look[key] = e.target.value; look.most = 12; fill() } }, options.map(([v, text]) => h('option', { value: v, selected: v === look[key] }, text))))
@@ -241,6 +255,7 @@ function discoveries(d) {
   return [
     title(say.discoveries, look.about === 'kit' ? say.itselfLead : say.discoveriesLead),
     h('div', { class: 'tabs' }, tab('product', say.product), tab('kit', say.itself)),
+    look.about === 'product' && d.proposed && questions(d),
     look.about === 'product' && d.together?.ids.length > 1 && everything(d.together),
     h('div', { class: 'finder' }, h('label', { class: 'grow' }, h('span', {}, say.search), h('input', { type: 'search', 'data-id': 'look-find', value: look.find, oninput: (e) => { look.find = e.target.value; look.most = 12; fill() } })), pick('show', say.show, [['open', say.openOnes], ['done', say.doneOnes], ['later', say.laterOnes], ['no', say.noOnes], ['', say.all]])),
     h('details', { class: 'small', 'data-id': 'more-filters' }, h('summary', {}, say.moreFilters), h('div', { class: 'finder' }, look.about === 'product' && pick('area', say.topic, [['', say.allAreas], ...areas.filter(([a]) => a !== 'Self-improvement').map(([a, l]) => [a, `${say.area[a]} (${l.length})`])]), pick('proof', say.proof, [['', say.any], ['real', say.proven], ['guess', say.guesses]]), pick('order', say.order, [['worth', say.byWorth], ['new', say.byNew], ['value', say.byValue], ['idea', say.byIdea], ['effort', say.byEffort]]))),
