@@ -1,6 +1,8 @@
 // Everything the six main pages say, in both languages. Plain words: nobody has to know how the kit works inside.
 // A test holds both sides together. The detailed pages use DETAIL, and stay in English where a script speaks.
 export const LANGUAGES = { en: 'English', tr: 'Türkçe' }
+/** The sentence with the owner's yes to one entry. "Solve" and "Add it" send the same. */
+export const yesTo = (say, x) => say.solveSay(x.title.replace(/[“”"\s]+/g, ' ').trim().slice(0, 200), x.id, x.asks)
 const s = (n) => (n === 1 ? '' : 's')
 export const WORDS = {
   en: {
