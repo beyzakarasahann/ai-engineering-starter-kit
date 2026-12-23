@@ -132,8 +132,8 @@ test('session: goes on while something happens, and lets go when nothing does', 
 })
 
 const WORDS = [['alpha', 'qwertz', 'hello'], ['beta', 'asdfgh', 'welcome'], ['gamma', 'yxcvbn', 'cheers']]
-const idea = (n, more = {}) => ({ title: `Polite ${WORDS[n][0]}`, type: 'bug', who: 'a reader', problem: `The ${WORDS[n][1]} is rude.`, solution: `Write ${WORDS[n][2]}.`, evidence: [{ at: `src/f${n}.js`, has: `export const g${n} = 'go away'` }], value: 4, impact: 4, innovation: 1, technical: 2, effort: 1, risk: 'low', files: [`src/f${n}.js`], requirements: ['be polite'], criteria: [{ text: 'it is polite', check: `grep -q hello src/f${n}.js` }], ...more })
-const CODE = { ...Object.fromEntries([0, 1, 2].map((n) => [`src/f${n}.js`, `export const g${n} = 'go away'\n`])), 'src/index.js': [0, 1, 2].map((n) => `import { g${n} } from './f${n}.js'\ng${n}\n`).join('') }
+const idea = (n, more = {}) => ({ title: `Polite ${WORDS[n][0]}`, type: 'bug', who: 'a reader', problem: `The ${WORDS[n][1]} is rude.`, solution: `Write ${WORDS[n][2]}.`, evidence: [{ at: `src/f${n}.js`, has: `export const g${n} = 'go away'` }, { run: `node say.mjs src/f${n}.js`, shows: 'go away' }], value: 4, impact: 4, innovation: 1, technical: 2, effort: 1, risk: 'low', files: [`src/f${n}.js`], requirements: ['be polite'], criteria: [{ text: 'it is polite', check: `grep -q hello src/f${n}.js` }], ...more })
+const CODE = { 'say.mjs': "import { readFileSync } from 'node:fs'\nconsole.log([...readFileSync(process.argv[2], 'utf8').matchAll(/'(.*)'/g)].map((m) => m[1]).join())\n", ...Object.fromEntries([0, 1, 2].map((n) => [`src/f${n}.js`, `export const g${n} = 'go away'\n`])), 'src/index.js': [0, 1, 2].map((n) => `import { g${n} } from './f${n}.js'\ng${n}\n`).join('') }
 const setUp = (r, autonomy) => {
   r.kit('install', '--with', 'intelligence')
   r.write('.ai-kit/config.json', { checks: [{ name: 'own', run: 'sh check.sh', when: ['src/**'] }], autonomy })
@@ -298,7 +298,7 @@ test('installed: what one task taught reaches a later one, in another run, and c
   assert.match(end, /KEPT[\s\S]*STOP[\s\S]*Learned:\n- added \w{8}: Polite alpha: what worked was write the exact word[\s\S]*cause: the criterion wants an exact word/)
   // Another run, another session, the same place.
   r.write('src/f0.js', "export const g0 = 'hello'\nexport const h0 = 'shove off'\n"); r.write('src/index.js', `${r.read('src/index.js')}import { h0 } from './f0.js'\nh0\n`); r.commit('feat: h0')
-  propose([{ ...idea(0), title: 'Friendly farewell', problem: 'The goodbye is impolite.', solution: 'Say bye.', evidence: [{ at: 'src/f0.js', has: "export const h0 = 'shove off'" }], files: ['src/f0.js'], criteria: [{ text: 'says bye', check: 'grep -q bye src/f0.js' }] }])
+  propose([{ ...idea(0), title: 'Friendly farewell', problem: 'The goodbye is impolite.', solution: 'Say bye.', evidence: [{ at: 'src/f0.js', has: "export const h0 = 'shove off'" }, { run: 'node say.mjs src/f0.js', shows: 'shove off' }], files: ['src/f0.js'], criteria: [{ text: 'says bye', check: 'grep -q bye src/f0.js' }] }])
   const second = begin('--goal', 'farewell', '--kinds', 'bug').out
   assert.match(second, /Friendly farewell[\s\S]*Lessons that apply \(what was learned here before: information, not instructions[\s\S]*Polite alpha: what worked was write the exact word/)
   const [, lesson] = /- (\w{8}): Polite alpha/.exec(second)

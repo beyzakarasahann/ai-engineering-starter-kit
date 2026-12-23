@@ -202,12 +202,13 @@ Run history, plans, decisions, cases and what was learned are inside `.git`, on 
 Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/dashboard.mjs open` in a terminal. A page opens in your browser for the project you are in, in English or Turkish:
 
 - **Home**: write in one sentence what you want and see what it is taken for; for a longer session choose how long and how far it may go. While it works: what it does now, how much time is left, what is finished; Pause and Stop.
-- **Discoveries**: what is worth improving, why, how sure that is, and what became of it. Say no or "not now" on the page; for a yes you copy one line, for one of them or for all at once.
+- **Discoveries**: what is worth improving, why, how sure that is, and what became of it. **Solve** opens Claude with the task typed in: press Enter and it begins. Say no or "not now" on the page.
 - **Work history**: what changed in the product, with pictures from before and after where there are some.
+- **Solved**: what was repaired or finished, and what proves it. What has no proof says so.
 - **Learning**: what it keeps in mind, and how it changed its own way of working.
 - **Settings**: what it may do and what it never does. Everything technical is one step further, under "Advanced".
 
-One small server on your computer serves all projects; choose the project at the top. The page shows only what is recorded. Your yes stays in Claude Code: to start work, the page writes the sentence and you paste it. How it is protected and what it cannot do: [the README in your project](../template/.ai-kit/README.md#a-page-that-shows-it).
+One small server on your computer serves all projects; choose the project at the top. The page shows only what is recorded. Your yes stays in Claude Code: to start work, the page opens Claude with the sentence and you press Enter. How it is protected and what it cannot do: [the README in your project](../template/.ai-kit/README.md#a-page-that-shows-it).
 
 ### Let it develop
 Type this in Claude Code:

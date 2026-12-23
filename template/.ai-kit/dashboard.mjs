@@ -5,8 +5,8 @@
 //   node .ai-kit/dashboard.mjs status | stop
 //   node .ai-kit/dashboard.mjs data <part>    what the page is told about this project, as JSON
 // It listens on 127.0.0.1 only and ends an hour after the last look. The page can hold work back - pause
-// or stop a run, reject an idea or put it off - and nothing else: a start, a yes or a setting is given in Claude Code
-// or in your terminal, where you are asked.
+// or stop a run, reject an idea or put it off - and open the Claude app with a sentence typed in. Whether it is sent is
+// decided there: a start, a yes or a setting is never given by this page.
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +19,7 @@ import { SECTIONS, clean, section, stamp } from './overview.mjs'
 import { cli } from './state.mjs'
 
 /** Raised when the page or its questions change: a newer kit then replaces a server of an older one. */
-export const EDITION = 2
+export const EDITION = 3
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/advanced.js': 'advanced.js', '/data.js': 'data.js', '/ui.js': 'ui.js', '/words.js': 'words.js', '/charts.js': 'charts.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg' }
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
@@ -55,6 +55,22 @@ function ask(path, args) {
     child.stderr.setEncoding('utf8').on('data', (d) => { if (err.length < 4000) err += d })
     child.on('error', no)
     child.on('close', (code) => (code === 0 ? yes(out) : no(new Error(err.trim().split('\n')[0]?.slice(0, 300) || `ended with ${code}`))))
+  })
+}
+
+const opener = (url) => ({ darwin: ['open', [url]], win32: ['rundll32', ['url.dll,FileProtocolHandler', url]] }[process.platform] ?? ['xdg-open', [url]])
+/** The app's own address for a new session: it shows the folder and the words, asks about the folder, and sends nothing. */
+export const linkTo = (path, text) => `claude://code/new?folder=${encodeURIComponent(path)}&q=${encodeURIComponent(text)}`
+/** Hands an address to the system. False when it says that no program takes it. */
+function launch(url) {
+  const [program, args] = opener(url)
+  return new Promise((yes) => {
+    const p = spawn(process.env.AI_KIT_DASHBOARD_APP || program, args, { stdio: 'ignore', detached: true })
+    // Some openers stay as long as the program they opened: no answer is a good sign.
+    const late = setTimeout(() => yes(true), 4000)
+    p.on('error', () => { clearTimeout(late); yes(false) })
+    p.on('exit', (code) => { clearTimeout(late); yes(code === 0) })
+    p.unref()
   })
 }
 
@@ -143,6 +159,12 @@ export function server({ key = randomBytes(24).toString('hex'), page = randomByt
         const u = JSON.parse(await ask(path, ['.ai-kit/intent.mjs', '--json', '--look', '--text', text]))
         return send(res, 200, clean({ wishes: u.objectives.map((o) => ({ say: o.say, act: o.act, sure: o.sure, about: o.refers?.title ?? null, changes: o.changes })), yes: u.yes, not: u.not, ask: u.ask && { why: u.ask.why, choice: u.ask.choice.map((x) => x.title) }, known: u.known.map((x) => x.lesson) }))
       }
+      if (route === 'POST /api/open') {
+        // Opens the Claude app in this project with the words typed in, and nothing more: they are sent by the owner's Enter.
+        const text = String((await read(req)).text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+        if (!text || text.length > 4000) return send(res, 400, { error: 'what should be said?' })
+        return await launch(linkTo(path, text)) ? send(res, 200, { opened: true }) : send(res, 502, { error: 'the Claude app did not open' })
+      }
       if (route === 'POST /api/decide') {
         // A no and a "not now" hold work back. A yes, and a place at the front, are asked for where they are typed.
         const { id: entry, action, why, until } = await read(req)
@@ -190,7 +212,7 @@ const call = async (s, method, path, body) => {
 const alive = async (s) => { if (!s?.port) return null; try { return await call(s, 'GET', '/api/ping') } catch { return null } }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 function show(url) {
-  const [program, args] = { darwin: ['open', [url]], win32: ['rundll32', ['url.dll,FileProtocolHandler', url]] }[process.platform] ?? ['xdg-open', [url]]
+  const [program, args] = opener(url)
   return new Promise((yes) => { const p = spawn(process.env.AI_KIT_DASHBOARD_BROWSER || program, args, { stdio: 'ignore', detached: true }); p.on('error', () => yes(false)); p.on('spawn', () => { p.unref(); yes(true) }) })
 }
 

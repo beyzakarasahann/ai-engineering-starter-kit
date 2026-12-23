@@ -1,11 +1,14 @@
 // The opportunities somebody thought of, as far as a script can judge them: are the quotes true, is the
 // missing thing really missing, is it new, what is it worth. Used by discover.mjs.
 // They lie in .git/ai-kit-learning with every answer the owner gave, so nothing is suggested twice.
-import { config, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { redact } from './integrity.mjs'
+import { ROOT, config, snapshot, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
 import { isLivingDoc } from './docs.mjs'
 import { REASONS, large, objections } from './judgement.mjs'
 import { wordsOf } from './memory.mjs'
-import { views, hollow, load, shortId } from './state.mjs'
+import { currentBranch, hollow, learningDir, load, runCheck, shortId, views } from './state.mjs'
 
 /** side: perspective. adds: more code to keep forever, so it has to prove that it is missing and that less would not do. */
 export const TYPES = {
@@ -56,6 +59,8 @@ export function untrue(x, repo, c = config()) {
       else if (at) out.push(`"${e.absent}" is said to be missing and stands in ${at}`)
       if (e.at === undefined && e.has === undefined) continue
     }
+    // Whether it still happens is asked when work begins and when it ends: commands do not run at every survey.
+    if (e.run) continue
     if (e.seen) {
       const v = views()[e.seen]
       if (!v) out.push(`nobody has looked at "${e.seen}"; there are ${Object.keys(views()).join(', ') || 'none'}: interface.mjs enter`)
@@ -105,11 +110,98 @@ export function refusals(x, repo, c = config()) {
   if (Array.isArray(x.criteria)) for (const k of x.criteria) if (!text(k?.text) || !(text(k.check) || text(k.manual))) out.push(`criterion "${k?.text ?? '?'}": needs "check" with a command, or "manual" with what a person looks at`); else if (text(k.check) && hollow(k.check) === 'it always passes') out.push(`criterion "${k.text}": its command always passes, so it proves nothing`)
   if (Array.isArray(x.files)) for (const f of x.files.filter(text)) if (!f.startsWith('new:') && !repo.paths.some((p) => p === f || p.startsWith(`${f.replace(/\/$/, '')}/`))) out.push(`files: ${f} does not exist; write new:${f} if the task creates it`)
   if (Array.isArray(x.evidence)) {
-    for (const e of x.evidence) if (!text(e?.absent) && !(text(e?.seen) && text(e?.has)) && !(text(e?.at) && text(e?.has) && flat(e.has).length >= 8)) out.push('evidence: {"at": "file", "has": "exact text from one line, 8 characters or more", "says"} or {"absent": "word|other word", "in": "src/**", "says"} or {"seen": "view@width of interface.mjs", "has": "what is seen there", "says"}')
+    for (const e of x.evidence) if (e?.run !== undefined) out.push(...badRun(e)); else if (!text(e?.absent) && !(text(e?.seen) && text(e?.has)) && !(text(e?.at) && text(e?.has) && flat(e.has).length >= 8)) out.push('evidence: {"at": "file", "has": "exact text from one line, 8 characters or more", "says"} or {"absent": "word|other word", "in": "src/**", "says"} or {"seen": "view@width of interface.mjs", "has": "what is seen there", "says"} or {"run": "command", "shows": "what it prints because of the fault", "says"}')
+    if (x.type === 'bug' && basisOf(x) !== 'speculative' && !x.evidence.some((e) => text(e?.run) || text(e?.seen))) out.push('a bug has to be seen happening, a line of code is a suspicion: {"run": "command", "shows": "what it prints because of the fault"}, or {"seen": "view@width", "has": "..."} with its picture. If it cannot be shown, call it speculative and name the cheapest test')
     if (!x.evidence.some((e) => text(e?.has))) out.push('evidence: quote at least one place of this project; without it the suggestion would fit any project')
     if (type?.adds && !x.evidence.some((e) => text(e?.absent))) out.push(`a ${x.type} needs evidence that it does not exist yet: {"absent": "words it would be called in the code"}`)
   }
   return out.length ? out : untrue(x, repo, c)
+}
+
+/* ---------- Seen to happen, seen to be gone ---------- */
+
+// What prints a file shows the words that stand in it, not what the program does.
+const PRINTS = /^\s*(cat|head|tail|sed|awk|grep|rg|ls|find|wc|echo|printf|git)\b[^|&;]*$/
+function badRun(e) {
+  if (!text(e.run) || !text(e.shows) || flat(e.shows).length < 3) return ['evidence: {"run": "command", "shows": "what it prints because of the fault, 3 characters or more", "then": "what it prints once repaired, if you know", "says"}']
+  if (PRINTS.test(e.run) || hollow(e.run)) return [`"${e.run}" shows what stands in a file, not what happens: run the code itself`]
+  if (flat(e.run).includes(flat(e.shows))) return [`"${e.shows}" stands in the command itself, so seeing it proves nothing`]
+  if (e.then !== undefined && (!text(e.then) || flat(e.then) === flat(e.shows))) return ['"then": what it prints once repaired, other than "shows"']
+  return []
+}
+const MINUTES = 3
+const attempt = (e, cwd) => { const r = runCheck(e.run, { cwd, minutes: MINUTES, alone: true }); return { ...r, output: flat(r.output) } }
+const brief = (t) => redact(t).slice(0, 300) || '(nothing)'
+/** Runs what a new entry says it saw, twice: what happens once in a while is no proof yet. @returns why it is not shown. */
+export function unshown(x, cwd = ROOT) {
+  const runs = (x.evidence ?? []).filter((e) => e.run)
+  if (!runs.length) return []
+  const before = snapshot({ cwd }).id
+  const out = runs.flatMap((e) => {
+    for (const time of ['first', 'second']) {
+      const r = attempt(e, cwd)
+      if (r.refused) return [`${e.run}: ${r.output}`]
+      if (!r.output.includes(flat(e.shows))) return [`${e.run} did not print "${e.shows}" the ${time} time. It printed: ${brief(r.output)}`]
+      if (e.then && r.output.includes(flat(e.then))) return [`${e.run} prints "${e.then}" already, so that would not show a repair`]
+    }
+    return []
+  })
+  return snapshot({ cwd }).id === before ? out : [...out, 'the command changes files of the project: show the fault with one that only looks']
+}
+/** Whether what an open entry was found by still happens. null: it was not found by a command. */
+export function happens(idea, cwd = ROOT) {
+  const runs = (idea?.evidence ?? []).filter((e) => e.run).map((e) => ({ e, r: attempt(e, cwd) })).filter((x) => !x.r.refused)
+  return runs.length ? runs.some(({ e, r }) => r.output.includes(flat(e.shows))) : null
+}
+
+/** A picture lies under a name that the next look writes over. The one that proves something is kept apart. */
+function keepPicture(shot, name, cwd) {
+  if (!shot?.path || !existsSync(shot.path)) return null
+  const dir = join(learningDir(cwd), 'pictures')
+  mkdirSync(dir, { recursive: true })
+  const file = `${name}${extname(shot.path).toLowerCase()}`
+  copyFileSync(shot.path, join(dir, file))
+  return file
+}
+/** What was seen on a screen, with the picture of that moment. */
+export const pictured = (evidence, id, cwd = ROOT) => evidence.map((e, i) => {
+  const v = e.seen && views(cwd)[e.seen]
+  if (!v) return e
+  const picture = keepPicture(v.shot, `found-${id}-${i + 1}`, cwd)
+  return { ...e, ...(picture ? { picture } : {}), ...(v.problems.some((q) => `${q.at} ${q.what}`.includes(e.has)) ? { measured: true } : {}) }
+})
+/**
+ * The same ways that showed the fault are gone again at the end. still: it is not repaired.
+ * look: nobody looked at the screen since. barred: could not be repeated here. proof: [{how, was, now, before, after}], kept with the answer.
+ * criteria: run the checks of the entry too; a run of /improve does that itself.
+ */
+export function ended(idea, { cwd = ROOT, criteria = true } = {}) {
+  const out = { still: [], look: [], barred: [], proof: [] }
+  idea.evidence.forEach((e, i) => {
+    if (e.run) {
+      const r = attempt(e, cwd)
+      if (r.refused) out.barred.push(`${e.run}: ${r.output}`)
+      else if (r.output.includes(flat(e.shows))) out.still.push(`it still happens: ${e.run} prints "${e.shows}"`)
+      else if (e.then ? !r.output.includes(flat(e.then)) : !r.ok) out.still.push(`${e.run} no longer prints "${e.shows}", but ${e.then ? `not "${e.then}" either` : 'it fails'}, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`)
+      else out.proof.push({ how: e.run, was: redact(e.shows), now: brief(r.output) })
+    } else if (e.seen) {
+      const after = load('views', {}, cwd).work?.[currentBranch(cwd)]?.[e.seen]?.after
+      const [view, width] = e.seen.split(/[@:]/)
+      const now = snapshot({ cwd }).id ?? 'none'
+      const unseen = load('unseen', {}, cwd)[now]
+      if (unseen) out.barred.push(`${e.seen} was not looked at: ${unseen}`)
+      else if (!after?.shot || after.content !== now) out.look.push(`nobody saw ${e.seen} with this content: node .ai-kit/interface.mjs look <address> --view ${view} --widths ${width}${e.seen.includes(':') ? ` --state "${e.seen.slice(e.seen.indexOf(':') + 1)}"` : ''} --when after`)
+      else if (e.measured && after.problems.some((q) => `${q.at} ${q.what}`.includes(e.has))) out.still.push(`it is still seen in ${e.seen}: "${e.has}"`)
+      else out.proof.push({ how: `seen in ${e.seen}`, was: e.has, ...(e.measured ? {} : { unsure: true }), now: e.measured ? 'measured again: gone' : 'a new picture; whether it is gone, the eye decides', before: e.picture ?? null, after: keepPicture(after.shot, `fixed-${idea.id}-${i + 1}`, cwd) })
+    }
+  })
+  if (criteria && !out.still.length) for (const k of idea.criteria.filter((x) => x.check)) {
+    const r = runCheck(k.check, { cwd })
+    if (r.refused) out.barred.push(`${k.check}: ${flat(r.output)}`)
+    else if (!r.ok) out.still.push(`"${k.text}" is not met: ${k.check} fails. ${brief(flat(r.output))}`)
+    else out.proof.push({ how: k.check, was: null, now: `passes: ${k.text}` })
+  }
+  return out
 }
 
 // "Add a", "support for" say nothing about what an entry is. Word starts are enough: export, exports, exporting.
@@ -148,7 +240,7 @@ export function worth(x, { weights = config().discovery.weights, trust = 1, warm
   return Math.round((4 * gain * gain * x.sure * (x.aligned ? 1 : 0.85) * [1, 0.92, 0.8][RISK[x.risk] ?? 0] * upkeep * trust * (1 + warm) * size) / x.effort ** 0.4)
 }
 /** Proof is counted here and not taken from whoever had the idea: true quotes from different places. */
-export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.at.replace(/:\d+$/, '')))).size)]
+export const proof = (x) => [0.5, 0.65, 0.8, 0.9, 1][Math.min(4, new Set(x.evidence.map((e) => (e.absent ? `-${e.absent}` : e.seen ? `seen ${e.seen}` : e.run ? `run ${e.run}` : e.at.replace(/:\d+$/, '')))).size)]
 
 /** How an entry is known: reproduced, observed, code-supported, inferred or speculative. Read from its evidence, not from what somebody calls it. */
 export function gradeOf(x) {
@@ -240,7 +332,7 @@ export function unfitAnswer(before, d, today = new Date().toISOString().slice(0,
   return null
 }
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */
-export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config(), from = null }) {
+export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config(), from = null, prove = unshown }) {
   const added = []
   const refused = []
   for (const x of entries) {
@@ -254,7 +346,10 @@ export function admit(entries, { repo, known, ideas, now = new Date().toISOStrin
     }
     const id = shortId(`idea\0${x.title}\0${x.despite?.because ?? ''}`)
     if (ideas[id]) { refused.push({ title: x.title, because: [`is on the list as ${id}`] }); continue }
+    const unseen = prove(x)
+    if (unseen.length) { refused.push({ title: x.title, because: unseen }); continue }
     const entry = { ...Object.fromEntries([...Object.keys(SAID), 'type', 'basis', 'assumes', 'test', ...FACTORS, 'risk', 'evidence', 'files', 'requirements', 'criteria', 'notDoing', 'mustNot', 'outside', 'despite'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, k === 'assumes' && !Array.isArray(x[k]) ? [String(x[k])] : x[k]])), id, at: now, ...(from ? { from } : {}) }
+    entry.evidence = pictured(entry.evidence, id)
     ideas[id] = entry
     added.push(entry)
   }

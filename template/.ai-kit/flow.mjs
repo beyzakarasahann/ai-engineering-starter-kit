@@ -9,11 +9,11 @@
 //                                             [--sure 1-99] how sure you are that the first approach works; it is held against what happens
 //   node .ai-kit/flow.mjs draft               the beginning of a plan for it, for plan.mjs set
 //   node .ai-kit/flow.mjs failed --did "<approach>" --why "<what was printed>" [--type limit|dependency|size|gate|criterion|checks]
-//   node .ai-kit/flow.mjs done --did "<approach>" [--skills a,b] [--helped id] [--misled id]
+//   node .ai-kit/flow.mjs done --did "<approach>" [--saw "what you saw, for what no script can repeat"] [--skills a,b] [--helped id] [--misled id]
 //   node .ai-kit/flow.mjs drop --why "..."    it is not done; the reason is kept
 import { known as knownWeak, soberly } from './abilities.mjs'
-import { backlog, isLarge } from './backlog.mjs'
-import { KIND_NAMES, choose, decide, factsOf, methodOf, prompt, specification, survey } from './discover.mjs'
+import { backlog, happens, isLarge } from './backlog.mjs'
+import { KIND_NAMES, choose, closing, decide, factsOf, methodOf, prompt, proofText, specification, survey } from './discover.mjs'
 import { evidence, kept, openIn, probeText } from './evaluate.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
 import { SOURCE } from './hygiene.mjs'
@@ -32,7 +32,7 @@ import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, 
 import { barredTask, beginLine, headline, roadmap, states } from './roadmap.mjs'
 import { skillLines } from './skills.mjs'
 import { expected } from './time.mjs'
-import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
+import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug, proofOf } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
 
 const workOf = (cwd) => `work/${slug(currentBranch(cwd))}`
@@ -215,11 +215,12 @@ function begin(o, cwd, c) {
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
   try { list = listFor(own) } catch { /* no history, or nothing to read yet */ }
-  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], alone: !snapshot({ cwd }).id, from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
     ...(entry ? [prompt(x, { ...s, begun: true })] : [`${x.title} (${x.id}), ${x.risk} risk${x.files.length ? '' : '. No --files: what history and lessons say about places is missing'}`, ...known.map((l) => `lesson ${line(l, c)}`), ...past, ...skillLines(f, thinking.level)]),
+    ...(entry?.idea && happens(entry.idea, cwd) === false ? ['IT DOES NOT HAPPEN ANY MORE: the command that showed it no longer does. Find out why before you change anything; if it is repaired already: flow.mjs drop'] : []),
     ...(list?.read.length ? [readingText(list)] : []),
     ...[knownWeak(x.kind, before), o.sure ? soberly(Number(o.sure), before) : ''].filter(Boolean),
     instructions(item, c), ...route(f, item.level),
@@ -247,7 +248,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const say = (t) => redact(t).replace(/\s+/g, ' ').trim().slice(0, 300)
   const close = (state, why, more = {}) => {
     const { commits, files, lines } = changes(w, cwd)
-    if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run')
+    if (w.entry) decide(w.id, state === 'done' ? 'done' : 'dismissed', why, [w], 'run', undefined, more.proof)
     const record = { by: 'session', ...(w.effort ? { effort: w.effort } : {}), ...(w.expected ? { expected: w.expected } : {}), ...(w.sure ? { sure: w.sure } : {}), ...(w.idea ? { idea: true, large: !!w.large } : {}), ...(w.missing ? { missing: w.missing } : {}), ...(w.roadmap ? { roadmap: w.roadmap, objective: w.objective } : {}), id: w.id, title: w.title, kind: w.kind, files: w.files.length ? w.files : files.slice(0, 12), state, why, tries: w.attempts, lines, minutes: Math.round((Date.now() - Date.parse(w.started)) / 60_000), commits, lessons: w.lessons, ...(w.reading && state === 'done' ? { reading: listed(w, files) } : {}), ...outcome(w, cwd), ...kept(cwd), ...more, ...thoughtOf(w.id, cwd) }
     const was = readLog('attempts', cwd)
     log('attempts', record, cwd)
@@ -289,6 +290,9 @@ export function main(argv, cwd = ROOT, c = config()) {
   const checked = id ? readState(`verify-${id}`)?.result : 'nothing to check'
   if (!checked) todo.push('nothing was checked on this content: node .ai-kit/verify.mjs --quick')
   if (checked === 'failed') todo.push('the checks on this content failed: repair the cause, then node .ai-kit/verify.mjs')
+  // Last, because it runs the code: whatever showed the fault has to show that it is gone.
+  const end = w.entry && !todo.length ? closing(w, { cwd, c, saw: o.saw }) : { todo: [], proof: o.saw ? [{ how: 'said', was: null, now: say(o.saw) }] : [] }
+  todo.push(...end.todo)
   if (todo.length) return { text: `not done yet:\n${todo.map((x) => `- ${x}`).join('\n')}`, code: 1 }
   for (const what of ['helped', 'misled']) used(names(o[what]), what, cwd)
   w.attempts.push({ did: say(o.did) })
@@ -296,7 +300,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const { probe } = evidence(cwd)
   const open = openIn(w.criteria ?? [], w.kind)
   const agreed = !w.asks || backlog(cwd).decisions[w.id]?.state === 'accepted'
-  const learned = close('done', undefined, { skills: names(o.skills), checked, ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
-  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(probe?.missed.length ? [`Say so in your report: ${probeText(probe)}`] : []), ...(open.length ? [`The criteria leave open: ${open.join('; ')}`] : []), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
+  const learned = close('done', undefined, { skills: names(o.skills), ...proofOf(w.criteria, id && readState(`verify-${id}`), w.alone && !git(['rev-list', '--merges', '-1', `${w.from}..HEAD`], { cwd }).trim()), checked, ...(end.proof.length ? { proof: end.proof } : {}), ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
+  return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(end.proof.length ? [`Proof: ${proofText(end.proof)}`] : []), ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(probe?.missed.length ? [`Say so in your report: ${probeText(probe)}`] : []), ...(open.length ? [`The criteria leave open: ${open.join('; ')}`] : []), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

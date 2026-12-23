@@ -1,4 +1,4 @@
-// Five simple pages: what is the AI doing, what did it find, what did it finish, what did it learn, what may it do.
+// Six simple pages: what is the AI doing, what did it find, what did it finish, what shows that, what did it learn, what may it do.
 // Nobody has to know how the kit works inside to use them; everything else is one step further, under Settings.
 import { DETAILS } from '/advanced.js'
 import { h } from '/charts.js'
@@ -7,15 +7,24 @@ import { at, command, fold, language, pairs, say, speak } from '/ui.js'
 import { LANGUAGES } from '/words.js'
 
 const $ = (id) => document.getElementById(id)
-const PAGES = { home: 'now', discoveries: 'discoveries', history: 'tasks', learning: 'memory', settings: 'now' }
+const PAGES = { home: 'now', discoveries: 'discoveries', history: 'tasks', solved: 'solved', learning: 'memory', settings: 'now' }
 const link = (page, text) => h('a', { href: `#${at.project}/${page}` }, text)
 /** The band in the colour of the page: what this is, and on Home the one thing to do. */
 const top = (...inside) => h('div', { class: 'top' }, inside)
 const title = (text, lead) => top(h('h1', {}, text), lead && h('p', { class: 'lead' }, lead))
 const block = (name, ...inside) => h('section', {}, h('h2', {}, name), inside)
 const labelled = (name, text) => text && [h('h3', {}, name), h('p', {}, text)]
-/** Something the page can only prepare: the words to paste, and why. */
-const paste = (why, line) => h('div', { class: 'paste' }, h('p', {}, why), command(line))
+/** Opens Claude in this project with the words typed in. They are sent there, by the owner's Enter. */
+async function tell(line, instead) {
+  try { await api(of('/api/open'), { text: line }); toast(say.opened); return true } catch { instead?.replaceChildren(h('p', { role: 'status' }, say.notOpened), command(line)); return false }
+}
+/** A sentence for Claude: one button opens it there. Copying is for whoever works in a terminal. */
+function paste(why, line) {
+  const holder = h('div', {}, h('div', { class: 'actions' }, h('button', { type: 'button', class: 'main', onclick: () => tell(line, holder) }, say.openIt)), h('details', { class: 'small', 'data-id': `say-${line.slice(0, 40)}` }, h('summary', {}, say.sentence), command(line)))
+  return h('div', { class: 'paste' }, h('p', {}, why), holder)
+}
+/** What has to be typed where the page itself cannot be reached. */
+const typed = (why, line) => h('div', { class: 'paste' }, h('p', {}, why), command(line))
 /** Asks for a second part of the data and puts it into place when it is there. */
 function later(part, draw) {
   const holder = h('div', {})
@@ -55,7 +64,7 @@ function meant() {
     h('p', {}, m.wishes.some((w) => w.changes) ? say.mayChange : say.mayRead, ' ', m.yes.length ? say.named(heavy(m.yes)) : say.notNamed, ' ', m.not.length > 0 && say.forbidden(heavy(m.not))),
     m.known.length > 0 && labelled(say.keepsInMind, m.known.join(' · ')),
     m.ask ? block(m.ask.why === 'which' ? say.askWhich : say.askWhat, m.ask.choice.length > 0 && h('div', { class: 'actions' }, m.ask.choice.map((x) => h('button', { type: 'button', onclick: () => understand(`${wish.goal.trim().replace(/[\s.!?]+$/, '')}: ${x}`, note) }, x))), h('div', { class: 'actions' }, change), note)
-      : m.wishes.every((w) => w.act === 'thanks') ? change : [paste(say.pasteThis, asTyped()), h('p', { class: 'quiet' }, say.pasteWhy), change],
+      : m.wishes.every((w) => w.act === 'thanks') ? change : [paste(say.pasteThis, asTyped()), change],
   ]
 }
 function begin(d) {
@@ -63,7 +72,7 @@ function begin(d) {
   const may = s.mode === 'discovery' ? ['discovery'] : ['discovery', s.mode]
   if (!may.includes(wish.far)) wish.far = s.mode
   const again = () => door.reload(true, true)
-  if (wish.sent) return [title(say.pasteTitle), paste(wish.copied ? say.paste : say.pasteBy, sentence(d)), h('p', { class: 'waiting', role: 'status' }, say.waiting), h('p', { class: 'quiet' }, say.pasteWhy), h('button', { type: 'button', class: 'plain', onclick: () => { wish.sent = false; again() } }, say.change)]
+  if (wish.sent) return [title(say.pasteTitle), paste(say.pasteBy, sentence(d)), h('p', { class: 'waiting', role: 'status' }, say.waiting), h('button', { type: 'button', class: 'plain', onclick: () => { wish.sent = false; again() } }, say.change)]
   if (wish.meant) return meant()
   const times = [...new Set([30, 60, 180, 300, s.longest].filter((m) => m <= s.longest))].sort((a, b) => a - b)
   if (!times.includes(wish.minutes)) wish.minutes = times[Math.min(1, times.length - 1)]
@@ -82,8 +91,8 @@ function begin(d) {
       e.preventDefault()
       if (wish.part && !wish.folder.trim()) { why.textContent = say.folderNeeds; return }
       if (!wish.agreed) { why.textContent = say.startNeeds; return }
-      // The words go to the clipboard, nothing else happens here: only the owner begins work, where they are asked.
-      try { await navigator.clipboard.writeText(sentence(d)); wish.copied = true } catch { wish.copied = false }
+      // Claude opens with the words, nothing else happens here: only the owner begins work, where they are asked.
+      await tell(sentence(d))
       wish.sent = true
       again()
       scrollTo(0, 0)
@@ -156,7 +165,7 @@ function answer(x) {
     } }, h('label', {}, say.reason, why), action === 'defer' && h('label', {}, say.until, until), h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.send), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)), note))
     why.focus()
   }
-  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, x.state !== 'accepted' && h('button', { type: 'button', class: 'main', onclick: () => { holder.replaceChildren(paste(say.yesSay, `node .ai-kit/discover.mjs accept ${x.id}`), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)) } }, say.yes), x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
+  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
   buttons()
   return holder
 }
@@ -172,13 +181,23 @@ function outcome(x) {
   if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text.replace(/^\s*later\W*/i, ''))
   return x.state === 'done' ? say.notMeasured : say.notDone
 }
+/** What showed that it is gone, with the pictures. Somebody's word is called that. */
+function proved(proof, name) {
+  const way = (p) => (p.how === 'said' ? 'said' : p.how.startsWith('seen in ') ? 'seen' : p.how === 'the search that found it' ? 'search' : p.was ? 'run' : 'check')
+  const more = { said: (p) => p.now, seen: (p) => h('code', {}, p.how.slice(8)), run: (p) => [h('code', {}, p.how), `: "${p.was}" → "${p.now}"`], check: (p) => h('code', {}, p.how), search: () => null }
+  return [h('ul', { class: 'said' }, proof.map((p) => h('li', {}, say.solvedBy[way(p)], way(p) !== 'search' && '. ', more[way(p)](p)))),
+    proof.filter((p) => p.after).map((p) => h('div', { class: 'pictures' }, [[say.before, p.before], [say.afterwards, p.after]].filter(([, file]) => file).map(([w, file]) => h('figure', {}, picture(file, `${w}: ${name}`), h('figcaption', {}, w)))))]
+}
 function discovery(x) {
   const [name, more] = naming(x)
   const kit = x.about === 'kit'
   const text = x.spec && h('details', { class: 'small', 'data-id': `spec-${x.id}`, ontoggle: async (e) => { const el = e.target; if (!el.open || el.full) return; el.full = true; const pre = h('pre', {}, say.loading); el.append(pre); try { pre.textContent = (await get('spec', x.id)).data.text } catch (error) { pre.textContent = error.message; el.full = false } } }, h('summary', {}, say.readTask))
-  return h('li', {}, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], h('span', { class: `status ${x.state}` }, stateText(x)), () => [
+  const instead = h('div', {})
+  const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(say.solveSay(x.title.replace(/[“”"\s]+/g, ' ').trim().slice(0, 200), x.id, x.asks), instead) }, say.solve)
+  return h('li', { class: x.spec ? 'solvable' : null }, solve, instead, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], x.spec && x.state === 'open' ? null : h('span', { class: `status ${x.state}` }, stateText(x)), () => [
     x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
-    h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), x.pictures.map((p) => h('figure', {}, picture(p, name))),
+    h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), !x.proof?.some((p) => p.before) && x.pictures.map((p) => h('figure', {}, picture(p, name))),
+    x.state === 'done' && [h('h3', {}, say.solvedHow), x.proof?.length ? proved(x.proof, name) : h('p', {}, say.noProof)],
     x.state === 'done' && [labelled(say.others, [x.instead, ...x.options].filter(Boolean).join(' · ') || null), labelled(say.expected, x.success)],
     labelled(say.after, outcome(x)), x.came?.misjudged && labelled(say.nextTime, say.misjudged[x.came.misjudged]),
     x.state === 'done' && x.success && !x.came?.is && paste(say.tellWorth, say.worthSay(name, x.id)), ['dismissed', 'deferred', 'rejected', 'outdated'].includes(x.state) && labelled(say.decidedWhy, x.gone ?? x.why),
@@ -248,6 +267,35 @@ function history(d) {
     done.length > 8 && h('div', { class: 'actions' }, h('button', { type: 'button', onclick: (e) => { holder.replaceChildren(shown(done.length)); e.target.remove() } }, say.moreN(done.length - 8))),
     aside.length > 0 && block(say.aside, h('p', { class: 'quiet' }, say.asideLead), h('ul', { class: 'lines' }, aside.slice(0, 20).map((t) => h('li', {}, h('strong', {}, t.title), t.why && h('p', {}, t.why), t.needs && h('p', {}, h('b', {}, `${say.needs}: `), t.needs), inside(t))))),
     d.sessions.length > 0 && h('details', { class: 'small', 'data-id': 'sessions' }, h('summary', {}, say.sessions), h('ul', { class: 'lines' }, d.sessions.map((r) => h('li', {}, `${date(r.at)}: ${say.sessionText(spoken(r.minutes), r.done)}`)))),
+  ]
+}
+
+/* ---------- Solved, and what shows it ---------- */
+
+const view = { level: '', most: 12 }
+function solved(d) {
+  const proofs = (x) => [
+    x.red && say.proofRed, ...x.criteria.map((k) => `${say.result[k.result] ?? k.result}: ${k.text}${k.how && k.result !== 'proved' ? ` – ${k.how}` : ''}`),
+    x.measured && Number.isFinite(x.measured.from) && Number.isFinite(x.measured.to) && say.proofMeasured(x.measured.goal, x.measured.from, x.measured.to),
+    x.came?.is ? say.came[x.came.is](x.came.saw) : x.useful?.seen && say.gave(x.useful.text), say.checkedAs[x.checked],
+  ].filter(Boolean)
+  const one = (x) => h('li', {}, fold(`s-${x.id}`, [h('strong', {}, x.title), h('span', { class: 'sub' }, date(x.at))], h('span', { class: `status ${x.level === 'shown' ? 'done' : ''}` }, say.level[x.level]), () => {
+    const list = proofs(x)
+    return [
+      labelled(x.from === 'task' ? say.wasBefore : say.whatHappened, x.was), labelled(say.isNow, x.now),
+      h('h3', {}, say.evidence), x.proof.length > 0 && proved(x.proof, x.title), list.length > 0 && h('ul', { class: 'said' }, list.map((t) => h('li', {}, t))),
+      x.tests.length > 0 && [h('p', {}, say.proofTests), h('ul', { class: 'said' }, x.tests.map((t) => h('li', {}, `“${t.name}”`, !t.still && ` (${say.testGone})`))), x.moreTests > 0 && h('p', { class: 'quiet' }, say.andMore(x.moreTests))],
+      !x.tests.length && x.testFiles.length > 0 && h('p', {}, say.proofFiles, ' ', h('code', {}, x.testFiles.join(', '))),
+      x.level === 'none' && h('p', {}, say.proofNone), x.pictures.length > 0 && !x.proof.length && pictures(x),
+      h('details', { class: 'small', 'data-id': `sd-${x.id}` }, h('summary', {}, say.details), pairs([[say.files, x.files.join(', ')], [say.commits, x.commits.join(', ')], [say.tests, x.testFiles.join(', ')], [say.origin, x.from === 'task' ? say.fromTask : say.fromHistory]])),
+    ]
+  }))
+  const hits = d.list.filter((x) => !view.level || x.level === view.level)
+  const tab = (level, text, n) => (level && !n ? null : h('button', { type: 'button', 'aria-pressed': String(view.level === level), 'data-id': `level-${level}`, onclick: () => { view.level = level; view.most = 12; door.reload(true, true) } }, `${text} (${n})`))
+  return [
+    title(say.solved, say.solvedLead),
+    d.list.length ? [h('div', { class: 'tabs' }, tab('', say.all, d.list.length), ['shown', 'tested', 'none'].map((l) => tab(l, say.level[l], d.counts[l]))), view.level && h('p', { class: 'quiet' }, say.levelMeans[view.level]), h('ul', { class: 'found' }, hits.length ? hits.slice(0, view.most).map(one) : h('li', { class: 'none' }, say.nothingFits)),
+      hits.length > view.most && h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => { view.most += 30; door.reload(true, true) } }, say.moreN(hits.length - view.most))), d.older > 0 && h('p', { class: 'quiet' }, say.olderOnes(d.older))] : h('p', { class: 'quiet' }, say.solvedNone),
   ]
 }
 
@@ -322,7 +370,7 @@ function settings(d) {
 let translated = {}
 const words = () => (language.now === 'tr' ? translated : {})
 import('/words.js').then((m) => { translated = m.DETAIL })
-const DRAW = { home, discoveries, history, learning, settings }
+const DRAW = { home, discoveries, history, solved, learning, settings }
 
 /* ---------- Moving around ---------- */
 
@@ -335,6 +383,9 @@ function shell() {
   $('language').setAttribute('lang', language.now === 'tr' ? 'en' : 'tr')
   $('nav').setAttribute('aria-label', say.project)
   $('nav').replaceChildren(...(at.project ? Object.keys(PAGES).map((id) => h('a', { href: `#${at.project}/${id}`, 'data-room': id, 'aria-current': id === at.page ? 'page' : null }, say[id])) : []))
+  // On a phone not every tab fits; the open one is always seen.
+  const now = $('nav').querySelector('[aria-current]')
+  if (now) $('nav').scrollLeft = now.offsetLeft - $('nav').offsetLeft - ($('nav').clientWidth - now.offsetWidth) / 2
 }
 const drawing = () => (at.detail ? [h('p', {}, link('settings', `‹ ${say.back}`)), DETAILS[at.detail][2](at.data)] : DRAW[at.page](at.data))
 /** A new drawing keeps what is unfolded, where the reader is, and the field they are in. */
@@ -375,7 +426,7 @@ door.reload = async (quiet = false, same = false) => {
     if (mine !== turn) return
     if (error.status === 401) return closed()
     if (quiet) { $('live').textContent = say.stale; return }
-    $('content').replaceChildren(title(say.error, error.message), paste(say.errorSay, 'node .ai-kit/kit.mjs'))
+    $('content').replaceChildren(title(say.error, error.message), typed(say.errorSay, 'node .ai-kit/kit.mjs'))
   }
 }
 function closed() {
@@ -384,7 +435,7 @@ function closed() {
   at.project = null
   shell()
   $('live').textContent = ''
-  $('content').replaceChildren(title(say.closedTitle), paste(say.closed, '/dashboard'))
+  $('content').replaceChildren(title(say.closedTitle), typed(say.closed, '/dashboard'))
 }
 function follow() {
   if (location.hash.includes('.')) return
