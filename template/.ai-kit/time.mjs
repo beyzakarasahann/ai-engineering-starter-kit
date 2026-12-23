@@ -42,7 +42,7 @@ export function minutesIn(text) {
 }
 /** What a wish is mainly about. sides: of perspectives.mjs, where the look begins and what goes first; nothing is left out for it. */
 export const FOCUS = {
-  self: { words: /\b(improve|develop|optimi[sz]e|better) yourself\b|\b(your|its) own (engineering|effectiveness|way|skills?|judge?ment|reasoning|work(ing|flows?)?|abilities|capabilities|code)\b|\bway of working\b|\bstarter kit\b|\bai-kit\b|(?<!\p{L})kendini (\p{L}+ )?(geliştir|iyileştir)|(?<!\p{L})kendi (çalışma(?!\s*,|\s*$)|beceri|kod|yöntem)|çalışma biçimi/iu, sides: [] },
+  self: { words: /\b(improve|develop|optimi[sz]e|better) yourself\b|\byour (engineering|reasoning|thinking|intelligence|learning)\b|\b(your|its) own (engineering|effectiveness|way|skills?|judge?ment|reasoning|work(ing|flows?)?|abilities|capabilities|code)\b|\bway of working\b|\bstarter kit\b|\bai-kit\b|(?<!\p{L})kendini (\p{L}+ )?(geliştir|iyileştir)|(?<!\p{L})kendi (çalışma(?!\s*,|\s*$)|beceri|kod|yöntem)|çalışma biçimi|mühendislik zek[aâ]/iu, sides: [] },
   experience: { words: /\b(ui|ux|interface|design|screens?|look and feel|layout|usability|accessib\w*|visual\w*)\b|arayüz|tasarım|ekran/i, sides: ['experience'] },
   features: { words: /\b(features?|capabilit\w+|innovat\w+|new functions?)\b|özellik|yenilik/i, sides: ['product', 'innovation'] },
   performance: { words: /\b(performance|faster|speed\w*|slow\w*|latency)\b|\bhız|yavaş/i, sides: ['performance'] },

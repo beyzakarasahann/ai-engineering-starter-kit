@@ -20,6 +20,7 @@ test('a wish in plain words becomes a duration, a goal and a side', () => {
   assert.deepEqual(wish('Improve the user interface for 3 hours.'), { minutes: 180, goal: 'Improve the user interface', focus: 'experience' })
   assert.deepEqual(wish('Discover and implement valuable features for 6 hours'), { minutes: 360, goal: 'Discover and implement valuable features', focus: 'features' })
   assert.deepEqual(wish('Improve your own engineering effectiveness for 4 hours.'), { minutes: 240, goal: 'Improve your own engineering effectiveness', focus: 'self' })
+  for (const t of ['Improve your engineering intelligence for 3 hours', '3 saat boyunca mühendislik zekânı geliştir']) assert.deepEqual([wish(t).minutes, wish(t).focus], [180, 'self'], t)
   assert.deepEqual(wish('Arayüzü 3 saat boyunca geliştir'), { minutes: 180, goal: 'Arayüzü geliştir', focus: 'experience' })
   for (const [text, n] of [['5h', 300], ['90 minutes', 90], ['1 hour 30 minutes', 90], ['half an hour', 30], ['1.5 hours', 90], ['iki saat', 120], ['3 tasks', null], ['make 5 hmm', null], ['', null]]) assert.equal(minutesIn(text), n, text)
   for (const [text, n] of [['two and a half hours', 150], ['an hour and a half', 90], ['iki buçuk saat', 150], ['iki bucuk saat', 150], ['1h30', 90], ['1h30m', 90], ['uc saat', 180], ['yarim saat', 30], ['İki saat', 120], ['ten hours', 600], ['yedi saat', 420], ['2 saat 15 dakika', 135]]) assert.equal(minutesIn(text), n, text)
@@ -138,7 +139,7 @@ test('installed: settings that only look say so, and "your own way of working" c
   assert.match(pilot('start', '--say', 'Improve this project for 2 hours').out, /mode discovery[\s\S]*allow a run only to look/)
   pilot('report')
   assert.match(pilot('start', '--say', 'Improve your own engineering effectiveness for 4 hours').out, /^started. mode discovery[\s\S]*It only looks, because the words are taken to mean how the AI itself works/)
-  assert.match(pilot('next').out, /IMPROVE THE WAY OF WORKING[\s\S]*an empty result is a good one/)
+  assert.match(pilot('next').out, /IMPROVE THE WAY OF WORKING[\s\S]*Abilities:[\s\S]*an empty result is a good one/)
   assert.match(pilot('next').out, /STOP: nothing more to improve[\s\S]*Nothing was pushed/, 'it does not fill four hours')
 }))
 test('"3h" alone is enough, and an update leaves one entry, not two', () => using({ 'package.json': '{"scripts":{"test":"node -e 0"}}' }, (r) => {

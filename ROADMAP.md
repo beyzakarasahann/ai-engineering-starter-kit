@@ -2,6 +2,8 @@
 
 Goal: a system that finds what needs improvement, forms its own tasks, chooses a strategy, does the work, checks the result and learns from failures, with as little human help as is safe.
 
+What it is for in the long run: every finished piece of work should make the next one a little better, and that has to be seen in the records, not believed. So the next improvement comes from a weakness that was seen; explanations compete; the measure is fixed before and out of reach of what it measures; what does not help is taken out; and what holds in several places counts more than what fits one. A longer instruction, another agent or another script is a cost, never by itself a gain. Nothing here claims more than its numbers, and no result widens a permission.
+
 A capability moves to "Available" when it is in `template/`, has a test that fails without it, and was seen working in a real session. What is only planned is under "Next".
 
 ## Available
@@ -370,6 +372,31 @@ Two readers who had not built it tried to break one half each, in throwaway proj
 | 14 Between projects | off by default; names, places, code; the owner's yes | saying a lesson without its project | tests only | a lesson that helped elsewhere |
 | 15 Self-evolution | the measure is fixed; the owner's yes; harm in one kind; series of failures end | finding the cause, writing the text | tests only | one change that was activated and watched |
 | 16 Installation | conflicts, rollback only over unchanged files | - | throwaway projects | a stranger's first hour; Windows |
+
+### Phase 26, what was tried
+`research.mjs` studies the way of working, in the store of `evolve.mjs` and with the measures that exist: what each ability has shown (`self`), where it falls short (`gaps`), a question with 2 to 4 explanations that compete (`ask`, `plan`), versions measured against a fixed commit (`try`, `settle`), the lesson (`close`), where every change came from (`lineage`), and what speaks against the measures themselves (`trust`).
+
+**The first question, on this repository.** The replay of past commits: the reading list names about 60% of the files that were changed, the files that change most would have been about 40%. Why not more? Three explanations and what would refute them were written before any version existed; the author had seen the replay. It was asked twice: first with an engine and a measure that the review then rejected, and again after their repair, with other cases held back. Measure of the second time: `self/reading.mjs`, 46 past commits, 26 for trying and 20 held back; the same version twice was equal, and a deliberate mistake fell from 0.60 to 0.06.
+
+| Explanation | First, held back (24) | Second, for trying (26) | Second, held back (20) | Result |
+|---|---|---|---|---|
+| Files that change often go up | 0.612 -> 0.622 | 0.639 -> 0.634 | 0.538 -> 0.526 | no answer, 25 of 100 by chance |
+| Files of past commits with the same rare words go up | 0.612 -> 0.647 | 0.639 -> 0.628 | 0.538 -> 0.542 | no answer, 50 of 100 by chance |
+| What changed together counts double | 0.612 -> 0.592 | 0.639 -> 0.626 | 0.538 -> 0.510 | no answer, 25 of 100 by chance |
+
+None was taken; the ranking is as it was. Both times it is the same commits in another order, so the second is a check of the engine and no independent evidence. So few cases show large effects only: "no gain that could be told from chance", not "these ideas are wrong". The lesson is kept as an observation of one project, and the next task on that file is shown it.
+
+**What using it and the review found.** Using it: with explanations of ordinary length no question could be closed, and a measure waited for ever for its own child. The review by somebody who had not built it rejected the first version: a version could change the records its verdict rested on, read about the cases held back, run past the budget, and a run could start all of it. Repaired, with a test for each. It is still no sandbox.
+
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| What it knows of itself | "unproven" until there are enough tasks | - | its own records: nearly all abilities are unproven | whether the picture is right |
+| Explanations that compete | at least two, different, each with what refutes it; the measure notices a planted mistake | honest explanations | one question | whether better questions come out |
+| Trying versions | built on the fixed commit; measure and protected files untouched; the present version measured again beside it; cases held back; one settling each; a budget; not in a run | a measure that counts by itself | three explanations, twice | a change that was supported, taken and stayed |
+| Estimates against results | a kind too often wrong is named at the start of a task | `--sure` | tests only | whether estimates get better |
+| Ways of thinking, several measures at once, knowledge from other fields | - | part of an explanation, no mechanism of its own | never | everything |
+
+A run started with "Improve your engineering intelligence for 3 hours." looks and asks, and changes no file: it may neither switch branches nor plan or measure versions. Whether a run may build and measure versions of the kit is for the owner to decide.
 
 ## Next
 0. **Alone against together, larger.** The first comparison is above. Open: plans whose steps take an hour, and the coordinator's own tokens. Until then, agents stay the exception.

@@ -161,7 +161,7 @@ export function opportunities(data, root = ROOT, c = config()) {
   // Work that is turned down or given up says that the task was described wrongly or should not have been written.
   for (const kind of new Set(attempts.map((a) => a.kind))) {
     const of = (state) => attempts.filter((a) => a.kind === kind && a.state === state)
-    for (const [state, what] of [['rejected', 'were skipped: the evidence did not hold, after somebody had looked into it'], ['blocked', 'were given up']]) {
+    for (const [state, what] of [['rejected', 'were dropped before anything was built; the reasons say whether the task or the moment was wrong'], ['blocked', 'were given up']]) {
       const all = of(state)
       if (all.length >= min && all.length > of('done').length) add({ kind: 'improve prompt', target: methodOf(kind) ? `method:${methodOf(kind)}` : null, key: `${state} ${kind}`, what: `${all.length} tasks of the kind ${kind} ${what}`, evidence: all.map((a) => `task ${a.id}`), tasks: all.length, applies: { kinds: [kind] }, why: all.slice(-2).map((a) => short(a.why, 90)).join(' | '), ...(methodOf(kind) ? {} : { owner: 'this kind of task has no wording of its own; look at the rule that finds it' }) })
     }

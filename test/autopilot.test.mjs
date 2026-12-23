@@ -30,8 +30,8 @@ test('limits: closed places stay closed in every mode', () => {
   assert.equal(barred('src/a.js', l, c), null)
   for (const [path, why] of [['.ai-kit/config.json', /passed/], ['.env', /secrets/], ['src/pay/a.js', /protects/], ['lib/a.js', /outside/], ['src/auth/a.js', /high risk/], ['src/migrations/1.sql', /high risk/]]) assert.match(barred(path, l, c), why, path)
   assert.match(barred('src/a.js', { ...l, mode: 'discovery' }, c), /changes nothing/)
-  for (const line of [['git', '-C', 'x', 'push'], ['gh', 'pr', 'create'], ['npm', 'install', 'left-pad'], ['npm', 'publish'], ['node', '.ai-kit/autopilot.mjs', 'start'], ['node', '.ai-kit/discover.mjs', 'accept', 'a']]) assert.ok(barredCommand(line, l), line.join(' '))
-  for (const line of [['git', 'commit', '-m', 'x'], ['gh', 'pr', 'view', '1'], ['npm', 'install'], ['npm', 'test'], ['node', '.ai-kit/discover.mjs', 'propose', 'x']]) assert.equal(barredCommand(line, l), null, line.join(' '))
+  for (const line of [['git', '-C', 'x', 'push'], ['gh', 'pr', 'create'], ['npm', 'install', 'left-pad'], ['npm', 'publish'], ['node', '.ai-kit/autopilot.mjs', 'start'], ['node', '.ai-kit/discover.mjs', 'accept', 'a'], ...['plan', 'try', 'settle', 'close', 'drop'].map((x) => ['node', '.ai-kit/research.mjs', x, 'q'])]) assert.ok(barredCommand(line, l), line.join(' '))
+  for (const line of [['git', 'commit', '-m', 'x'], ['gh', 'pr', 'view', '1'], ['npm', 'install'], ['npm', 'test'], ['node', '.ai-kit/discover.mjs', 'propose', 'x'], ['node', '.ai-kit/research.mjs', 'ask', 'g'], ['node', '.ai-kit/research.mjs', 'gaps']]) assert.equal(barredCommand(line, l), null, line.join(' '))
 })
 test('guard: the owner confirms a start once; during a run nothing asks, and it is refused instead', () => {
   const c = merge(DEFAULTS, { autonomy: { mode: 'autonomous' } })

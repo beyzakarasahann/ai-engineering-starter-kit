@@ -78,6 +78,7 @@ export function weaknesses(d, item, { root = ROOT, c = config(), earlier = [] } 
   if (!options.length || options.some((o) => !text(o?.name) || !text(o?.how))) out.push('options: at least one, each with "name" and "how"')
   if (!chosen) out.push('choice: the name of one of the options')
   if (!text(d.because)) out.push('because: why this one, in one or two sentences')
+  if (d.sure !== undefined && !(d.sure > 0 && d.sure < 100)) out.push('sure: 1 to 99, how sure you are that this works at the first try')
   if (!text(d.fails)) out.push('fails: how this will most likely go wrong, and how that would be noticed')
   if (item.level === 'advanced') {
     for (const o of options) {
@@ -200,7 +201,8 @@ const FORM = (level) => `{
   "assumptions": [{"text": "...", "matters": true, "state": "verified", "at": "src/file", "has": "exact text there"},
     {"text": "...", "state": "verified", "check": "command that passes"}, {"text": "...", "state": "supported", "source": "where seen"},
     {"text": "...", "matters": true, "state": "unverified", "response": "${RESPONSES.join(' | ')}", "then": "what exactly"}],
-  "choice": "name", "because": "...", "fails": "how it goes wrong most likely, and how that is noticed"${level === 'advanced' ? ',\n  "nothing": "what happens if nothing is done", "only": "instead of a second option, when there is no real one"' : ''}
+  "choice": "name", "because": "...", "fails": "how it goes wrong most likely, and how that is noticed",
+  "sure": 1 to 99, how sure you are that this works at the first try. It is held against what happens${level === 'advanced' ? ',\n  "nothing": "what happens if nothing is done", "only": "instead of a second option, when there is no real one"' : ''}
 }${'  after a failed attempt also: "cause": "why the last approach failed, as far as it was seen"'}`
 /** What to do now, for whoever works on the task. */
 export function instructions(item, c = config()) {

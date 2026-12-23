@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { capabilities } from './abilities.mjs'
 import { backlog, gradeOf, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { open, scan } from './debt.mjs'
@@ -16,7 +17,7 @@ import { main as experiment } from './experiment.mjs'
 import { settingOf } from './improve.mjs'
 import { redact } from './integrity.mjs'
 import { QUESTIONS, judged, understanding } from './judgement.mjs'
-import { advise, badSettings, diagnose, present } from './kit.mjs'
+import { advise, badSettings, diagnose } from './kit.mjs'
 import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, needsAudit, readState, snapshot } from './lib.mjs'
 import { clock, describe, lapsed, limitsOf, paused, stepsOf } from './limits.mjs'
 import { confidence, lessons } from './memory.mjs'
@@ -24,6 +25,7 @@ import { worktrees } from './parallel.mjs'
 import { current, roadmap, states } from './roadmap.mjs'
 import { KIT_SKILLS, installed } from './skills.mjs'
 import { currentBranch, load, readLog, slug, views } from './state.mjs'
+import { evolutionOf } from './research.mjs'
 import { performance } from './team.mjs'
 import { reserve } from './time.mjs'
 
@@ -298,60 +300,8 @@ export function settings(cwd = ROOT) {
   }
 }
 
-/** [id, name, phase, purpose, commands, component, script or skill that has to be there, needs, records that show use, what is not proven]. */
-const PARTS = [
-  ['gates', 'Checks and gates', '1', 'Decides whether a change is verified, by its risk, and refuses weakened tests, secrets and merges without checks.', ['node .ai-kit/verify.mjs', 'node .ai-kit/integrity.mjs'], 'guard', 'verify.mjs', [], (r) => r.log('runs'), 'Windows'],
-  ['review', 'Independent review', '1', 'A second reader judges changes of higher risk before a merge.', ['/finish-batch'], 'auditor', 'verify.mjs', ['gates'], (r) => r.log('audits'), 'how many faults it finds that tests miss'],
-  ['memory', 'Engineering memory', '4', 'Keeps lessons and your preferences, hands the fitting ones to a task and drops what does not help.', ['node .ai-kit/memory.mjs list', '/remember'], null, 'memory.mjs', [], (r) => r.lessons, 'whether lessons lower the number of failed attempts'],
-  ['discovery', 'Opportunity discovery', '3', 'Finds what is worth building, simplifying or removing, with evidence, and never suggests the same twice.', ['/improve-codebase', 'node .ai-kit/discover.mjs'], 'intelligence', 'discover.mjs', ['memory'], (r) => r.ideas, 'whether users notice what it proposes'],
-  ['reasoning', 'Depth of thinking', '5', 'Chooses how much thought a task deserves and keeps the decision with its assumptions.', ['/weigh-options', '/hard-question'], 'intelligence', 'reason.mjs', ['memory'], (r) => r.log('reasoned'), 'whether fewer first attempts fail'],
-  ['flow', 'One way for every task', '6', 'Takes everyday work from its beginning to a checked end and records how it went.', ['node .ai-kit/flow.mjs'], 'intelligence', 'flow.mjs', ['gates', 'reasoning'], (r) => r.attempts.filter((a) => a.by === 'session'), 'time saved in a real product'],
-  ['agents', 'Agents that share work', '7', 'Decides whether helpers pay off, gives each its own checkout and joins only what was checked.', ['node .ai-kit/team.mjs', '/parallel-work'], 'intelligence', 'team.mjs', ['flow'], (r) => r.log('pieces'), 'time saved: one comparison so far, without a clear answer'],
-  ['experiments', 'Controlled experiments', '8', 'Compares two ways of working on the same tasks, with a measure that is fixed beforehand.', ['node .ai-kit/experiment.mjs form'], 'intelligence', 'experiment.mjs', [], (r) => r.log('experiments'), 'small numbers rarely settle anything'],
-  ['evaluation', 'Evidence for quality', '9', 'Says what got better and how reliable that is; plants mistakes to see whether tests notice.', ['node .ai-kit/evaluate.mjs', 'node .ai-kit/evaluate.mjs probe'], null, 'evaluate.mjs', ['gates'], (r) => r.attempts.filter((a) => a.probe), 'whether better numbers mean fewer faults later'],
-  ['interface', 'Looking at the page', '10', 'Measures and photographs a running page before and after a change, and has it judged blind.', ['/design-interface', 'node .ai-kit/interface.mjs'], 'intelligence', 'interface.mjs', [], (r) => Object.values(r.load('views')?.latest ?? {}), 'taste; people with a screen reader'],
-  ['context', 'What to read first', '11', 'Gives a task a short reading list and keeps answers as long as their lines stay the same.', ['node .ai-kit/context.mjs'], null, 'context.mjs', [], (r) => r.attempts.filter((a) => a.reading), 'whether a session reads less'],
-  ['efficiency', 'Where the time goes', '12', 'Adds up time and reading from checks, tasks and sessions, and reuses checks on identical content.', ['node .ai-kit/efficiency.mjs'], null, 'efficiency.mjs', ['gates'], (r) => r.log('runs').filter((x) => x.steps?.some((s) => s.reused !== undefined)), 'time saved in a real product'],
-  ['objectives', 'Goals over weeks', '13', 'Follows one objective through milestones, with a budget and conditions to stop.', ['/plan-work', 'node .ai-kit/roadmap.mjs'], 'intelligence', 'roadmap.mjs', ['flow'], (r) => [...r.log('objectives'), ...(r.load('roadmap') ? [{}] : [])], 'one objective over real weeks'],
-  ['exchange', 'Lessons for other projects', '14', 'Lets marked lessons leave or come in, without names, after your yes.', ['node .ai-kit/exchange.mjs offer'], null, 'exchange.mjs', ['memory'], (r) => [r.load('exchange')].filter(Boolean), 'a lesson that helped elsewhere', (c) => (c.exchange.out || c.exchange.in ? null : 'exchange.in and exchange.out are off')],
-  ['evolution', 'Better ways of working', '15', 'Turns what comes back in separate tasks into a better skill or wording, on trial before it stays.', ['/evolve-skills', 'node .ai-kit/evolve.mjs backlog'], 'intelligence', 'evolve.mjs', ['memory', 'experiments'], (r) => Object.values(r.load('evolution')?.items ?? {}), 'one change that stayed and helped'],
-  ['selfcheck', 'The kit about itself', '16', 'Finds what is broken in this installation and how to repair it.', ['node .ai-kit/kit.mjs', 'node .ai-kit/kit.mjs advise'], null, 'kit.mjs', [], () => null, 'the first hour of somebody new'],
-  ['engine', 'Recursive self-improvement', '17', 'Finds its own weaknesses after every task, tries what you allowed on every other task, and takes back what does harm.', ['node .ai-kit/evolve.mjs engine'], 'intelligence', 'improve.mjs', ['evolution'], (r) => Object.values(r.load('evolution')?.items ?? {}).filter((x) => ['tune setting', 'drop lesson'].includes(x.kind)), 'that improving itself pays off', (c) => (Object.keys(c.evolution.allow).length ? null : 'evolution.allow is empty: it finds and proposes, and tries nothing by itself')],
-  ['autopilot', 'Sessions of some hours', '18', 'Works from one sentence and a duration: chooses, builds, checks, keeps or takes back, and reports.', ['/improve Improve this project for 3 hours', 'node .ai-kit/autopilot.mjs status'], 'intelligence', 'autopilot.mjs', ['discovery', 'flow', 'gates'], (r) => r.log('autopilot'), 'a night in a real product', (c) => (c.autonomy.mode === 'discovery' ? 'autonomy.mode is discovery: it looks and writes tasks, and builds nothing' : null)],
-  ['judgement', 'Judging ideas', '19', 'Makes an idea beat doing nothing, writes the task text and asks afterwards whether it was worth it.', ['node .ai-kit/discover.mjs look', 'node .ai-kit/evolve.mjs ways'], 'intelligence', 'judgement.mjs', ['discovery'], (r) => r.attempts.filter((a) => a.idea), 'whether better ideas come out'],
-  ['debt', 'Prompt debt', '25', 'Finds what you have to say again and again, why, and whether it gets less after a wish was kept.', ['node .ai-kit/debt.mjs'], null, 'debt.mjs', ['memory'], (r) => Object.values(r.load('prompting')?.units ?? {}), 'that repetitions get fewer; sentences in quite other words', (c) => (c.prompting.read ? null : 'prompting.read is off')],
-  ['dashboard', 'This page', '20', 'Shows all of it for the project you are in, on this computer only.', ['/dashboard', 'node .ai-kit/dashboard.mjs open'], 'dashboard', 'dashboard.mjs', [], () => null, 'other browsers than Chrome'],
-]
-/** What a number here shows about the effect, and only that. */
-const EFFECT = {
-  experiments: (r) => { const all = r.log('experiments'); return all.length ? `${all.filter((e) => e.verdict === 'improved').length} of ${all.length} found something better` : null },
-  evolution: (r) => { const all = Object.values(r.load('evolution')?.items ?? {}); const n = all.filter((x) => x.state === 'active').length; return n ? `${n} change(s) in use` : null },
-  autopilot: (r) => { const all = r.log('autopilot'); const n = all.reduce((s, x) => s + (x.done ?? 0), 0); return all.length ? `${n} task(s) kept in ${all.length} session(s)` : null },
-  flow: (r) => { const all = r.attempts.filter((a) => a.by === 'session'); return all.length ? `${all.filter((a) => a.state === 'done').length} of ${all.length} tasks finished` : null },
-  agents: (r) => { const all = r.log('pieces'); return all.length ? `${all.filter((p) => p.result === 'accepted').length} of ${all.length} pieces accepted` : null },
-  review: (r) => { const all = r.log('audits'); return all.length ? `${all.filter((a) => a.verdict === 'REJECT').length} of ${all.length} reviews refused something` : null },
-  judgement: (r) => { const all = r.attempts.filter((a) => a.large && a.state === 'done'); return all.length ? `worth seen in ${all.filter((a) => a.useful?.seen).length} of ${all.length} larger tasks` : null },
-}
-export function capabilities(cwd = ROOT, c = config()) {
-  const cache = {}
-  const manifest = parse(join(cwd, '.ai-kit/manifest.json'))
-  const r = { log: (n) => cache[n] ??= readLog(n, cwd), load: (n) => load(n, null, cwd), attempts: lastOf(readLog('attempts', cwd)), lessons: lessons(cwd, c), ideas: Object.values(backlog(cwd).ideas) }
-  const young = ['intelligence', 'trial', 'dashboard']
-  return { components: manifest?.components ?? [], list: PARTS.map(([id, name, phase, purpose, commands, component, what, needs, records, open, off]) => {
-    const there = present([, , , what], cwd) && (!component || !manifest || manifest.components.includes(component))
-    const why = there ? off?.(c) ?? null : component ? `the component "${component}" is not installed` : 'its script is missing'
-    const used = there ? records(r) : []
-    const times = used === null ? null : used.length
-    const last = used?.map((x) => x.at ?? x.added ?? null).filter(Boolean).sort().at(-1) ?? null
-    return {
-      id, name, phase, purpose, commands, component, needs, uncertain: open, off: why, experimental: young.includes(component) || !component && Number(phase) >= 9,
-      state: !there ? 'not installed' : why ? 'limited' : times ? 'in use' : 'ready', used: times, last, effect: there ? EFFECT[id]?.(r) ?? null : null,
-    }
-  }) }
-}
-
 /** Every part the page can ask for. */
-export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities }
+export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities, evolution: evolutionOf }
 export function section(name, cwd = ROOT, id = undefined) {
   if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
   // Damaged settings must not take the page away: it is the place where one sees that they are damaged.

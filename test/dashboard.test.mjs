@@ -37,7 +37,7 @@ test('every part answers in a project without any record, and invents nothing', 
   const a = section('analytics', r.dir).data
   assert.deepEqual([a.totals.tasks, a.weeks, a.kinds, a.used], [0, [], [], null])
   const all = section('capabilities', r.dir).data.list
-  assert.equal(all.length, 21)
+  assert.equal(all.length, 22)
   assert.ok(all.every((c) => c.effect === null && c.state !== 'in use'), 'nothing was used here')
   assert.equal(all.find((c) => c.id === 'autopilot').state, 'limited')
   assert.equal(section('now', r.dir).data.run, null)

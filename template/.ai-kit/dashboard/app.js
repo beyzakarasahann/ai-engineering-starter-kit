@@ -271,6 +271,21 @@ function learning(d) {
         block(say.noticed, x.weaknesses.length ? [h('ul', { class: 'lines' }, noticed.slice(0, 5).map((w) => h('li', {}, h('strong', {}, say.own[w.kind] ?? w.kind), h('p', { class: 'quiet' }, w.tasks ? say.inTasks(w.tasks) : w.what)))), h('p', { class: 'quiet' }, say.trying)] : h('p', { class: 'quiet' }, say.noticedNone)),
       ]
     }),
+    later('evolution', (x) => {
+      const rows = (l, draw) => h('ul', { class: 'lines' }, l.map((y) => h('li', {}, draw(y))))
+      const proved = x.parts.filter((p) => ['shown', 'weak', 'mixed'].includes(p.standing))
+      const unproved = x.parts.filter((p) => p.standing === 'unproven').length
+      const [asked, answered] = [x.questions.filter((q) => ['open', 'planned'].includes(q.state)), x.questions.filter((q) => q.state === 'closed')]
+      const tries = x.questions.flatMap((q) => q.hypotheses.filter((y) => y.to !== null))
+      const tried = (l) => rows(l, (y) => [h('strong', {}, y.how), h('p', { class: 'quiet' }, `${say.tested[y.state] ?? y.state} · ${say.fromTo(y.from, y.to, y.n)}`)])
+      return [
+        block(say.canDo, proved.length ? rows(proved, (p) => [h('strong', {}, say.able[p.id] ?? p.name), h('p', { class: 'quiet' }, `${say.standing[p.standing]} · ${say.ofN(p.hit, p.n)}`)]) : null, h('p', { class: 'quiet' }, say.unproved(unproved))),
+        x.gaps.length > 0 && block(say.fallsShort, rows(x.gaps.slice(0, 5), (g) => [h('p', {}, g.what), g.aside && h('p', { class: 'quiet' }, say.aboutMeasure)])),
+        block(say.asks, asked.length ? rows(asked, (q) => [h('strong', {}, q.question), h('p', { class: 'quiet' }, say.because(q.because))]) : h('p', { class: 'quiet' }, say.asksNone)),
+        tries.length > 0 && block(say.triedOut, tried(tries), h('p', { class: 'quiet' }, say.notInUse)),
+        answered.length > 0 && block(say.answered, rows(answered, (q) => [h('strong', {}, q.learned), h('p', { class: 'quiet' }, say.costMin(q.minutes))])),
+      ]
+    }),
     block(say.efficiency, later('analytics', (x) => h('p', { class: x.totals.tasks ? null : 'quiet' }, x.totals.tasks ? say.firstTry(x.totals.first, x.totals.tasks) : say.noEfficiency))),
   ]
 }

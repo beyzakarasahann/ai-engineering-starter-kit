@@ -96,6 +96,7 @@ Each script explains its commands in its first lines.
 | `hygiene.mjs`, `quality.mjs`, `learn.mjs` | dead and doubled code; hotspots and how the checks do; failures that repeat |
 | `memory.mjs` | what was learned: `find`, `show`, `list`, `add`, `feedback`, `confirm`, `correct`, `retire`, `drop`, `share`, `export`, `import`, `check`, `forget-all` |
 | `experience.mjs` | takes records out of the history and shows failures that come back; `skills`: what could become a skill, as data; `effect`: what became of tasks that were given lessons |
+| `research.mjs` | what the way of working can do by its records, where it falls short, and a comparison of two versions by a protected measure: (none), `self`, `gaps`, `ask`, `plan`, `try`, `settle`, `close`, `drop`, `lineage`, `trust` |
 | `evolve.mjs` | turns what came back into a candidate for a better skill, instruction or wording: (none), `backlog`, `engine`, `review`, `note`, `form`, `draft`, `refine`, `check`, `trial`, `activate`, `rollback`, `reject`, `show`, `export`, `result` |
 | `experiment.mjs` | the same tasks with and without a change: `form`, `plan`, `jobs`, `task`, `enter`, `review`, `show`, `refine`, `decide`; `methods`: which way went well for which kind of task |
 | `context.mjs` | what to read for a task, and what was found out before: `"<the task>"`, `keep`, `known`, `forget`, `map`, `check` |
@@ -413,6 +414,22 @@ One task is never enough, a skill whose tasks went well is left alone, and what 
 - **Closed**: `finish-batch`, `autopilot`, `evolve-skills` and the auditors are only named, for you to change. Limits, criteria and checks of a task are no part of a wording.
 - **An activated file** is yours: an update of the kit treats it as changed by you, and uninstalling leaves it. Roll it back first if you do not want to keep it.
 - **For a program that improves by itself**: `export <id>` prints baseline, candidate, conditions, cases and numbers as `version: 1`; `result <id> <file>` takes `{version, candidateVersion, by, cases: [{id, baseline, candidate}]}`. Only a trial takes results, and they activate nothing. `experiment.mjs` hands in its own.
+
+### How the way of working studies itself
+a weakness that was seen → a question → two to four explanations that compete → a version of each → the cases held back → a lesson → the next question
+
+`node .ai-kit/research.mjs` says where this stands and names the one next step. Questions lie beside the candidates of `evolve.mjs`, lessons go to `memory.mjs`. New is only the list of replays of `context.mjs check` (`readings`).
+
+- **`self`** is made from the records each time. That a part is installed or used says nothing about it: *shown* and *weak* need five cases and a range that lies clearly on one side; everything else is *mixed* or *unproven*. An ability that rests on a weak one says so.
+- **Estimates are held against what came**: `flow.mjs begin --sure 80`, or `"sure"` in a decision. It is a feeling in per cent and no probability. Where it was wrong often enough, the next one who says it is told. Work of a kind that mostly fails at the first try is announced when it begins.
+- **`gaps`** need separate records. Without one there is no question, and without a question nothing is changed.
+- **`plan`** fixes a measure, a budget and what would refute each explanation. The measure is a committed script that is called with the folder of a version and prints one number for each case. It is measured first: the same version twice has to be equal, and a deliberate mistake has to lower the result. For what a script cannot score, use `experiment.mjs`.
+- **`try`** measures a commit that is built on the fixed version, in a checkout of its own. The script always comes from the commit in which it was fixed. A version that changes it, or a file of `autonomy.protect`, is refused. About half of the cases are held back, chosen by their names, and stay so when the same weakness is asked again. Nothing of their results is shown or kept, also not when a version fails.
+- **`settle`** looks at those once for each explanation, and measures the present version again beside it instead of trusting a record. *Supported* needs the gain that was asked for and a chance below `experiments.maxChance`, divided by all looks at these cases, those of earlier questions too. *Rejected* means harm that chance does not explain; everything else is *no answer*, and not taken either. A version that leaves out a case is worse. Nothing is in use by it: the commit goes through checks and review like any other.
+- **`lineage`** lists every change that was tried, of both ways: parent, reason, result, losses, cost, whether it was merged, and the way back. **`trust`** names what speaks against the measures themselves. That is told to you and cannot be researched.
+- **In a run**, `/improve your engineering intelligence for 3 hours` shows this and lets the run ask. It measures no versions, closes no question and changes no file: `plan`, `try`, `settle`, `close` and `drop` are refused in a run, like experiments.
+- **What it cannot see**: whether the cases are like real work. Whoever writes the measure knows the explanations, so a gain on past cases is a sign until later tasks show it too. The script is trusted like a test: it can print what it likes. So it has to do the counting itself and run the version in a process of its own; a version whose own code or data decides the score has no measure.
+- **It is no sandbox.** A version is code that runs with your rights. Carelessness and shortcuts are stopped; code that sets out to deceive is not: it could rewrite the plan, its seal too. That shows only when the seal `settle` prints is compared with the one `plan` printed, so keep that one. A measurement that is interrupted ends, and can leave its temporary checkout (`git worktree list`). Whoever runs the measure by hand also sees the cases held back. That is what the review of a supported version is for: it reads the version, the script and the seal.
 
 ### How an improvement is proved
 baseline → hypothesis → change → measure → judge → keep, refine or reject

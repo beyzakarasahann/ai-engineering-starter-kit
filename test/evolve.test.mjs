@@ -37,7 +37,7 @@ test('opportunities: one task is none, three are, and the form follows what came
   const skills = ['a', 'b', 'c', 'd', 'e'].map((id) => task(id, { tries: [{ did: 'x' }], skills: ['plan-work', 'optimize'] }))
   assert.deepEqual(look({ attempts: skills }).map((o) => o.kind), ['combine skills'])
   const skipped = ['a', 'b', 'c'].map((id) => task(id, { state: 'rejected', tries: [], why: 'it is used by a script', kind: 'simplification' }))
-  assert.match(look({ attempts: skipped })[0].what, /3 tasks of the kind simplification were skipped/)
+  assert.match(look({ attempts: skipped })[0].what, /3 tasks of the kind simplification were dropped/)
   const lesson = (id, sources, more) => ({ id, kind: 'experience', status: 'observation', lesson: 'Read both calendars before a date is compared', when: ['src/dates/**', 'kind:bug'], why: 'x', sources, seen: sources.length, checked: new Date().toISOString().slice(0, 10), usage: { given: 0, helped: 0, misled: 0 }, ...more })
   assert.deepEqual(look({ known: [lesson('1', ['task a', 'task b'])] }), [])
   assert.equal(look({ known: [lesson('1', ['task a', 'task b', 'task c'])] })[0].kind, 'new skill')

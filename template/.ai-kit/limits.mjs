@@ -181,6 +181,7 @@ export function barredCommand([command, ...args], l) {
   if (args.some((a, i) => /(^|\/)exchange\.mjs$/i.test(a) && ['give', 'take', 'back'].includes(args[i + 1]))) return 'what leaves this project or comes in is the owner\'s decision, not the run\'s'
   const tests = args.findIndex((a) => /(^|\/)experiment\.mjs$/i.test(a))
   if (tests >= 0 && ['plan', 'enter', 'refine', 'decide'].includes(args[tests + 1])) return 'a run starts no experiments: that would be a loop inside a loop. Its report names what is worth one'
+  if (args.some((a, i) => /(^|\/)research\.mjs$/i.test(a) && ['plan', 'try', 'settle', 'close', 'drop'].includes(args[i + 1]))) return 'a run asks questions about the way of working; it neither measures versions of it nor decides what was learned'
   if (l.mode === 'discovery' && ['commit', 'add', 'merge', 'rebase', 'reset', 'restore', 'checkout', 'switch', 'stash', 'revert'].includes(sub)) return 'the mode is discovery, which changes nothing'
   return null
 }
@@ -227,8 +228,8 @@ export function barredShare(file, root, agent, c = config()) {
   const taken = mine.find((s) => !outside(s, file))
   return taken ? `step ${taken.id} is with an agent. Collect or cancel it first: node .ai-kit/team.mjs next` : null
 }
-const COORDINATES = /(^|\/)(autopilot|team|plan|discover|evolve|experiment|reason|memory|case|loop|flow|evaluate|interface|roadmap|exchange)\.mjs$/i
-const LOOKS = /^(status|show|list|find|check|brief|record|methods|form|measure|identity|compare)$/
+const COORDINATES = /(^|\/)(autopilot|team|plan|discover|evolve|research|experiment|reason|memory|case|loop|flow|evaluate|interface|roadmap|exchange)\.mjs$/i
+const LOOKS = /^(self|gaps|lineage|trust|status|show|list|find|check|brief|record|methods|form|measure|identity|compare)$/
 /** Why a delegated agent must not run this command (given as words), or null. */
 export function barredHelper(words, l) {
   const at = words.findIndex((w) => COORDINATES.test(w))

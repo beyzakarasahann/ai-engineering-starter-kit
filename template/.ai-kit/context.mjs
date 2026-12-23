@@ -17,7 +17,7 @@ import { SOURCE } from './hygiene.mjs'
 import { ROOT, config, git, isCode, isMain, isPrivate, isTest, matches } from './lib.mjs'
 import { forbidden, relation, wordsOf } from './memory.mjs'
 import { history } from './quality.mjs'
-import { cli, daysSince, load, locked, options, readLog, save, shortId, today } from './state.mjs'
+import { cli, daysSince, load, log, locked, options, readLog, save, shortId, today } from './state.mjs'
 import { outline } from './where.mjs'
 
 const KIT = ['.ai-kit/**', '.claude/**']
@@ -334,7 +334,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   if (command === 'keep') { const r = keep(JSON.parse(readFileSync(!o._[0] || o._[0] === '-' ? 0 : join(cwd, o._[0]), 'utf8')), cwd, c); return `kept as ${r.id}${r.replaced.length ? `, instead of ${r.replaced.join(', ')}` : ''}${r.against.length ? `. IT CONTRADICTS ${r.against.join(', ')}: find out which is right and forget the other` : ''}` }
   if (command === 'known') { const list = answers(cwd, o._.join(' '), c); return knownText(list.slice(0, 20)) || 'nothing was kept about that' }
   if (command === 'forget') return locked('answers', cwd, () => { const all = load('answers', {}, cwd); if (!all[o._[0]]) throw new Error(`no answer ${o._[0] ?? ''}`); delete all[o._[0]]; save('answers', all, cwd); return 'forgotten' })
-  if (command === 'check') { const n = Number(o.commits ?? 40); if (!(n >= 1 && n <= 300)) throw new Error('--commits: 1 to 300'); const rows = measure({ cwd, c, commits: n }); return o.json ? JSON.stringify(rows, null, 1) : measureText(rows, c.context.maxFiles, cwd) }
+  if (command === 'check') { const n = Number(o.commits ?? 40); if (!(n >= 1 && n <= 300)) throw new Error('--commits: 1 to 300'); const rows = measure({ cwd, c, commits: n }); const all = (k) => rows.reduce((s, r) => s + r[k], 0) / rows.length; if (rows.length) log('readings', { n: rows.length, found: all('found'), usual: all('usual'), worst: rows.filter((r) => !r.found).slice(0, 4).map((r) => r.commit) }, cwd); return o.json ? JSON.stringify(rows, null, 1) : measureText(rows, c.context.maxFiles, cwd) }
   const all = options(argv, { flags: ['json'] })
   const chars = Number(all.chars ?? c.context.maxChars)
   if (!(chars >= 1000)) throw new Error('--chars: 1000 or more')

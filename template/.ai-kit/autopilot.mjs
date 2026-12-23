@@ -31,6 +31,7 @@ import { lookBack, lookBackText } from './improve.mjs'
 import { absorb, recall, recallText } from './experience.mjs'
 import { lessons, used, wordsOf } from './memory.mjs'
 import { skillsFor } from './skills.mjs'
+import { status as research } from './research.mjs'
 import { assess, beliefs, chosenOf, decisionOf, doubts, failed as rethink, instructions, open as deliberate, putAside } from './reason.mjs'
 import { condense } from './run.mjs'
 import { noGain, outcome, route, thoughtOf, unfinished } from './flow.mjs'
@@ -404,6 +405,7 @@ function advance(run) {
   const best = s.list.filter((x) => !['deferred', 'blocked'].includes(x.state) && !run.tasks.some((t) => t.id === x.id))[0]
   return { text: `DISCOVER: ${again ? 'nothing was handed in for this look yet, so here it is again' : run.idle > 1 ? 'the last look brought nothing this run may do. Look from other sides' : 'the list has nothing for this run'}${run.goal ? `, with this goal in mind: ${run.goal}` : ''}. ${describe(run.limits)}. About ${Math.max(0, roomOf(run))} minutes are left for work: a look takes at most a sixth of them, and what cannot be finished in the rest goes on the list for later. Bring also what is worth doing and lies outside of it: that is for the owner. Do the look, hand in the result, also an empty one, then: node .ai-kit/autopilot.mjs next${best ? `\nThe best open entry was not taken: ${best.id} ${best.title} ${ineligible(best, run)}` : ''}\n\n${look(s, run.idle === 1 ? (FOCUS[run.limits.focus]?.sides ?? []).filter((side) => !s.c.discovery.never.includes(side)) : [])}` }
 }
+const said = (work) => { try { const r = work(); return typeof r === 'string' ? r : r?.text ?? '' } catch (error) { return `not looked at: ${error.message}` } }
 /**
  * "Improve your own way of working": one look at what the records say, at most evolution.perRun candidates, and the end.
  * It changes no file. Values the owner allowed are tried by themselves in ordinary tasks; everything else waits for them.
@@ -415,9 +417,7 @@ function ownWork(run) {
   run.idle++
   run.seen = known
   keep(run)
-  const said = (command) => { try { return evolve([command]) } catch (error) { return `not looked at: ${error.message}` } }
-  const text = (r) => (typeof r === 'string' ? r : r?.text ?? '')
-  return { text: `IMPROVE THE WAY OF WORKING. No file of the project changes, and nothing you write is used before the owner agreed to a trial.\n\n${text(said('backlog'))}\n\n${text(said('engine'))}\n\nTake at most ${config().evolution.perRun} weaknesses that separate tasks speak for. For each: find the cause in those tasks, then \`node .ai-kit/evolve.mjs form <weakness>\` and \`draft\`, the smallest change that would have prevented it. No evidence, no candidate: an empty result is a good one. Then: node .ai-kit/autopilot.mjs next` }
+  return { text: `IMPROVE THE WAY OF WORKING. No file of the project changes, and nothing you write is used before the owner agreed to a trial.\n\n${said(() => evolve(['backlog']))}\n\n${said(() => evolve(['engine']))}\n\nWhat it can do and what it asks itself:\n${said(() => research(undefined, undefined, { inRun: true }))}\n\nTake at most ${config().evolution.perRun} weaknesses that separate tasks speak for. For each: find the cause in those tasks, then \`node .ai-kit/evolve.mjs form <weakness>\` and \`draft\`, the smallest change that would have prevented it. No evidence, no candidate: an empty result is a good one. Then: node .ai-kit/autopilot.mjs next` }
 }
 
 export const status = (run) => [
