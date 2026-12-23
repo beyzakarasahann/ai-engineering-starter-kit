@@ -283,7 +283,7 @@ function solved(d) {
       h('h3', {}, say.evidence), x.proof.length > 0 && proved(x.proof, x.title), list.length > 0 && h('ul', { class: 'said' }, list.map((t) => h('li', {}, t))),
       x.tests.length > 0 && [h('p', {}, say.proofTests), h('ul', { class: 'said' }, x.tests.map((t) => h('li', {}, `“${t.name}”`, !t.still && ` (${say.testGone})`))), x.moreTests > 0 && h('p', { class: 'quiet' }, say.andMore(x.moreTests))],
       !x.tests.length && x.testFiles.length > 0 && h('p', {}, say.proofFiles, ' ', h('code', {}, x.testFiles.join(', '))),
-      x.level === 'none' && h('p', {}, say.proofNone), x.pictures.length > 0 && !x.proof.some((p) => p.after) && pictures(x),
+      x.level === 'none' && h('p', {}, say.proofNone), x.pictures.length > 0 && !x.proof.length && pictures(x),
       h('details', { class: 'small', 'data-id': `sd-${x.id}` }, h('summary', {}, say.details), pairs([[say.files, x.files.join(', ')], [say.commits, x.commits.join(', ')], [say.tests, x.testFiles.join(', ')], [say.origin, x.from === 'task' ? say.fromTask : say.fromHistory]])),
     ]
   }))
