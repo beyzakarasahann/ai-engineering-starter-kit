@@ -35,6 +35,10 @@ test('a time the wish speaks of is not how long to work, and two durations are r
   assert.throws(() => limitsOf(A, { say: 'the export 3h, the import 1h' }), /--for 2h/)
   assert.equal(limitsOf(A, { say: 'the export 3h, the import 1h', for: '2h' }).maxMinutes, 120, 'the answer to that is heard')
 })
+test('more ways to say how long, and none that is silently wrong', () => {
+  for (const [text, n] of [['on beş dakika', 15], ['kırk beş dakika', 45], ['for forty five minutes', 45], ['forty-five minutes', 45], ['twenty minutes', 20], ['yirmi dakika', 20], ['1:30 hours', 90], ['three quarters of an hour', 45], ['a quarter of an hour', 15], ['add a 24h view', null], ['son 24 saat görünümü ekle', null]]) assert.equal(minutesIn(text), n, text)
+  assert.throws(() => minutesIn('for 3 hours but stop after 2 hours'), /two durations/)
+})
 test('to work by itself is not to work on itself', () => {
   for (const text of ['work by yourself on the checkout', 'on your own', 'kendi kendine çalış, ödeme sayfasını iyileştir', 'kendin çalış', 'kendine güven']) assert.notEqual(focusOf(text), 'self', text)
   for (const text of ['improve yourself', 'your own way of working', 'kendini geliştir', 'kendi çalışma biçimini iyileştir']) assert.equal(focusOf(text), 'self', text)
@@ -64,6 +68,17 @@ test('the time a task takes is learned from how long tasks took here', () => {
   assert.ok(expected(2, quick).minutes < 19 && expected(2, quick).minutes > 3, 'two move the guess and do not decide it')
   assert.ok(expected(3, took(3, 20, 1)).minutes > expected(3, took(3, 20, 2)).minutes, 'each one more counts for more')
   assert.ok(expected(3, took(3, 80, 2)).minutes > 40, 'and in both directions')
+})
+test('a run for named entries builds these and no other, and an old no is not taken up again by itself', () => {
+  const x = (id, more) => ({ id, kind: 'bug', title: 't', score: 90, risk: 'low', files: [], idea: { effort: 1, criteria: [], ...more } })
+  const run = runWith({ mode: 'assisted', only: 'aaaaaaaa' }, { accepted: ['aaaaaaaa', 'bbbbbbbb'] })
+  assert.equal(ineligible(x('aaaaaaaa'), run, DEFAULTS, []), null)
+  assert.match(ineligible(x('bbbbbbbb'), run, DEFAULTS, []), /not among the entries this run was started for/)
+  assert.match(judgeCommand('node .ai-kit/autopilot.mjs start --mode assisted --only aaaaaaaa', { settings: merge(DEFAULTS, { autonomy: { mode: 'assisted' } }) }).reason, /only these entries: aaaaaaaa/)
+  assert.throws(() => limitsOf(A, { only: 'all' }), /--only: the ids/)
+  const despite = { despite: { id: 'cccccccc', because: 'x' } }
+  assert.match(ineligible(x('dddddddd', despite), runWith(), DEFAULTS, []), /for the owner/)
+  assert.equal(ineligible(x('dddddddd', despite), runWith({}, { accepted: ['dddddddd'] }), DEFAULTS, []), null)
 })
 test('nothing is begun that cannot be finished, and the closing keeps its share', () => {
   const x = (effort) => ({ id: 'a', kind: 'bug', title: 't', score: 90, risk: 'low', files: [], idea: { effort, criteria: [] } })
@@ -162,7 +177,7 @@ test('a long command is work, a closed computer is not', () => using(CODE, (r) =
   writeFileSync(steps, '.')
   utimesSync(steps, at(60), at(60))
   assert.ok(clock(run, { now, cwd: r.dir }).active <= 16, 'nobody worked')
-  worked(r.dir)
+  worked(now - 60 * MIN, r.dir)
   step(r.dir, now)
   assert.ok(clock(run, { now, cwd: r.dir }).active >= 59, 'the command ran all the time')
 }))
@@ -175,4 +190,14 @@ test('the page does not let a finished run grow older', () => using(CODE, (r) =>
   const { minutes, ...old } = last
   r.write('.git/ai-kit-learning/autopilot-last.json', { ...old, started: ago(72 * 60), ended: ago(71 * 60) })
   assert.equal(JSON.parse(r.node('.ai-kit/dashboard.mjs', ['data', 'now']).stdout).data.last.minutes, 60)
+}))
+test('a night stays a night, although a command runs after it', () => using(CODE, (r) => {
+  install(r, {})
+  const now = Date.now()
+  const steps = join(r.dir, '.git/ai-kit-learning/autopilot-steps')
+  mkdirSync(dirname(steps), { recursive: true })
+  writeFileSync(steps, '.')
+  utimesSync(steps, new Date(now - 600 * MIN), new Date(now - 600 * MIN))
+  worked(now - MIN, r.dir)
+  assert.ok(clock({ started: ago(600, now), pauses: [] }, { now, cwd: r.dir }).active <= 17)
 }))

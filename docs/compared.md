@@ -22,6 +22,6 @@ If you know what you want and like to work it out in a talk, Superpowers or Comp
 | Stops dangerous commands, holds back unchecked work | tests in which each gate refuses something; `node .ai-kit/kit.mjs` asks the real hooks |
 | Works alone within its limits | one run of 30 minutes on its own code, two small ones on a trial project |
 | Finds what is worth doing | **not shown**: in [pilot 1](../self/pilot-1-result.md) a reader found nothing worth an hour in its list. The list was changed since, and not judged again |
-| Better results than Claude Code alone | **not shown**: no comparison in real use exists |
+| Better results than Claude Code alone | **not shown**. One small comparison on an invented project: the same faults repaired with and without the kit, and about twice the time with it. It was too easy to say more and was removed. No comparison in real use exists |
 | Learns from outcomes | that answers are asked for and move the order: tests. That choices get better: **not shown** |
 | Less to say for the owner | **not shown**: it counts repeated instructions, and nobody has used it for weeks yet |

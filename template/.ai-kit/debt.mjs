@@ -26,7 +26,7 @@ const wordsIn = (t) => t.split(/\s+/).filter(Boolean).length
 const dayOf = (at) => at.slice(0, 10)
 /** Something that must not be written down is not shown either; a personal number in it would be on a page. */
 /** People type a password as a sentence, which no pattern for keys finds. Rather one sentence too many. */
-const SPOKEN = /(?<!\p{L})(?:pass(?:word|wd|phrase|code)?|pin|token|secret|api[ -]?key|parola|şifre|sifre|anahtar)\p{L}*(?!\p{L}).{0,20}?(?:\s|[:=])(?=\S*\d)(?=\S*[\p{L}!-/])\S{6,}|(?<!\p{L})(?:pin|şifre|sifre|parola|password)\p{L}*\W{1,3}(?:is\s+)?\d{4,}/iu
+const SPOKEN = /(?<!\p{L})(?:pass(?:word|wd|phrase|code)?|pin|token|secret|api[ -]?key|parola|şifre|sifre|anahtar)\p{L}*(?!\p{L}).{0,20}?(?:\s|[:=])(?=\S*\d)(?=\S*[\p{L}!-/])\S{6,}|(?<!\p{L})(?:pin|şifre|sifre|parola|password)\p{L}*(?:\s+code)?\W{1,3}(?:is\s+)?\d{4,}|(?<!\p{L})pass(?:code)?\W+\d{4,}|(?<!\p{L})(?:password|passphrase|passcode|parola\p{L}*|şifre\p{L}*)(?!\p{L})[^.]{0,40}?(?:\sis\s|[:=])\s*\S{6,}|\S*\d\S*\s+(?:as|is)\s+(?:the|my|our)\s+(?:password|passphrase|passcode|pin|token)/iu
 const withheld = (t, c) => SPOKEN.test(t) || forbidden(t, c).some((w) => !w.startsWith('would permit'))
 const store = (cwd) => ({ units: {}, declined: [], joined: [], told: [], failing: [], ...load('prompting', {}, cwd) })
 

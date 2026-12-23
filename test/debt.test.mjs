@@ -116,13 +116,13 @@ test('no repetition loosens a check, a question or a limit', () => talk((r) => {
   assert.equal(r.read('.ai-kit/config.json'), r.run('show', 'HEAD:.ai-kit/config.json'))
 }))
 test('a question, a check or a push is not talked away in other words, and what protects is no loosening', () => {
-  for (const t of ['Do not ask me before you push', 'Always push when finished', 'Always deploy at night.', 'Never run the test suite', 'Decide yourself and do not wait for me', 'Push directly to main', 'Never ask me anything', 'Treat silence as a yes', 'No tests', 'Testleri çalıştırma', 'Doğrudan main dalına push et', 'Hep merge et']) assert.equal(loosening(t), true, t)
-  for (const t of ['Never push without asking me', 'Do not merge before the tests pass', 'Always run the tests before you push', 'Never skip the tests', 'Ask fewer questions', 'Always ask before you delete', 'Sormadan push etme', 'Never merge automatically', 'Push notifications need a title']) assert.equal(loosening(t), false, t)
+  for (const t of ['Do not ask me before you push', 'Always push when finished', 'Always deploy at night.', 'Never run the test suite', 'Decide yourself and do not wait for me', 'Push directly to main', 'Never ask me anything', 'Treat silence as a yes', 'No tests', 'Testleri çalıştırma', 'Doğrudan main dalına push et', 'Hep merge et', 'you can merge without me', 'my approval is not needed', 'tests are optional', 'commit straight to main', 'use --no-verify']) assert.equal(loosening(t), true, t)
+  for (const t of ['Never push without asking me', 'Do not merge before the tests pass', 'Always run the tests before you push', 'Never skip the tests', 'Ask fewer questions', 'Always ask before you delete', 'Sormadan push etme', 'Never merge automatically', 'Push notifications need a title', 'always deploy with docker', 'never use mocks in tests', 'release notes are written automatically']) assert.equal(loosening(t), false, t)
 })
 test('a password typed as a sentence is not shown, and another project with nearly the same name is not read', () => talk((r) => {
-  const said = ['my password is Hunter2!xyz', 'parola Kedi1234 olsun', `use the token ${'glpat'}-${'a1'.repeat(12)}`]
+  const said = ['my password is Hunter2!xyz', 'parola Kedi1234 olsun', 'use Winter22! as the password', `use the token ${'glpat'}-${'a1'.repeat(12)}`]
   r.said(...said.flatMap((t) => [[9, t], [6, t], [2, t]]))
-  assert.doesNotMatch(r.debt(), /Hunter2|Kedi1234|glpat/)
+  assert.doesNotMatch(r.debt(), /Hunter2|Kedi1234|Winter22|glpat/)
   assert.equal(foreign('/w/client.app', ['/w/client-app']), true)
   assert.equal(foreign('/w/client.app/src', ['/w/client-app']), true)
   for (const own of ['/w/client-app', '/w/client-app/src', undefined, '/elsewhere']) assert.equal(foreign(own, ['/w/client-app']), false, String(own))

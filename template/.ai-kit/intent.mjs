@@ -69,16 +69,19 @@ const HEAVY = {
 }
 const anyOf = (name) => `${HEAVY[name].join('|')}${{ push: '|pull requests?|pr', publish: '|production' }[name] ?? ''}`
 /** "Merge it" and "push to develop" hand something over; "merge the two lists" and "push notifications" speak of the product. */
-const REPO = '(?:the |my |our |your |this |that )?(?:\\p{L}+ )?(?:branch|pr|pull request|changes?|commits?|work|batch)'
+const PLACE = '(?:to|into|in|on|onto)\\s+(?:the\\s+)?(?:main|master|develop|trunk|prod\\p{L}*|staging|origin|remote|github|npm|web|store|\\S+ branch)(?!\\p{L})'
+const TAIL = `(?=\\s*(?:$|[.,;!?]|(?:now|please|when|if|only if|once|after|for me|live|public|(?:and|then) (?:push|merge|publish|deploy|release|ship|close|delete|stop))(?!\\p{L})|${PLACE}))`
+const REPO = `(?:the |my |our |your |this |that |these |those |all )?(?:\\p{L}+ )?(?:branch|pr|pull request|changes?|commits?|work|batch)${TAIL}`
 const MARK = '(?:(?:v|version )?\\d[\\d.]*)'
 const GIVEN = { push: REPO, merge: `${REPO}|\\S+ (?:in)?to (?:the )?(?:main|master|develop|trunk)`, publish: `${REPO}|${MARK}|(?:the |this |a )?(?:new )?(?:release|version|package|site|website|app|page)(?=\\s*(?:[.,;!?]|$|(?:to|on|now|and|then)(?!\\p{L})))`,
   delete: '(?:the|this|that|these|those|all|every|my|our|your|old|unused|both|its?)', send: '(?:the|this|that|these|those|all|my|our|your|an?|him|her)', pay: '(?:the|this|that|these|those|all|my|our|your|an?|for)' }
-const HANDED = '(?:it|this|that|them|these|those|all|everything)(?!\\p{L})|(?:to|into|on|onto|now|then|and|please|live|public)(?!\\p{L})|[.,;!?]|$'
+const HANDED = `(?:it|this|that|them|these|those|all|everything)(?!\\p{L})${TAIL}|${TAIL.slice(3, -1)}`
+const LOOSE = '(?:it|this|that|them|these|those|all|everything|now|please)(?!\\p{L})|[.,;!?]|$'
 /** What happens each time something else happens is a feature. Nobody allowed it to happen now. */
-const EACH_TIME = W('automatically|when(?:ever)?|every time|each time|\\p{L}+(?:ınca|ince|unca|ünce)|otomatik\\p{L}*|her \\p{L}+(?:da|de|ta|te)')
-const TR_OBJECT = { merge: '(?:bunu|şunu|onu|bunları|hepsini|her şeyi|branch\\p{L}*|dal[ıi]?\\p{L}*|pr\\p{L}*|değişiklik\\p{L}*|main\\S*|develop\\S*)' }
+const EACH_TIME = W('automatically|when(?:ever)?|(?:only )?if|once|every time|each time|\\p{L}+(?:ınca|ince|unca|ünce)|otomatik\\p{L}*|her \\p{L}+(?:da|de|ta|te)')
+const TR_OBJECT = { merge: '(?:bunu|şunu|onu|bunları|hepsini|her şeyi|branch(?:\'?(?:i|ini|leri|lerini))?|dal(?:ı|ını|ları|larını)?|pr(?:\'?(?:i|yi|ini|ları))?|değişiklik(?:i|leri|lerini)|main\\S*|develop\\S*|\\p{L}+(?:ınca|ince|unca|ünce))' }
 /** Only as the order itself: "merge it" names it, "finish the merge dialog" speaks of it. English orders begin with the verb, Turkish ones end with it. */
-const NAMED = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`(?:^|[.,;]\\s+|(?<!\\p{L})(?:and|then)\\s+)(?:${plain(en)})(?!\\p{L})(?=\\s*(?:${plain(HANDED)}|(?:${GIVEN[name]})(?!\\p{L})))|${TR_OBJECT[name] ? `(?:^|(?<!\\p{L})${plain(TR_OBJECT[name])}\\s+(?:\\p{L}+\\s+)?)` : '(?<!\\p{L})'}(?:${plain(tr)})(?=${plain(POLITE)}\\s*(?:[.,;!?]|$|(?:ve|sonra)\\s))|(?<!\\p{L})main'?e at(?!\\p{L})${name === 'merge' ? '' : '(?!)'}`, 'iu')]))
+const NAMED = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`(?:^|[.,;]\\s+|(?<!\\p{L})(?:and|then)\\s+)(?:${plain(en)})(?!\\p{L})(?=\\s*(?:${plain(['push', 'merge', 'publish'].includes(name) ? HANDED : LOOSE)}|(?:${GIVEN[name]})(?!\\p{L})))|${TR_OBJECT[name] ? `(?:^|(?<!\\p{L})${plain(TR_OBJECT[name])}\\s+(?:\\p{L}+\\s+)?)` : '(?<!\\p{L})'}(?:${plain(tr)})(?=${plain(POLITE)}\\s*(?:[.,;!?]|$|(?:ve|sonra)\\s))|(?<!\\p{L})main'?e at(?!\\p{L})${name === 'merge' ? '' : '(?!)'}`, 'iu')]))
 const VERB = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`^(?:${plain(en)})(?!\\p{L})|(?<!\\p{L})(?:${plain(tr)})$`, 'iu')]))
 const NEGATED = { push: 'push(?:lama\\p{L}*| yapma\\p{L}*| etme\\p{L}*)', merge: 'birleştirme(?:yin|den)?', publish: 'yayınlama(?:yın|dan)?|yayına alma(?:yın|dan)?', delete: 'silme(?:yin|den)|kaldırma(?:yın|dan)', send: 'gönderme(?:yin|den)?', pay: 'ödeme(?:yin|den)' }
 const THING = /(?<!\p{L})(?:it|that|this|them|these|bunu|sunu|onu|bunlar\p{L}*|su|bu)(?!\p{L})/iu
@@ -103,7 +106,10 @@ const order = (t) => {
   if (!['finish', 'remove', 'undo'].includes(act)) return act
   if (FAULT.test(x)) return null
   // A word such as merge or release that hands nothing over is part of the wish: something is to be built.
-  return ['push', 'merge', 'publish', 'send', 'delete'].some((name) => VERB[name].test(x)) && (EACH_TIME.test(x) || !Object.values(NAMED).some((re) => re.test(x))) ? 'build' : act
+  if (!['push', 'merge', 'publish', 'send', 'delete'].some((name) => VERB[name].test(x))) return act
+  const named = Object.keys(NAMED).filter((name) => NAMED[name].test(x))
+  // "Merge it when the checks pass" is still about finishing, though no yes for now. "Send a mail when an order comes" is a feature.
+  return named.some((name) => ['push', 'merge', 'publish'].includes(name)) || (named.length && !EACH_TIME.test(x)) ? act : 'build'
 }
 const sign = (t) => SIGNS.find(([, re]) => re.test(plain(bare(t)).replace(/[.!]+$/, '')))?.[0] ?? null
 /** Two durations are still a wish for a run; which one is asked at its start. */

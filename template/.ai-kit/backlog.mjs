@@ -228,6 +228,17 @@ export function misjudgements(kept) {
 
 /** What an answer means today: what was put off comes back when its day has come, without the yes it may have had. */
 export const stateOf = (d, today = new Date().toISOString().slice(0, 10)) => (d?.state === 'deferred' && d.until && d.until <= today ? undefined : d?.state)
+/**
+ * Why an answer must not take the place of the one that is there, or null. One rule for every way in: a no and a "done"
+ * are opened by the owner's accept alone, and nothing that was put off comes sooner than they said.
+ */
+export function unfitAnswer(before, d, today = new Date().toISOString().slice(0, 10)) {
+  if (d.state === 'accepted') return null
+  if (['dismissed', 'done'].includes(before?.state) && !['dismissed', 'done'].includes(d.state)) return `is ${before.state}: that is not put off. Only the owner opens it again: accept`
+  if (d.state === 'deferred' && d.until && d.until <= today) return 'needs a day after today (--until)'
+  if (stateOf(before, today) === 'deferred' && !['dismissed', 'done'].includes(d.state) && !(d.state === 'deferred' && (!d.until || (before.until && d.until >= before.until)))) return `is put off ${before.until ? `until ${before.until}` : 'without a day'}. Sooner is the owner's decision: accept`
+  return null
+}
 /** Checks new entries one by one against everything known. Good ones are added; the others come back with the reason. */
 export function admit(entries, { repo, known, ideas, now = new Date().toISOString(), c = config(), from = null }) {
   const added = []

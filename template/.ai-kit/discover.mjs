@@ -18,7 +18,7 @@
 // Every answer moves later rankings: kinds that are dismissed or brought nothing sink, the others rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, unanswered, untrue, worth, stateOf } from './backlog.mjs'
+import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, unanswered, unfitAnswer, untrue, worth, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { elsewhere, isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -275,12 +275,9 @@ function decideNow(id, state, why, list, by, until) {
   const before = kept.decisions[id]
   const kind = x?.kind ?? kept.ideas[id]?.type ?? before?.kind
   if (!kind) throw new Error(`no entry ${id ?? ''}`)
-  if (state === 'deferred') {
-    // Putting off holds back. It must not be the way around a no, or bring something forward.
-    if (['dismissed', 'done'].includes(before?.state)) throw new Error(`${id} is ${before.state}: that is not put off. Only the owner opens it again: accept`)
-    if (until && until <= new Date().toISOString().slice(0, 10)) throw new Error('--until: a day after today')
-    if (stateOf(before) === 'deferred' && until && !(before.until && until >= before.until)) throw new Error(`${id} is put off ${before.until ? `until ${before.until}` : 'without a day'}. Sooner is the owner's decision: accept`)
-  }
+  // A run marks its own tasks as blocked; everything else holds to the rule.
+  const unfit = state === 'deferred' && unfitAnswer(before, { state, until })
+  if (unfit) throw new Error(`${id} ${unfit}`)
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
   kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(until ? { until } : {}), ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
   if (['dismissed', 'done'].includes(state)) delete kept.wanted[id]
@@ -319,8 +316,11 @@ export function carry(text, kept) {
   for (const [id, d] of Object.entries(from.decisions)) if (!isAnswer(d)) refuse(`the answer to ${id} is incomplete`)
   const ideas = Object.entries(from.ideas).filter(([id]) => !kept.ideas[id])
   // A yes is the owner's of that clone, not of this one, and nothing from outside takes back what was accepted here.
+  // The time in a file is what the file says. It decides nothing a command here would refuse.
+  const soon = Date.now() + 86_400_000
   const answers = Object.entries(from.decisions).filter(([id, d]) => {
     const here = kept.decisions[id]
+    if (unfitAnswer(here, d) || (here?.state === 'dismissed' && d.state !== 'dismissed') || (Date.parse(d.at) || 0) > soon) return false
     return d.state !== 'accepted' && here?.state !== 'accepted' && (!here || (Date.parse(d.at) || 0) > (Date.parse(here.at) || 0))
   })
   for (const [id, x] of ideas) kept.ideas[id] = x

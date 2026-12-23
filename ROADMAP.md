@@ -338,7 +338,7 @@ Discovery and value were made better by taking away: no second engine, no portfo
 |---|---|---|---|---|
 | 21 Discovery | what is reproduced, observed, supported, inferred or a bet is told apart by the evidence, not by whoever had the idea; findings that name no action are gone | the questions of each side; one cause behind several places | pilot 1: the list was worth nothing to a reader, and was changed afterwards | whether it is worth something now |
 | 22 Value | `worth`: asked after two weeks; an answer needs what was seen, a "no" what was misjudged; it moves the order slowly and no limit | finding out before asking the owner | tests, and the page with invented records | that anybody answers; that choices get better |
-| 23 First minute | - | - | the README rewritten, the rest in `docs/`; four tools read, none tried | somebody new who installs it by the README alone |
+| 23 First minute | - | - | the README rewritten, the rest in `docs/`, a comparison with Claude Code alone on an invented project (no gain, about twice the time; removed as too easy); four tools read, none tried | somebody new who installs it by the README alone |
 
 Left out on purpose: a score of its own for a set of ideas (the order and "goes first" do that), research on competitors by itself (only with `discovery.web`), and more ways of thinking. Open: use in a real product over weeks; a licence, which the owner chooses.
 
@@ -349,9 +349,9 @@ Its own records gave the first three, two independent readers the rest; all are 
 |---|---|---|
 | Two tasks took 3 minutes where 10 and 20 were expected, and nothing was learned from fewer than three; the best entry was refused for one minute | `time.mjs` | each finished task moves the estimate |
 | The file with the search patterns was taken for an interface, a server and a database | `perspectives.mjs` | a pattern is not what it looks for |
-| `defer` with a day in the past opened what the owner had rejected, also in a run | `discover.mjs` | refused |
+| `defer` with a day in the past, or an imported file, opened what the owner had rejected, also in a run | `backlog.mjs` | one rule for both ways; an old no is not taken up again by a run |
 | "two and a half hours" was 30 minutes, "work by yourself" became work on itself | `time.mjs` | understood, or refused with the reason |
-| "merge the two lists" counted as permission to merge | `intent.mjs` | only what hands something over |
+| "merge the two lists" counted as permission to merge | `intent.mjs` | only what hands something over, in the wordings that are known |
 | A command of an hour counted as 15 minutes | `limits.mjs`, `run.mjs` | counted for what is started through `run.mjs` and for the checks; any other long command still counts as silence after 15 minutes |
 
 Open, and the owner's: 7 of 432 real commands were refused because of words inside a quoted text that is only written to a file; the guard reads such text on purpose. Repairing it would loosen the guard. What every session reads has grown from 7,044 to 7,375 characters since the pilot.

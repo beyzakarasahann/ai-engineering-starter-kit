@@ -88,7 +88,7 @@ async function main([command, ...args]) {
     child.on('close', (status, signal) => done({ status, signal }))
   })
   closeSync(fd)
-  worked()
+  worked(started)
   const { output, huge } = readBack(path)
   const { text, lines, shown, complete } = condense(output, r.status === 0)
   const how = r.error ? `could not run: ${r.error.message}` : r.signal ? `stopped by ${r.signal}` : `exit ${r.status}`

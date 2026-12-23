@@ -50,7 +50,7 @@ Then somebody who did not know which version was which compared the results: **n
 
 ## Limits
 - Version 0.4.0. The guards, checks and reviews are the most used part. Everything around `/improve` is **experimental**: tested, tried on small projects, not yet used for weeks in a real product.
-- That it finds better work than you would, or saves you words, is **not shown**. [What is shown, and what is only built](docs/compared.md#what-is-shown-and-what-is-only-built)
+- That it finds better work than you would, or saves you words, is **not shown**; in one small comparison it found the same faults as Claude Code alone and took about twice the time. [What is shown, and what is only built](docs/compared.md#what-is-shown-and-what-is-only-built)
 - Developed on macOS, the tests also run on Linux. Windows is not tested. Claude Code only.
 - It costs reading in every session, and more for every look at a project. [What it costs](docs/guide.md#what-it-costs)
 - **No licence yet** (`UNLICENSED`). You can read it; further use needs the owner's agreement.

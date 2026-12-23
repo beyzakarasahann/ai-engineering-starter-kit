@@ -28,7 +28,7 @@ const TRAITS = {
 }
 const CALL = TRAITS.outside.text
 /** Code without its patterns: what looks for "CREATE TABLE" stores nothing. Lines stay where they are. */
-const withoutPatterns = (path, text) => (/\.[cm]?[jt]s$/.test(path) ? text.replace(/([=(,:[!&|?{};]\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g, '$1/ /') : text)
+const withoutPatterns = (path, text) => (/\.[cm]?[jt]s$/.test(path) ? text.split('\n').map((l) => (l.length > 1000 || !l.includes('/') ? l : l.replace(/([=(,:[!&|?{};]\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g, '$1/ /'))).join('\n') : text)
 /** re: on one line. then: must follow within a few lines. unless: must not stand nearby. file: must not stand in the file. */
 const LEADS = [
   ['product', 'says itself that it is not finished', { re: /not implemented|coming soon|NotImplementedError|\bunimplemented!|\btodo!\(/i }],
@@ -47,7 +47,7 @@ const LEADS = [
 
 export function profile(repo, { c = config() } = {}) {
   const readable = repo.paths.filter((p) => !isPrivate(p, c) && !matches(p, KIT))
-  const product = readable.filter((p) => (SOURCE.test(p) || /\.(html|css|scss|sql|prisma)$/.test(p)) && isCode(p, c) && !isTest(p, c) && !/(^|\/)(vendor|node_modules|third_party|generated)\/|\.min\./.test(p) && !matches(p, c.hygiene.ignore)).map((p) => [p, withoutPatterns(p, repo.text(p))]).filter(([, t]) => t.length < 300_000)
+  const product = readable.filter((p) => (SOURCE.test(p) || /\.(html|css|scss|sql|prisma)$/.test(p)) && isCode(p, c) && !isTest(p, c) && !/(^|\/)(vendor|node_modules|third_party|generated)\/|\.min\./.test(p) && !matches(p, c.hygiene.ignore)).map((p) => [p, repo.text(p)]).filter(([, t]) => t.length < 300_000).map(([p, t]) => [p, withoutPatterns(p, t)])
   const beside = /(^|\/)(scripts?|tools|examples?|docs)\//
   const traits = {}
   for (const [name, { path, text }] of Object.entries(TRAITS)) {

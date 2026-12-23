@@ -3,26 +3,29 @@
 // a wish is turned into options, and those are held against the owner's settings like any others.
 import { median } from './compare.mjs'
 
-const NUMBER = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10 }
+const NUMBER = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10 }
 /** Turkish is often typed without its own letters. Letter for letter, so that places in the text stay the same. */
 const LETTERS = { ı: 'i', İ: 'i', ş: 's', Ş: 's', ğ: 'g', Ğ: 'g', ü: 'u', Ü: 'u', ö: 'o', Ö: 'o', ç: 'c', Ç: 'c' }
 const folded = (text) => String(text ?? '').replace(/[ıİşŞğĞüÜöÖçÇ]/g, (x) => LETTERS[x]).toLowerCase()
 const HOUR = '(?:hours?|hrs?|h|saat(?:ligine|lik)?)'
 const MINUTE = '(?:minutes?|mins?|min|m|dakika(?:ligina|lik)?|dk)'
-const COUNT = `(?:\\d+(?:[.,]\\d+)?|${Object.keys(NUMBER).join('|')})`
-const HALF = '(?:half an?|yarim)'
-const PIECE = `(?:\\d+h\\d+(?:m(?:in)?)?|${COUNT}\\s+(?:and\\s+a\\s+half|bucuk)\\s+${HOUR}|\\d+\\s+1/2\\s+${HOUR}|${COUNT}\\s*-?\\s*${HOUR}\\s+and\\s+a\\s+half|${HALF}\\s+${HOUR}|${COUNT}\\s*-?\\s*(?:${HOUR}|${MINUTE}))`
-const EDGE = ['(?<![\\p{L}\\d.,])', '(?![\\p{L}\\d])']
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, doksan: 90 }
+const COUNT = `(?:\\d+(?:[.,]\\d+)?|(?:(?:${[...Object.keys(TENS), 'on'].join('|')})[\\s-]+)?(?:${Object.keys(NUMBER).join('|')})|${Object.keys(TENS).join('|')})`
+/** The part of an hour that is said without a number. */
+const HALF = '(?:half(?: an?)?|yarim|(?:a )?quarter of an|three quarters of an|ceyrek)'
+const PART = (p) => (/^three/.test(p) ? 0.75 : /^(?:a )?quarter|^ceyrek/.test(p) ? 0.25 : 0.5)
+const PIECE = `(?:\\d{1,2}:\\d\\d\\s*${HOUR}|\\d+h\\d+(?:m(?:in)?)?|${COUNT}\\s+(?:and\\s+a\\s+half|bucuk)\\s+${HOUR}|\\d+\\s+1/2\\s+${HOUR}|${COUNT}\\s*-?\\s*${HOUR}\\s+and\\s+a\\s+half|${HALF}\\s+${HOUR}|${COUNT}\\s*-?\\s*(?:${HOUR}|${MINUTE}))`
+const EDGE = ['(?<![\\p{L}\\d.,:])', '(?![\\p{L}\\d])']
 const SPAN = new RegExp(`${EDGE[0]}${PIECE}(?:\\s*(?:and|ve)?\\s*${EDGE[0]}${PIECE})*${EDGE[1]}`, 'giu')
 /** "faster than 5 minutes", "the 24h view": a time the text speaks of, and not how long to work. */
-const ABOUT = /(?:^|\s)(?:than|the|this|that|under|below|over|every|each|last|past|per|after|older)\s+$/
-const count = (n) => (/^\d/.test(n) ? Number(n.replace(',', '.')) : NUMBER[n])
+const ABOUT = /(?:^|\s)(?:than|an?|the|this|that|under|below|over|every|each|last|past|per|after|older|son|her|gecen|su|bu)\s+$/
+const count = (n) => (/^\d/.test(n) ? Number(n.replace(',', '.')) : n.split(/[\s-]+/).reduce((sum, w) => sum + (TENS[w] ?? NUMBER[w]), 0))
 function amount(span) {
   let sum = 0
   for (const [p] of span.matchAll(new RegExp(`${EDGE[0]}${PIECE}${EDGE[1]}`, 'giu'))) {
-    const short = /^(\d+)h(\d+)/.exec(p)
+    const short = /^(\d+)[h:](\d+)/.exec(p)
     if (short) { sum += Number(short[1]) * 60 + Number(short[2]); continue }
-    const half = new RegExp(`^${HALF}\\s`).test(p) ? 0.5 : count(new RegExp(`^${COUNT}`).exec(p)[0]) + (/\bhalf\b|\bbucuk\b|1\/2/.test(p) ? 0.5 : 0)
+    const half = new RegExp(`^${HALF}\\s`).test(p) ? PART(p) : count(new RegExp(`^${COUNT}`).exec(p)[0]) + (/\bhalf\b|\bbucuk\b|1\/2/.test(p) ? 0.5 : 0)
     sum += half * (new RegExp(`${HOUR}(?:\\s+and\\s+a\\s+half)?$`).test(p) ? 60 : 1)
   }
   return Math.round(sum)
@@ -30,8 +33,8 @@ function amount(span) {
 /** The places of a text that say how long to work: [{at, end, minutes}]. One marked by "for" or "boyunca" beats the others. */
 function times(text) {
   const t = folded(text)
-  const all = [...t.matchAll(SPAN)].map((m) => ({ at: m.index, end: m.index + m[0].length, minutes: amount(m[0]), marked: /(?:^|\s)(?:for|within|in|during)(?:\s+the\s+next)?\s+$/.test(t.slice(0, m.index)) || /^\s+boyunca/.test(t.slice(m.index + m[0].length)), about: ABOUT.test(t.slice(0, m.index)) }))
-  const real = all.filter((x) => !x.about)
+  const all = [...t.matchAll(SPAN)].map((m) => ({ at: m.index, end: m.index + m[0].length, minutes: amount(m[0]), marked: /(?:^|\s)(?:for|within|in|during|stop\s+after)(?:\s+(?:the\s+next|an?))?\s+$/.test(t.slice(0, m.index)) || /^\s+boyunca/.test(t.slice(m.index + m[0].length)), about: ABOUT.test(t.slice(0, m.index)) }))
+  const real = all.filter((x) => x.marked || !x.about)
   return real.some((x) => x.marked) ? real.filter((x) => x.marked) : real
 }
 /** Minutes in a text, or null: "5h", "1h30", "two and a half hours", "iki buçuk saat". Two different ones are no answer: they are refused. */

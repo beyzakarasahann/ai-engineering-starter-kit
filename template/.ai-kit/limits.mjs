@@ -10,7 +10,7 @@ export const MODES = ['discovery', 'assisted', 'autonomous']
 export const LEVEL = { none: 0, low: 1, medium: 2, high: 3 }
 const NUMBERS = ['maxEffort', 'maxTasks', 'maxAttempts', 'maxFailures', 'maxMinutes', 'maxLines', 'maxLooks', 'minScore', 'maxSteps', 'maxSessionMinutes']
 const OPTIONS = { tasks: 'maxTasks', minutes: 'maxMinutes', lines: 'maxLines', risk: 'maxRisk' }
-const START_OPTIONS = [...Object.keys(OPTIONS), 'mode', 'scope', 'kinds', 'goal', 'say', 'for', 'awake']
+const START_OPTIONS = [...Object.keys(OPTIONS), 'mode', 'scope', 'kinds', 'goal', 'say', 'for', 'awake', 'only']
 /** Options of "start" that stand alone. The guard reads the same line and has to understand it the same way. */
 export const START_FLAGS = ['awake']
 
@@ -42,6 +42,10 @@ export function limitsOf(a, o = {}) {
       out[setting] = Math.min(a[setting], Number(o[name]))
     }
   }
+  if (o.only !== undefined) {
+    out.only = o.only.split(/[\s,]+/).filter(Boolean)
+    if (!out.only.length || out.only.some((id) => !/^[0-9a-f]{8}$/.test(id))) throw new Error('--only: the ids of entries, such as 1a2b3c4d,5e6f7a8b')
+  }
   if (o.mode !== undefined) {
     if (!MODES.includes(o.mode)) throw new Error(`--mode is one of ${MODES.join(', ')}`)
     if (MODES.indexOf(o.mode) > MODES.indexOf(a.mode)) throw new Error(`the owner allows the mode "${a.mode}". More is set by them in .ai-kit/config.json: "autonomy": {"mode": "${o.mode}"}`)
@@ -57,7 +61,7 @@ export function limitsOf(a, o = {}) {
   return out
 }
 export const describe = (l) => l.mode === 'discovery' ? 'mode discovery: finds and writes tasks, changes no file of the project'
-  : `mode ${l.mode}: at most ${l.maxTasks} tasks, ${l.maxMinutes} minutes, ${l.maxLines} changed lines, ${l.mode === 'assisted' ? 'only entries the owner accepted' : `places of at most ${l.maxRisk} risk (a larger change is kept, and reported as needing a review); kinds: ${l.kinds.join(', ')}`}; places: ${(l.narrow ?? l.scope).join(', ')}${l.protect.length ? `; never: ${l.protect.join(', ')}` : ''}${l.timed ? `. That is ${Math.round(l.maxMinutes / 6) / 10} hours without anybody watching; what is kept waits on the branch for your review` : ''}${l.awake ? '. Keeps the computer awake for that long' : ''}`
+  : `mode ${l.mode}: at most ${l.maxTasks} tasks, ${l.maxMinutes} minutes, ${l.maxLines} changed lines, ${l.only ? `only these entries: ${l.only.join(', ')}` : l.mode === 'assisted' ? 'only entries the owner accepted' : `places of at most ${l.maxRisk} risk (a larger change is kept, and reported as needing a review); kinds: ${l.kinds.join(', ')}`}; places: ${(l.narrow ?? l.scope).join(', ')}${l.protect.length ? `; never: ${l.protect.join(', ')}` : ''}${l.timed ? `. That is ${Math.round(l.maxMinutes / 6) / 10} hours without anybody watching; what is kept waits on the branch for your review` : ''}${l.awake ? '. Keeps the computer awake for that long' : ''}`
 
 /** Why a run must not change this file, or null. */
 export function barred(file, l, c = config()) {
@@ -95,8 +99,13 @@ export function step(cwd, now = Date.now()) {
   } catch { /* a count is no gate */ }
 }
 /** A long command has ended: the time it took was work and no silence. */
-export function worked(cwd) {
-  try { const now = new Date(); utimesSync(path(learningDir(cwd), 'autopilot-steps'), now, now) } catch { /* no run */ }
+export function worked(from, cwd) {
+  try {
+    // What was silent before the command began stays silent.
+    const last = lastStep(cwd)
+    if (last === null) return
+    if (from - last > QUIET) appendFileSync(path(learningDir(cwd), 'autopilot-gaps'), `${last} ${from}\n`)
+    const now = new Date(); utimesSync(path(learningDir(cwd), 'autopilot-steps'), now, now) } catch { /* no run */ }
 }
 /**
  * Minutes since the start, and those of them in which somebody worked: without the owner's pauses and without long
@@ -175,7 +184,7 @@ export function barredCommand([command, ...args], l) {
   if (changesPackages(name, words)) return 'a run neither changes dependencies nor publishes'
   const script = args.findIndex((a) => /(^|\/)(autopilot|discover|evolve)\.mjs$/i.test(a))
   if (script >= 0 && /autopilot/i.test(args[script]) && ['start', 'resume'].includes(args[script + 1])) return 'a run neither extends itself nor ends the pause of its owner'
-  if (script >= 0 && /discover/i.test(args[script]) && args[script + 1] === 'accept') return 'the owner accepts entries, not the run'
+  if (script >= 0 && /discover/i.test(args[script]) && ['accept', 'import'].includes(args.slice(script + 1).find((a) => !a.startsWith('-')))) return 'the owner accepts entries and brings answers in, not the run'
   if (script >= 0 && /evolve/i.test(args[script]) && ['trial', 'activate', 'rollback'].includes(args[script + 1])) return 'a run writes candidates; the owner decides what is tried and what becomes active'
   if (args.some((a, i) => /(^|\/)roadmap\.mjs$/i.test(a) && ['agree', 'extend', 'stop'].includes(args[i + 1]))) return 'the owner gives an objective more budget or less proof, and ends it; not the run'
   if (args.some((a, i) => /(^|\/)exchange\.mjs$/i.test(a) && ['give', 'take', 'back'].includes(args[i + 1]))) return 'what leaves this project or comes in is the owner\'s decision, not the run\'s'

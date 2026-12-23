@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { carry } from '../template/.ai-kit/discover.mjs'
+import { barredCommand } from '../template/.ai-kit/limits.mjs'
 import { using } from './helpers.mjs'
 
 const A = 'aaaaaaaa'
@@ -21,11 +22,24 @@ test('carry: new ideas are added, known ones and the sides stay', () => {
   assert.deepEqual(kept.looked, { product: { at: 'x' } })
 })
 test('carry: of two answers the later one counts, and the same one twice is nothing new', () => {
-  const kept = here({}, { [A]: answer('dismissed', 2), [B]: answer('dismissed', 2) })
+  const kept = here({}, { [A]: answer('dismissed', 2), [B]: answer('blocked', 2) })
   const text = sent({}, { [A]: answer('done', 1), [B]: answer('done', 3) })
   assert.equal(carry(text, kept).answers, 1)
   assert.deepEqual([kept.decisions[A].state, kept.decisions[B].state], ['dismissed', 'done'])
   assert.equal(carry(text, kept).answers, 0)
+})
+test('carry: a file from elsewhere opens nothing that was closed or put off here', () => {
+  const far = '2999-01-01'
+  const tries = [answer('deferred', 9, { until: '2020-01-01' }), answer('deferred', 9, { until: far }), answer('blocked', 9), answer('done', 9), answer('deferred', 9, { until: '2020-01-01', at: '2099-01-01T00:00:00Z' })]
+  for (const d of tries) { const kept = here({}, { [A]: answer('dismissed', 2) }); assert.equal(carry(sent({}, { [A]: d }), kept).answers, 0, JSON.stringify(d)); assert.equal(kept.decisions[A].state, 'dismissed') }
+  const late = here({}, { [A]: answer('deferred', 2, { until: far }) })
+  assert.equal(carry(sent({}, { [A]: answer('deferred', 9, { until: '2998-01-01' }) }), late).answers, 0)
+  assert.equal(carry(sent({}, { [A]: answer('blocked', 9) }), late).answers, 0)
+  assert.equal(carry(sent({}, { [B]: answer('dismissed', 9, { at: '2099-01-01T00:00:00Z' }) }), here()).answers, 0, 'a time that has not come')
+  assert.equal(carry(sent({}, { [A]: answer('dismissed', 9) }), late).answers, 1, 'a no may still come in')
+  const l = { mode: 'autonomous' }
+  assert.match(barredCommand(['node', '.ai-kit/discover.mjs', 'import', 'x.json'], l), /not the run/)
+  assert.match(barredCommand(['node', '.ai-kit/discover.mjs', '--json', 'accept', A], l), /not the run/)
 })
 test('carry: a yes is not taken over, and one given here stays', () => {
   const kept = here()

@@ -5,7 +5,7 @@
 // or a compaction goes on where the last one stopped.
 //   node .ai-kit/autopilot.mjs start [--mode discovery|assisted|autonomous] [--goal "..."] [--tasks 3]
 //                                    [--say "Improve the interface for 3 hours"] or [--for 3h]: a run of that length [--awake]
-//                                    [--minutes 60] [--lines 200] [--risk low] [--scope "src/**"] [--kinds bug,performance]
+//                                    [--minutes 60] [--lines 200] [--risk low] [--scope "src/**"] [--only <id,id>] [--kinds bug,performance]
 //   node .ai-kit/autopilot.mjs next          the task (again, when one is open), DISCOVER, or STOP with the report
 //   node .ai-kit/autopilot.mjs done <id> --did "approach" [--met "2: what you saw"] [--unchecked "3: why"]
 //                                          judges the committed work; commits end with the line "Task: <id>"
@@ -74,6 +74,8 @@ export function ineligible(x, run, c = config(), attempts = readLog('attempts'))
   if (x.state === 'blocked') return `is blocked: ${x.because ?? 'no reason given'}`
   const yes = run.accepted.includes(x.id)
   if (l.mode === 'discovery') return 'the mode is discovery'
+  if (l.only && !l.only.includes(x.id)) return 'is not among the entries this run was started for'
+  if (!yes && x.idea?.despite) return 'was answered before: whether it is taken up again is for the owner: accept'
   if (l.mode === 'assisted' && !yes) return 'waits for the owner: discover.mjs accept'
   // What the owner accepted by name needs no second permission for its kind and size, only for closed places.
   if (!yes) {
@@ -132,8 +134,9 @@ function dependenciesChanged(t, files) {
 function verify() {
   const before = snapshot()
   if (before.id && readState(`verify-${before.id}`)?.result === 'passed') return { ok: true, text: 'verified already', id: before.id }
+  const began = Date.now()
   const r = spawnSync('node', ['.ai-kit/verify.mjs'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 45 * 60_000 })
-  worked()
+  worked(began)
   if (r.error?.code === 'ETIMEDOUT') return { ok: false, text: 'the checks did not end within 45 minutes: one of them hangs', id: before.id }
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`
   return { ok: r.status === 0 && (!before.id || readState(`verify-${before.id}`)?.result === 'passed'), text: condense(output, false).text, id: before.id }
@@ -368,8 +371,9 @@ function advance(run) {
   if (run.limits.mode !== 'discovery') {
     // What fails now was broken before the next task; blaming the task for it would be wrong.
     const now = verify()
-    // The owner may have paused while the checks ran.
+    // The owner may have stopped or paused it while the checks ran.
     keep(run)
+    if (run.halted) return finish(run, 'the owner halted it', 1)
     if (paused(run)) return { text: PAUSED, code: 1 }
     if (!now.ok) return finish(run, `the present state does not pass verify, before any new task:\n${now.text}`)
   }
