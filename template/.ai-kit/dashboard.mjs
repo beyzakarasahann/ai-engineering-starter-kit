@@ -19,7 +19,7 @@ import { SECTIONS, clean, section, stamp } from './overview.mjs'
 import { cli } from './state.mjs'
 
 /** Raised when the page or its questions change: a newer kit then replaces a server of an older one. */
-export const EDITION = 2
+export const EDITION = 3
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/advanced.js': 'advanced.js', '/data.js': 'data.js', '/ui.js': 'ui.js', '/words.js': 'words.js', '/charts.js': 'charts.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg' }
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }

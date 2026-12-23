@@ -123,6 +123,7 @@ function home(d) {
   const count = (n, text) => (n ? text(n) : say.none)
   return [
     d.run ? running(d.run) : begin(d),
+    !wish.sent && !wish.meant && later('discoveries', (x) => (x.proposed?.ask.length ? h('p', { class: 'notice' }, say.addWaits(x.proposed.ask.length), ' ', link('discoveries', say.addSee)) : null)),
     d.health.some((x) => x.bad) && h('p', { class: 'notice' }, say.repair, ' ', link('settings', say.repairLink)),
     !d.run && !wish.sent && !wish.meant && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
     !wish.sent && !wish.meant && block(say.soFarHere, h('ul', { class: 'doors' },
@@ -140,7 +141,7 @@ const REAL = ['reproduced', 'observed', 'code-supported']
 /** Scripts name their findings by kind; the page says them in the reader's words. */
 const naming = (x) => (x.about === 'kit' ? [say.own[x.kind] ?? x.title, x.text ?? x.title] : say.found[x.kind] ?? [x.title, x.text])
 const stateText = (x) => (x.state === 'deferred' && x.until ? say.untilDay(date(x.until)) : say.state[x.state] ?? x.state)
-function answer(x) {
+function answer(x, yes = null) {
   const holder = h('div', { class: 'answer' })
   const ask = (action) => {
     const why = h('input', { 'aria-label': say.reason, placeholder: say.reason, maxlength: 300 })
@@ -153,7 +154,7 @@ function answer(x) {
     } }, h('label', {}, say.reason, why), action === 'defer' && h('label', {}, say.until, until), h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'main' }, say.send), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)), note))
     why.focus()
   }
-  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, x.state !== 'accepted' && h('button', { type: 'button', class: 'main', onclick: () => { holder.replaceChildren(paste(say.yesSay, `node .ai-kit/discover.mjs accept ${x.id}`), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)) } }, say.yes), x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
+  const buttons = () => holder.replaceChildren(h('div', { class: 'actions' }, yes ? h('button', { type: 'button', class: 'main', 'data-id': `add-${x.id}`, onclick: () => { holder.replaceChildren(yes(), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)) } }, say.add) : x.state !== 'accepted' && h('button', { type: 'button', class: 'main', onclick: () => { holder.replaceChildren(paste(say.yesSay, `node .ai-kit/discover.mjs accept ${x.id}`), h('button', { type: 'button', class: 'plain', onclick: buttons }, say.cancel)) } }, say.yes), x.state !== 'deferred' && h('button', { type: 'button', onclick: () => ask('defer') }, say.notNow), h('button', { type: 'button', onclick: () => ask('dismiss') }, say.no)))
   buttons()
   return holder
 }
@@ -189,6 +190,15 @@ function discovery(x) {
     ]), text, x.spec && h('div', { class: 'actions' }, x.wanted !== 'high' && h('button', { type: 'button', class: 'plain', onclick: (e) => e.target.replaceWith(paste(say.yesSay, `node .ai-kit/discover.mjs prefer ${x.id} high`)) }, say.first), h('button', { type: 'button', class: 'plain', onclick: () => decide(x, x.wanted ? 'normal' : 'low', {}) }, x.wanted ? say.normal : say.lastOne))),
   ]))
 }
+/** New things that are worth a question, each with what speaks for it. The page asks; the yes is sent by the owner. */
+function questions(d) {
+  const { ask, more, unasked } = d.proposed
+  const one = (x) => h('li', {}, h('h3', {}, x.title), h('p', {}, x.solution), labelled(say.forWhom, x.who), labelled(say.addWhy, x.text), labelled(say.without, x.nothing),
+    h('p', { class: 'quiet' }, [say.grade[x.grade], say.useful[x.ratings.value], say.work[x.ratings.effort]].join(' · '), ` (${say.estimate}).`, x.risk === 'high' && ` ${say.addRisky}`), answer(x, () => paste(say.addHow, say.addSay(x.title, x.id))))
+  return h('section', { class: 'questions' }, h('h2', {}, say.addTitle), ask.length ? h('ul', { class: 'lines' }, ask.map((id) => one(d.list.find((x) => x.id === id)))) : h('p', { class: 'quiet' }, say.addNone),
+    more + unasked > 0 && h('p', { class: 'quiet' }, [more > 0 && say.addMore(more), unasked > 0 && say.addUnasked(unasked)].filter(Boolean).join(' ')),
+    h('details', { class: 'small', 'data-id': 'find-new' }, h('summary', {}, say.addFind), paste(say.addFindHow, '/improve-codebase product, innovation')))
+}
 /** Everything at once: the page writes the sentence, the owner sends it and is asked once more there. */
 function everything(t) {
   const holder = h('div', { class: 'answer' })
@@ -219,6 +229,7 @@ function discoveries(d) {
   return [
     title(say.discoveries, look.about === 'kit' ? say.itselfLead : say.discoveriesLead),
     h('div', { class: 'tabs' }, tab('product', say.product), tab('kit', say.itself)),
+    look.about === 'product' && d.proposed && questions(d),
     look.about === 'product' && d.together?.ids.length > 1 && everything(d.together),
     h('div', { class: 'finder' }, h('label', { class: 'grow' }, h('span', {}, say.search), h('input', { type: 'search', 'data-id': 'look-find', value: look.find, oninput: (e) => { look.find = e.target.value; look.most = 12; fill() } })), pick('show', say.show, [['open', say.openOnes], ['done', say.doneOnes], ['later', say.laterOnes], ['no', say.noOnes], ['', say.all]])),
     h('details', { class: 'small', 'data-id': 'more-filters' }, h('summary', {}, say.moreFilters), h('div', { class: 'finder' }, look.about === 'product' && pick('area', say.topic, [['', say.allAreas], ...areas.filter(([a]) => a !== 'Self-improvement').map(([a, l]) => [a, `${say.area[a]} (${l.length})`])]), pick('proof', say.proof, [['', say.any], ['real', say.proven], ['guess', say.guesses]]), pick('order', say.order, [['worth', say.byWorth], ['new', say.byNew], ['value', say.byValue], ['idea', say.byIdea], ['effort', say.byEffort]]))),
