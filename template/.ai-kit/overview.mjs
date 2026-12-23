@@ -148,7 +148,7 @@ export function discoveries(cwd = ROOT, c = config()) {
       pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
       ratings: i ? { value: i.value, impact: i.impact, innovation: i.innovation, technical: i.technical, effort: i.effort } : x.bare ? null : { effort: effortOf(x) }, risk: x.risk ?? i?.risk ?? null, sure: x.sure ?? null, score: x.score ?? null, wanted: x.wanted ?? null, first: x.first ?? null,
       instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null, came: cameOf(s.came[x.id]),
-      files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone,
+      files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone, asks: stateOf(d) !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
     }
   })
   const own = selfFound(cwd, c, attempts)
@@ -209,9 +209,11 @@ function testsIn(commits, cwd) {
   let id
   let file
   // Whatever was thrown away since is left out. Only added lines count, and a name counts once per change.
-  for (const l of git(['log', '--no-walk=unsorted', '--ignore-missing', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--format=%x00%H', ...ids, '--'], { cwd, allowFail: true }).split('\n')) {
+  for (const l of git(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--ignore-missing', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--format=%x00%H', ...ids, '--'], { cwd, timeout: 60_000 }).split('\n')) {
     if (l[0] === '\0') { id = l.slice(1); file = null; out.set(id, []) } else if (l.startsWith('+++ ')) {
-      file = l.startsWith('+++ b/') && isTest(l.slice(6)) ? l.slice(6) : null
+      // Git ends a name with a space in it with a tab.
+      const path = l.replace(/\t$/, '').slice(6)
+      file = l.startsWith('+++ b/') && isTest(path) ? path : null
       if (file) out.get(id).push({ name: null, file, still: today(file) !== '' })
     } else if (file && l[0] === '+') {
       const name = TESTS.map((re) => re.exec(l)?.[2]).find(Boolean)
@@ -221,30 +223,41 @@ function testsIn(commits, cwd) {
   return out
 }
 const REPAIRS = 150
-/** Repairs in the history of this branch that no finished task knows, newest first. */
-function repairsOf(mine, cwd) {
-  const text = git(['log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, allowFail: true })
-  return text.split('\0').filter(Boolean).map((x) => { const [id, at, subject, body, files] = x.split('\x1f'); return { id, at, subject, body, files: files.split('\n').filter(Boolean) } })
-    .filter((x) => REPAIR.test(x.subject) && !mine.has(x.id.slice(0, 8)))
+/** The repairs in the history of this branch, newest first, and what was taken back there. A revert repairs nothing by itself. */
+function repairsOf(cwd) {
+  // Without a commit there is no history. Any other failure is said, not shown as "nothing was repaired".
+  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd, allowFail: true }).trim()) return { undone: new Set(), repairs: [] }
+  const text = git(['-c', 'core.quotePath=false', 'log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, timeout: 60_000 })
+  const all = text.split('\0').filter(Boolean).map((x) => { const [id, at, subject, body, files] = x.split('\x1f'); return { id, at, subject, body, files: files.split('\n').filter(Boolean) } })
+  const undone = new Set()
+  const reverts = new Set()
+  // Newest first, so a revert that was itself taken back takes nothing back.
+  for (const x of all) for (const [, id] of x.body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)) { reverts.add(x.id); if (!undone.has(x.id)) undone.add(id) }
+  return { undone, repairs: all.filter((x) => REPAIR.test(x.subject) && !undone.has(x.id) && !reverts.has(x.id)) }
 }
 /**
  * What was solved, newest first, and what shows it: finished tasks, and repairs in the history. level: shown (it failed
- * before and works now, was measured, or proved itself in use), tested (a test or the checks speak for it), none.
+ * before and works now, was measured, or proved itself in use), tested (a test that came
+ * with it is still there, or all checks passed), none.
  * Nothing is concluded from the words of whoever built it.
  */
 export function solved(cwd = ROOT) {
   const { list } = tasks(cwd)
-  const raw = new Map(lastOf(readLog('attempts', cwd)).map((a) => [a.id, a]))
-  const done = list.filter((t) => t.state === 'done')
+  const attempts = readLog('attempts', cwd)
+  const raw = new Map(lastOf(attempts).map((a) => [a.id, a]))
   const commitsOf = (t) => (raw.get(t.id).commits ?? []).map(String)
-  const repairs = repairsOf(new Set(done.flatMap(commitsOf).map((x) => x.slice(0, 8))), cwd)
+  const history = repairsOf(cwd)
+  const done = list.filter((t) => t.state === 'done' && !(commitsOf(t).length && commitsOf(t).every((x) => history.undone.has(x))))
+  // The commits of a task are shown with it, or not at all when it was given up.
+  const known = new Set(attempts.flatMap((a) => a.commits ?? []).map((x) => String(x).slice(0, 8)))
+  const repairs = history.repairs.filter((x) => !known.has(x.id.slice(0, 8)))
   const tests = testsIn([...done.flatMap(commitsOf), ...repairs.slice(0, REPAIRS).map((x) => x.id)], cwd)
   const none = { was: null, now: null, criteria: [], red: false, checked: null, measured: null, came: null, useful: null, pictures: [] }
   const entry = (x) => {
     const found = x.commits.flatMap((k) => tests.get(k) ?? [])
     const named = found.filter((t) => t.name)
     const shown = x.red || x.measured?.gain || ['yes', 'partly'].includes(x.came?.is) || x.useful?.seen || x.criteria.some((k) => k.result === 'proved')
-    return { ...x, commits: x.commits.map((k) => k.slice(0, 8)), tests: named.slice(0, 12), moreTests: Math.max(0, named.length - 12), testFiles: [...new Set(found.map((t) => t.file))].slice(0, 8), level: shown ? 'shown' : found.length || ['passed', 'quick'].includes(x.checked) ? 'tested' : 'none' }
+    return { ...x, commits: x.commits.map((k) => k.slice(0, 8)), tests: named.slice(0, 12), moreTests: Math.max(0, named.length - 12), testFiles: [...new Set(found.map((t) => t.file))].slice(0, 8), level: shown ? 'shown' : (named.length ? named : found).some((t) => t.still) || x.checked === 'passed' ? 'tested' : 'none' }
   }
   const told = (body) => body.split(/\n\s*\n/).map((t) => t.replace(/\s+/g, ' ').trim()).find((t) => t && !/^[\w-]+: /.test(t)) ?? null
   const all = [

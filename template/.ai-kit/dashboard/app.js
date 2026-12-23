@@ -181,12 +181,14 @@ function outcome(x) {
   if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text.replace(/^\s*later\W*/i, ''))
   return x.state === 'done' ? say.notMeasured : say.notDone
 }
+/** The words with the owner's yes to one entry. "Solve" and "Add it" say the same. */
+const agreed = (x) => say.solveSay(x.title.replace(/[“”"\s]+/g, ' ').trim().slice(0, 200), x.id, x.asks)
 function discovery(x) {
   const [name, more] = naming(x)
   const kit = x.about === 'kit'
   const text = x.spec && h('details', { class: 'small', 'data-id': `spec-${x.id}`, ontoggle: async (e) => { const el = e.target; if (!el.open || el.full) return; el.full = true; const pre = h('pre', {}, say.loading); el.append(pre); try { pre.textContent = (await get('spec', x.id)).data.text } catch (error) { pre.textContent = error.message; el.full = false } } }, h('summary', {}, say.readTask))
   const instead = h('div', {})
-  const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(say.solveSay(x.title, x.id), instead) }, say.solve)
+  const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(agreed(x), instead) }, say.solve)
   return h('li', { class: x.spec ? 'solvable' : null }, solve, instead, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], x.spec && x.state === 'open' ? null : h('span', { class: `status ${x.state}` }, stateText(x)), () => [
     x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
     h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), x.pictures.map((p) => h('figure', {}, picture(p, name))),
@@ -207,7 +209,7 @@ function discovery(x) {
 function questions(d) {
   const { ask, more, unasked } = d.proposed
   const one = (x) => h('li', {}, h('h3', {}, x.title), h('p', {}, x.solution), labelled(say.forWhom, x.who), labelled(say.addWhy, x.text), labelled(say.without, x.nothing),
-    h('p', { class: 'quiet' }, [say.grade[x.grade], say.useful[x.ratings.value], say.work[x.ratings.effort]].join(' · '), ` (${say.estimate}).`, x.risk === 'high' && ` ${say.addRisky}`), answer(x, say.addSay(x.title, x.id)))
+    h('p', { class: 'quiet' }, [say.grade[x.grade], say.useful[x.ratings.value], say.work[x.ratings.effort]].join(' · '), ` (${say.estimate}).`, x.risk === 'high' && ` ${say.addRisky}`), answer(x, agreed(x)))
   return h('section', { class: 'questions' }, h('h2', {}, say.addTitle), ask.length ? h('ul', { class: 'lines' }, ask.map((id) => one(d.list.find((x) => x.id === id)))) : h('p', { class: 'quiet' }, say.addNone),
     more + unasked > 0 && h('p', { class: 'quiet' }, [more > 0 && say.addMore(more), unasked > 0 && say.addUnasked(unasked)].filter(Boolean).join(' ')),
     h('details', { class: 'small', 'data-id': 'find-new' }, h('summary', {}, say.addFind), paste(say.addFindHow, '/improve-codebase product, innovation')))
