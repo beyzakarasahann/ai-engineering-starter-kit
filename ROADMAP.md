@@ -304,6 +304,18 @@ A reader who had not built it rejected the first version: five serious findings 
 | 19 Task texts | what is known is in them, `--missing`, `--useful` | using them | tests only | whether fewer tasks fail first |
 | 20 The page, rebuilt for beginners in two languages | only this computer, a key, a ticket that works once; it can hold work back (pause, stop, no, not now) and nothing else; no secrets in what it is told; both languages complete, no technical words on the simple pages | - | looked at in Chrome at 375 and 1280 pixels, light and dark, with invented and with empty records | other browsers, Windows, Linux; a screen reader; whether somebody understands it who did not build it |
 
+### Phase 24, how far it is
+`intent.mjs`, the first page of the dashboard and a line in `CLAUDE.md`. Built apart from the run of pilot 1.
+
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| What a sentence is taken for | - | using it for short or unclear ones; the conversation comes first | tried on eleven real sentences of an owner: about two right at first, ten after a repair that was made for them | sentences nobody here has seen |
+| What was not allowed | in its own answer: a mention, a guess or a lesson never counts as a yes | keeping to it; guard and checks stay | tests only | other wordings of a prohibition |
+| Learning from corrections | only what the guard heard the owner say changes an answer | writing the correction down | tests only | whether mistakes get fewer |
+| Numbers | "not known yet" instead of zero | judging with `was` | none: no finished work is recorded here yet | whether owners need fewer messages |
+
+68 sentences were written before the code, 30 of them held back: 29 of these right. That says little, because the same session wrote sentences and code; the real ones showed it. Limits that do not block: two languages; words and not meaning; messages of another session in the same folder at the same time are counted along.
+
 ### Phase 25, prompt debt: how far it is
 What the owner has to say again and again, why, and whether it gets less. A part on top of memory (4), evolution (15, 17) and the page (20); no second memory.
 

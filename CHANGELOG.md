@@ -4,6 +4,7 @@ Shown by the installer when an older installation is updated. One section per ve
 
 ## 0.5.0
 In development.
+- `intent.mjs`: what a short sentence is about, in English and Turkish: its wishes, the work "it" can mean, the way that fits, whether a question is needed, and what was not allowed. The first page of `/dashboard` asks for one sentence and shows what it is taken for; time, place and freedom of a longer run are one step further.
 - **`/improve 3h`** is the one way to let it work: say how long, and what matters if you like. It takes the place of `/autopilot`, which the update removes; settings, records and `autopilot.mjs` keep their names. The first time it asks whether it may build or only suggest.
 - **Was it worth it?** Two weeks after an improvement was finished the next look asks what came of it. The answer needs what was seen in use, a "no" also what was misjudged; it moves the order of later proposals, and the next look is shown what earlier choices got wrong. Being finished never counts as success. `discover.mjs worth`.
 - The list of findings no longer holds "repaired again and again" and "hidden dependency": true, and of no use to anybody. A look starts at these places instead.

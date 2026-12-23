@@ -119,7 +119,7 @@ test('installed: settings that only look say so, and "your own way of working" c
   const pilot = install(r, {})
   assert.match(pilot('start', '--say', 'Improve this project for 2 hours').out, /mode discovery[\s\S]*allow a run only to look/)
   pilot('report')
-  assert.match(pilot('start', '--say', 'Improve your own engineering effectiveness for 4 hours').out, /^started. mode discovery/)
+  assert.match(pilot('start', '--say', 'Improve your own engineering effectiveness for 4 hours').out, /^started. mode discovery[\s\S]*It only looks, because the words are taken to mean how the AI itself works/)
   assert.match(pilot('next').out, /IMPROVE THE WAY OF WORKING[\s\S]*an empty result is a good one/)
   assert.match(pilot('next').out, /STOP: nothing more to improve[\s\S]*Nothing was pushed/, 'it does not fill four hours')
 }))

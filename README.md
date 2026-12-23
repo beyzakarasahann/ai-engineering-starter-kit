@@ -71,6 +71,7 @@ task → what is known here → how much thinking → plan or measurement, if it
 |---|---|
 | to see everything on a page | `/dashboard` |
 | something done | say it; the agent begins with `node .ai-kit/flow.mjs begin "<the task>"` |
+| to say it short: "go on", "make it faster", two wishes at once | say it; for an unclear one the agent asks the records with `node .ai-kit/intent.mjs "<your words>"` |
 | to know what is open and what comes next | `node .ai-kit/flow.mjs` |
 | ideas for what to improve | "what should we improve?" |
 | a screen designed or improved, and looked at | "improve this page" |

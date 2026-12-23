@@ -448,7 +448,8 @@ export function main(argv) {
     save('autopilot', next)
     // No task yet: the guard sees who asks for a start, but not who gets the yes. Whoever says "next" is in the run.
     const closed = limits.focus === 'features' && !limits.kinds.includes('*') && !limits.kinds.some((k) => ['new feature', 'missing functionality', 'innovation'].includes(k)) ? '\nNew features will be found and written down, not built: "autonomy.kinds" does not name them. Entries you accept are built.' : ''
-    return `started. ${describe(limits)}${closed}${limits.timed && limits.mode === 'discovery' && limits.focus !== 'self' && o.mode === undefined ? '\nThe settings allow a run only to look and to write tasks. To let it build: "autonomy": {"mode": "autonomous"} in .ai-kit/config.json, once, by the owner.' : ''}${limits.timed && !o.awake ? '\nA computer that sleeps works on nothing: keep it awake, on a Mac with --awake.' : ''}\nFirst task: node .ai-kit/autopilot.mjs next`
+    const own = limits.focus === 'self' ? '\nIt only looks, because the words are taken to mean how the AI itself works, and a run never changes its own rules. If the product was meant: "report", then start again and name the part of the product.' : ''
+    return `started. ${describe(limits)}${closed}${own}${limits.timed && limits.mode === 'discovery' && limits.focus !== 'self' && o.mode === undefined ? '\nThe settings allow a run only to look and to write tasks. To let it build: "autonomy": {"mode": "autonomous"} in .ai-kit/config.json, once, by the owner.' : ''}${limits.timed && !o.awake ? '\nA computer that sleeps works on nothing: keep it awake, on a Mac with --awake.' : ''}\nFirst task: node .ai-kit/autopilot.mjs next`
   }
   if (!run) {
     const last = load('autopilot-last')

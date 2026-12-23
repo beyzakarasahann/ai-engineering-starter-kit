@@ -1,2 +1,4 @@
 ### Every piece of work
 `node .ai-kit/flow.mjs begin "<the task>" --files a,b` on its branch, unless it is done in a few minutes: it shows what was learned here, how much thinking the task deserves, and which of plan, measurement and agents it needs, mostly none. `flow.mjs done --did "..."` at the end, `flow.mjs failed` when an approach did not work. `flow.mjs` alone says what is open and what comes next. An answer that took many files to find: `node .ai-kit/context.mjs keep`, so that nobody searches for it twice.
+
+The owner writes short sentences and is not asked for better ones. When one is short, unclear or holds several wishes: `node .ai-kit/intent.mjs "<their words>"` says what "it" can be, which way fits and what they did not allow. Ask only if it says so and the conversation does not answer it. What you conclude is never their yes.
