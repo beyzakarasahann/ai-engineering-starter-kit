@@ -19,6 +19,8 @@ const EDGE = ['(?<![\\p{L}\\d.,:])', '(?![\\p{L}\\d])']
 const SPAN = new RegExp(`${EDGE[0]}${PIECE}(?:\\s*(?:and|ve)?\\s*${EDGE[0]}${PIECE})*${EDGE[1]}`, 'giu')
 /** "faster than 5 minutes", "the 24h view": a time the text speaks of, and not how long to work. */
 const ABOUT = /(?:^|\s)(?:than|an?|the|this|that|under|below|over|every|each|last|past|per|after|older|son|her|gecen|su|bu)\s+$/
+/** "a 3 hour run" is how long to work, "a 24h view" is not. */
+const A_RUN = /^\s+(?:run|session|round)(?=\s*(?:$|[.,;!?]|(?:on|for|to|and|that|in|of|with|now|please)\s))/
 const count = (n) => (/^\d/.test(n) ? Number(n.replace(',', '.')) : n.split(/[\s-]+/).reduce((sum, w) => sum + (TENS[w] ?? NUMBER[w]), 0))
 function amount(span) {
   let sum = 0
@@ -33,7 +35,7 @@ function amount(span) {
 /** The places of a text that say how long to work: [{at, end, minutes}]. One marked by "for" or "boyunca" beats the others. */
 function times(text) {
   const t = folded(text)
-  const all = [...t.matchAll(SPAN)].map((m) => ({ at: m.index, end: m.index + m[0].length, minutes: amount(m[0]), marked: /(?:^|\s)(?:for|within|in|during|stop\s+after)(?:\s+(?:the\s+next|an?))?\s+$/.test(t.slice(0, m.index)) || /^\s+boyunca/.test(t.slice(m.index + m[0].length)), about: ABOUT.test(t.slice(0, m.index)) }))
+  const all = [...t.matchAll(SPAN)].map((m) => ({ at: m.index, end: m.index + m[0].length, minutes: amount(m[0]), marked: /(?:^|\s)(?:for|within|in|during|stop\s+after)(?:\s+(?:the\s+next|an?))?\s+$/.test(t.slice(0, m.index)) || /^\s+boyunca/.test(t.slice(m.index + m[0].length)), about: ABOUT.test(t.slice(0, m.index)) && !(/(?:^|\s)an?\s+$/.test(t.slice(0, m.index)) && A_RUN.test(t.slice(m.index + m[0].length))) }))
   const real = all.filter((x) => x.marked || !x.about)
   return real.some((x) => x.marked) ? real.filter((x) => x.marked) : real
 }

@@ -26,12 +26,15 @@ test('only an order names what needs a yes; speaking of it does not', () => {
   assert.deepEqual(limitsIn("the links don't work").not, [], 'a fault is no prohibition')
 })
 test('words of the product are no permission: a list to merge, a notification to push, a button to delete', () => {
-  for (const say of ['merge the two lists into one', 'push notifications for new orders', 'release notes page needs a search', 'ship the order to the customer automatically', 'delete button does not work', 'drop shadow on the cards', "undo doesn't work", 'iki listeyi birleştir', 'sipariş gelince mail gönder', 'merge these two functions', 'merge and sort the arrays', 'push it to the left', 'publish it in the sidebar', 'release on click', 'problemleri birleştir', 'dalgaları birleştir'])
+  for (const say of ['merge the two lists into one', 'push notifications for new orders', 'release notes page needs a search', 'ship the order to the customer automatically', 'delete button does not work', 'drop shadow on the cards', "undo doesn't work", 'iki listeyi birleştir', 'sipariş gelince mail gönder', 'merge these two functions', 'merge and sort the arrays', 'push it to the left', 'merge it into the main menu', 'merge this in the main list', 'push it to the web view', 'push the changes to the main screen', 'publish it to the store page', 'publish it in the sidebar', 'release on click', 'problemleri birleştir', 'dalgaları birleştir'])
     { const r = interpret(say, CASES.scenes.one); assert.deepEqual(r.yes, [], say); assert.ok(!['finish', 'undo', 'remove'].includes(r.objectives[0].act), `${say}: ${r.objectives[0].act}`) }
   for (const [say, yes] of [['merge it', 'merge'], ['merge this into develop', 'merge'], ['push', 'push'], ['push to develop', 'push'], ['push the branch', 'push'], ['publish the new version', 'publish'], ['delete the old export', 'delete'], ['bunu birleştir', 'merge'], ['birleştir', 'merge'], ['yayınla', 'publish']]) assert.deepEqual(interpret(say, CASES.scenes.one).yes, [yes], say)
 })
 test('an order that waits for something is about finishing, and no yes for now', () => {
   for (const say of ['merge it when CI is green', 'push it when it is done', 'push only if tests pass']) { const r = interpret(say, CASES.scenes.one); assert.deepEqual([r.objectives[0].act, r.yes], ['finish', []], say) }
+})
+test('an order in everyday words is still an order', () => {
+  for (const [say, yes] of [['merge it today', 'merge'], ['push it again', 'push'], ['push it upstream', 'push'], ['push it and tell me', 'push'], ['merge it to the main branch', 'merge'], ['merge it into main and push', 'merge'], ['deploy it to the server', 'publish']]) { const r = interpret(say, CASES.scenes.one); assert.equal(r.objectives[0].act, 'finish', say); assert.ok(r.yes.includes(yes), say) }
 })
 test('a prohibition is heard in other words too', () => {
   for (const [say, not] of [['no need to push', 'push'], ["I don't want you to push", 'push'], ['nothing should be published', 'publish'], ['ask me before you publish', 'publish'], ["finish it but don't merge", 'merge']]) assert.deepEqual(limitsIn(say).not, [not], say)

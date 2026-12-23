@@ -69,11 +69,13 @@ const HEAVY = {
 }
 const anyOf = (name) => `${HEAVY[name].join('|')}${{ push: '|pull requests?|pr', publish: '|production' }[name] ?? ''}`
 /** "Merge it" and "push to develop" hand something over; "merge the two lists" and "push notifications" speak of the product. */
-const PLACE = '(?:to|into|in|on|onto)\\s+(?:the\\s+)?(?:main|master|develop|trunk|prod\\p{L}*|staging|origin|remote|github|npm|web|store|\\S+ branch)(?!\\p{L})'
-const TAIL = `(?=\\s*(?:$|[.,;!?]|(?:now|please|when|if|only if|once|after|for me|live|public|(?:and|then) (?:push|merge|publish|deploy|release|ship|close|delete|stop))(?!\\p{L})|${PLACE}))`
+/** "to main" is a place, "to the main menu" is a part of the product. */
+const THERE = '(?=\\s*(?:$|[.,;!?]|(?:branch|and|then|when|if|once|after|now|please|today|again)(?!\\p{L})))'
+const PLACE = `(?:to|into|in|on|onto)\\s+(?:the\\s+)?(?:main|master|develop|trunk|prod\\p{L}*|staging|origin|remote|github|npm|web|store|server|\\S+ branch)(?!\\p{L})${THERE}`
+const TAIL = `(?=\\s*(?:$|[.,;!?]|(?:now|please|today|tonight|again|upstream|when|if|only if|once|after|for me|live|public|(?:and|then) (?:push|merge|publish|deploy|release|ship|close|delete|stop|tell|let me|show|report|continue|go on))(?!\\p{L})|${PLACE}))`
 const REPO = `(?:the |my |our |your |this |that |these |those |all )?(?:\\p{L}+ )?(?:branch|pr|pull request|changes?|commits?|work|batch)${TAIL}`
 const MARK = '(?:(?:v|version )?\\d[\\d.]*)'
-const GIVEN = { push: REPO, merge: `${REPO}|\\S+ (?:in)?to (?:the )?(?:main|master|develop|trunk)`, publish: `${REPO}|${MARK}|(?:the |this |a )?(?:new )?(?:release|version|package|site|website|app|page)(?=\\s*(?:[.,;!?]|$|(?:to|on|now|and|then)(?!\\p{L})))`,
+const GIVEN = { push: REPO, merge: `${REPO}|\\S+ (?:in)?to (?:the )?(?:main|master|develop|trunk)(?!\\p{L})${THERE}`, publish: `${REPO}|${MARK}|(?:the |this |a )?(?:new )?(?:release|version|package|site|website|app|page)(?=\\s*(?:[.,;!?]|$|(?:to|on|now|and|then)(?!\\p{L})))`,
   delete: '(?:the|this|that|these|those|all|every|my|our|your|old|unused|both|its?)', send: '(?:the|this|that|these|those|all|my|our|your|an?|him|her)', pay: '(?:the|this|that|these|those|all|my|our|your|an?|for)' }
 const HANDED = `(?:it|this|that|them|these|those|all|everything)(?!\\p{L})${TAIL}|${TAIL.slice(3, -1)}`
 const LOOSE = '(?:it|this|that|them|these|those|all|everything|now|please)(?!\\p{L})|[.,;!?]|$'

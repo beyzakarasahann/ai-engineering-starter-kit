@@ -18,7 +18,7 @@
 // Every answer moves later rankings: kinds that are dismissed or brought nothing sink, the others rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, unanswered, unfitAnswer, untrue, worth, stateOf } from './backlog.mjs'
+import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, twin, unanswered, unfitAnswer, untrue, worth, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { elsewhere, isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -323,8 +323,13 @@ export function carry(text, kept) {
     if (unfitAnswer(here, d) || (here?.state === 'dismissed' && d.state !== 'dismissed') || (Date.parse(d.at) || 0) > soon) return false
     return d.state !== 'accepted' && here?.state !== 'accepted' && (!here || (Date.parse(d.at) || 0) > (Date.parse(here.at) || 0))
   })
-  for (const [id, x] of ideas) kept.ideas[id] = x
   for (const [id, { agreed: _, ...d }] of answers) kept.decisions[id] = { ...d, ...(kept.decisions[id]?.agreed ? { agreed: true } : {}) }
+  // What was answered here comes back under another id only for the owner to look at: a run does not take it.
+  const closed = Object.entries(kept.decisions).filter(([, d]) => ['dismissed', 'done', 'deferred'].includes(d.state)).map(([id, d]) => ({ ...kept.ideas[id], id, title: d.title || kept.ideas[id]?.title })).filter((y) => y.title)
+  for (const [id, x] of ideas) {
+    const same = twin(x, closed.filter((y) => y.id !== id))
+    kept.ideas[id] = same ? { ...x, despite: { id: same.id, because: 'it came in from another clone' } } : x
+  }
   return { ideas: ideas.length, answers: answers.length }
 }
 const EXAMPLE = `[{

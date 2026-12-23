@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { carry } from '../template/.ai-kit/discover.mjs'
 import { barredCommand } from '../template/.ai-kit/limits.mjs'
+import { ineligible } from '../template/.ai-kit/autopilot.mjs'
+import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
 import { using } from './helpers.mjs'
 
 const A = 'aaaaaaaa'
@@ -40,6 +42,14 @@ test('carry: a file from elsewhere opens nothing that was closed or put off here
   const l = { mode: 'autonomous' }
   assert.match(barredCommand(['node', '.ai-kit/discover.mjs', 'import', 'x.json'], l), /not the run/)
   assert.match(barredCommand(['node', '.ai-kit/discover.mjs', '--json', 'accept', A], l), /not the run/)
+})
+test('carry: a rejected idea under another id is held back from a run', () => {
+  const kept = here({ [A]: idea(A) }, { [A]: answer('dismissed', 2, { title: 'Cancel an order' }) })
+  carry(sent({ [B]: idea(B), cccccccc: idea('cccccccc', { title: 'Print a parcel label', problem: 'labels are typed', solution: 'a printed label', files: ['src/b.js'] }) }), kept)
+  assert.equal(kept.ideas[B].despite.id, A)
+  assert.equal(kept.ideas.cccccccc.despite, undefined, 'another idea comes in as it is')
+  const run = { limits: { mode: 'autonomous', kinds: ['*'], scope: ['**'], protect: [] }, accepted: [], tasks: [] }
+  assert.match(ineligible({ id: B, idea: kept.ideas[B] }, run, DEFAULTS, []), /for the owner/)
 })
 test('carry: a yes is not taken over, and one given here stays', () => {
   const kept = here()

@@ -36,7 +36,7 @@ test('a time the wish speaks of is not how long to work, and two durations are r
   assert.equal(limitsOf(A, { say: 'the export 3h, the import 1h', for: '2h' }).maxMinutes, 120, 'the answer to that is heard')
 })
 test('more ways to say how long, and none that is silently wrong', () => {
-  for (const [text, n] of [['on beş dakika', 15], ['kırk beş dakika', 45], ['for forty five minutes', 45], ['forty-five minutes', 45], ['twenty minutes', 20], ['yirmi dakika', 20], ['1:30 hours', 90], ['three quarters of an hour', 45], ['a quarter of an hour', 15], ['add a 24h view', null], ['son 24 saat görünümü ekle', null]]) assert.equal(minutesIn(text), n, text)
+  for (const [text, n] of [['on beş dakika', 15], ['kırk beş dakika', 45], ['for forty five minutes', 45], ['forty-five minutes', 45], ['twenty minutes', 20], ['yirmi dakika', 20], ['1:30 hours', 90], ['three quarters of an hour', 45], ['a quarter of an hour', 15], ['start a 3 hour run', 180], ['do a 2 hour session on the search', 120], ['an 8 hour run', 480], ['add a 3 hour session timeout', null], ['add a 24h view', null], ['son 24 saat görünümü ekle', null]]) assert.equal(minutesIn(text), n, text)
   assert.throws(() => minutesIn('for 3 hours but stop after 2 hours'), /two durations/)
 })
 test('to work by itself is not to work on itself', () => {
