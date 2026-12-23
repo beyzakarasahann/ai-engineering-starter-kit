@@ -304,6 +304,19 @@ A reader who had not built it rejected the first version: five serious findings 
 | 19 Task texts | what is known is in them, `--missing`, `--useful` | using them | tests only | whether fewer tasks fail first |
 | 20 The page, rebuilt for beginners in two languages | only this computer, a key, a ticket that works once; it can hold work back (pause, stop, no, not now) and nothing else; no secrets in what it is told; both languages complete, no technical words on the simple pages | - | looked at in Chrome at 375 and 1280 pixels, light and dark, with invented and with empty records | other browsers, Windows, Linux; a screen reader; whether somebody understands it who did not build it |
 
+### Phase 25, prompt debt: how far it is
+What the owner has to say again and again, why, and whether it gets less. A part on top of memory (4), evolution (15, 17) and the page (20); no second memory.
+
+| Part | Enforced | Instruction | In use | Not verified |
+|---|---|---|---|---|
+| Finding repetitions | only messages marked as a person's; three times on two days; no text is stored | `join` for other words | replayed on the sessions that built this kit: 28 messages, 17 repeated instructions, nearly all of them real; without the filter for headings most were noise | other languages; people who type instead of pasting briefs |
+| Cause | counted from records and from the day a sentence came into `CLAUDE.md` | - | the same replay: almost all were written down nowhere | whether the named cause is the real one |
+| Keeping a wish | your yes to the sentence, place and end; nothing that loosens a control, by patterns | asking once, in one list | tests only | how often the patterns miss a wording |
+| Contradictions | length, language and negation, where the places meet | which one holds is asked | tests only | every other kind of contradiction |
+| Fewer afterwards | five days on each side, little chance, the cautious end of the old rate | - | tests with invented numbers | that any repetition got less in a real project |
+
+So it is shown that repetitions are found, and not that they end. That takes approved wishes and some weeks. Known and left: wishes already in `CLAUDE.md` are judged from the day git knows; a session that is deleted before anything read it is not counted; the categories of a long message go by its opening only; the detailed page is partly English in Turkish, as the other detailed pages are.
+
 ### The review of phases 9 to 16
 Two readers who had not built it tried to break one half each, in throwaway projects. They rejected both: 20 serious findings and 14 smaller ones. The heaviest: a check counted as passed although built output, a local file, the environment or a document had changed; the budget of an objective could be won back by taking tasks out of the plan; taking an update back could write outside of the repository; names the text called refused could leave the project; an endless loop made by `probe` went on after it. The same two looked at the repairs once more and rejected again: five serious gaps were left or new, such as a folder nobody may read stopping every check, and tasks of the same words counted once. These are repaired with tests as well; nobody else has looked at this last round. Known and left: a `probe` that is stopped from outside leaves its temporary checkout, and `judged` belongs to the content at the time it is entered, not to what the reader had read.
 

@@ -73,6 +73,7 @@ A list here replaces the default list. An unknown name or a wrong type is an err
 | `roadmap.tasks`, `roadmap.days`, `roadmap.failures` | what one objective may use before the owner is asked; failures are those in a row | 20, 30, 3 |
 | `verify.parallel`, `verify.reuseMinutes` | checks at the same time, and how long a passed check counts for content that is identical in every file (0: never) | 1, 120 |
 | `context.maxChars`, `context.maxFiles`, `context.maxAnswers` | size of one reading list in characters and files, and how many answers are kept for later | 40000, 8, 100 |
+| `prompting.read`, `prompting.times`, `prompting.days` | may `debt.mjs` read what a person wrote in the session records of this machine; how often something is said before it counts as repeated; how far back it reads | `true`, 3, 60 |
 | `interface.browser`, `interface.widths` | path of a Chrome, Chromium or Edge (`null` looks for an installed one), and the widths a page is looked at | `null`, `[375, 1280]` |
 | `evaluation.maxMistakes`, `evaluation.maxMinutes` | deliberate mistakes tried by one `evaluate.mjs probe`, and how long it may take | 12, 3 |
 | `evolution.minTasks`, `evolution.perRun` | separate tasks before a change of the way of working is proposed; proposals at the end of a run | 3, 2 |
@@ -100,6 +101,7 @@ Each script explains its commands in its first lines.
 | `roadmap.mjs` | one objective over several branches and sessions: (none), `draft`, `set`, `next`, `review`, `reached`, `revise`, `agree`, `extend`, `finish`, `stop`, `history` |
 | `exchange.mjs` | lessons from one project to another, off until you turn it on: (none), `mark`, `unmark`, `offer`, `give`, `weigh`, `take`, `back` |
 | `kit.mjs` | the kit about itself: (none) what is broken here and how to repair it, `can` what you can ask for, `advise` settings the records speak for; changes nothing |
+| `debt.mjs`, with `prompts.mjs` | what the owner has to say again and again: (none), `show`, `approve`, `decline`, `scope`, `join`, `effect` |
 | `efficiency.mjs` | where time and reading go, and what of it bought nothing: (none), `sessions`, `stalled` |
 | `evaluate.mjs` | what got better, how that was measured, how far to trust it and what nobody knows: (none), `probe`, `criteria`, `trust`, `judged`, `hold`, `trend` |
 | `interface.mjs` | what people really see: (none), `identity`, `look`, `measure`, `enter`, `compare`, `blind`, `judged`, `unseen` |
@@ -331,6 +333,21 @@ Nothing is kept of a task that worked at once, and an event counts once: a recor
 Claude Code's own memory is another one: the model writes it as it likes, and its index is loaded in every session. Keep personal habits there and what has to do with this code here.
 
 `export` and `import` are for another clone of the same project; what comes in is a guess there. Nothing is carried over by itself.
+
+### What you have to say again
+`debt.mjs` looks for **prompt debt**: instructions you repeat because nothing kept them, nothing showed them, or nobody followed them. It reads what a person wrote in the records Claude Code keeps of the sessions of this repository, on this machine. Messages of other sessions, notifications and summaries do not count. It keeps numbers and digests inside `.git`, beside the lessons, and no text; `"prompting": {"read": false}` closes the records to it.
+
+said again → **why** → your yes → `memory.mjs` hands it out → **counted before and after** → still said? → `evolve.mjs`: a check instead of a sentence
+
+- **Repeated** is what was said `prompting.times` times, on at least two days or in two sessions. In a long message only sentences that tell somebody how to work count, not headings and tasks.
+- **How long it was meant for**: *explicit* ("from now on", "asla"), *temporary* ("yet", "for this release", "şimdilik") or *inferred*, when nobody said. A text you pasted is never explicit: nobody knows whose words they are.
+- **Why**, from the records: nobody wrote it down; kept, and never shown where it was needed; kept or in `CLAUDE.md`, and said again all the same; or it is about a limit. Before a "continue" it counts whether the agent had stopped, asked, or met an error.
+- **Nothing becomes a rule by being repeated.** `approve` takes the exact sentence, the place and, for what was temporary, an end, and the guard asks you about that command. `scope` changes place or end and asks as well. After its end a wish is handed to nobody. A wish that contradicts one in force needs `--replaces` or another place.
+- **No number of repetitions loosens anything.** What asks for fewer questions, tests, reviews or limits is listed as yours to decide, and `approve` refuses it. It refuses rather too much.
+- **Wishes for everything** (`*`) are shown at every session start, up to `memory.maxChars`, so that lessons about single files do not crowd them out.
+- **Whether it helped**: days of sessions on which it was said, before and after, without the day itself. "Fewer" needs `experiments.minPairs` days on each side and a difference that is chance in at most `experiments.maxChance`; what was prevented is counted from the cautious end of the old rate, otherwise it says that nobody knows. It is a sign and no proof: a wish is noticed when it is frequent, and the work changes too.
+
+Sentences are compared by words, a short list of meanings in English and Turkish, and negation. On invented sentences written before the matcher it found 6 of 10 pairs that mean the same and joined 1 of 10 that do not; after two repairs 8 and 1. The same author wrote both. `join` tells it what it did not see.
 
 ### From one project to another
 Off until you set `exchange.out` or `exchange.in`. Nothing is sent anywhere: `give` writes one file you can read, and `take` reads one.

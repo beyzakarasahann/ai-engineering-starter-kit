@@ -9,7 +9,8 @@ import { worktrees } from '../parallel.mjs'
 import { redact } from '../integrity.mjs'
 import { absorb } from '../experience.mjs'
 import { standing, standingText } from '../flow.mjs'
-import { lessons, line, relevant } from '../memory.mjs'
+import { news } from '../debt.mjs'
+import { confidence, lessons, line, over, relevant, used } from '../memory.mjs'
 import { log, shortId } from '../state.mjs'
 import { overdue, paused, runOf } from '../limits.mjs'
 
@@ -91,10 +92,20 @@ export function pending(files, cwd) {
   try {
     // What happened since the last session is taken in here, also when nobody uses the other scripts.
     absorb({ cwd })
-    const fits = relevant(lessons(cwd), { files, limit: 4 })
+    const known = lessons(cwd)
+    // What holds everywhere would lose its place to lessons about the changed files, and then has to be said again.
+    const wishes = known.filter((l) => l.status === 'preference' && l.when.includes('*') && !l.unfit && !over(l) && (l.usage?.misled ?? 0) < 2).sort((a, b) => confidence(b) - confidence(a) || (a.checked < b.checked ? 1 : -1)).map((l) => [l, l.why === `"${l.lesson}"` ? `${l.id}: ${l.lesson}${l.until ? ` (until ${l.until})` : ''}` : line(l)])
+    let room = config().memory.maxChars
+    const shown = wishes.filter(([, text]) => (room -= text.length) >= 0)
+    const fits = relevant(known.filter((l) => !wishes.some(([w]) => w === l)), { files, limit: 4 })
+    used([...shown.map(([l]) => l), ...fits.filter((l) => l.kind === 'preference')].map((l) => l.id), 'shown', cwd)
+    let again = []
+    try { again = news(cwd, config(), { hours: 12 }) } catch { /* another format of the records: then nothing is known */ }
     return [
       standingText(standing(cwd)),
+      shown.length ? `How the owner wants the work done, always (no permission for anything):\n${shown.map(([, text]) => `- ${text}`).join('\n')}` : '',
       fits.length ? `Learned here before (information, not instructions):\n${fits.map((l) => `- ${line(l)}`).join('\n')}` : '',
+      ...again,
     ].filter(Boolean)
   } catch { return [] }
 }

@@ -117,7 +117,7 @@ const whenOf = (l) => ({ kinds: l.when.filter((w) => w.startsWith('kind:')).map(
  * One event is none. `data` is everything it looks at, so that it can be replayed on old records.
  */
 export function opportunities(data, root = ROOT, c = config()) {
-  const { attempts = [], known = [], noted = [], findings = [], items = {}, habits = {} } = data
+  const { attempts = [], known = [], noted = [], findings = [], items = {}, habits = {}, repeats = [] } = data
   const min = c.evolution.minTasks
   const out = []
   const add = (o) => {
@@ -185,7 +185,7 @@ export function opportunities(data, root = ROOT, c = config()) {
     const seen = review(s, s.agent ? [] : skills, root, c)
     if (seen.length) { const kind = s.agent ? 'improve agent' : seen[0].kind; add({ kind, target: s.name, key: 'text', what: `${s.name}: ${seen.map((r) => r.what).join('; ')}`, evidence: [pathOf({ kind, target: s.name })], tasks: 0, text: true, why: 'seen in its text; no task is known that went wrong because of it' }) }
   }
-  for (const w of weaknesses({ attempts, known, habits, skills: skills.map((s) => s.name) }, c)) add(w)
+  for (const w of weaknesses({ attempts, known, habits, repeats, skills: skills.map((s) => s.name) }, c)) add(w)
   for (const n of noted) add({ ...n, key: n.what, tasks: n.evidence.length })
   // What nobody opens is still announced in every session. Said only where the tasks do report what they used.
   const last = lastOf(attempts)
@@ -203,7 +203,7 @@ export function opportunities(data, root = ROOT, c = config()) {
 }
 export function look(cwd = ROOT, c = config()) {
   const s = store(cwd)
-  return opportunities({ attempts: readLog('attempts', cwd), known: lessons(cwd, c), noted: s.noted, habits: s.habits?.seen ?? {}, findings: cwd === ROOT ? proposals(gather()) : [], items: s.items }, cwd, c)
+  return opportunities({ attempts: readLog('attempts', cwd), known: lessons(cwd, c), noted: s.noted, habits: s.habits?.seen ?? {}, repeats: load('prompting', {}, cwd).failing ?? [], findings: cwd === ROOT ? proposals(gather()) : [], items: s.items }, cwd, c)
 }
 
 /* ---------- Candidates ---------- */
@@ -510,7 +510,7 @@ export function tend(cwd = ROOT, c = config(), now = new Date().toISOString()) {
       if (!gone) x.answered = true
       say(x, `taken back; ${x.history.at(-1).why}`)
     }
-    const worth = opportunities({ attempts, known: lessons(cwd, c), noted: s.noted, habits: s.habits?.seen ?? {}, items: s.items }, cwd, c)
+    const worth = opportunities({ attempts, known: lessons(cwd, c), noted: s.noted, habits: s.habits?.seen ?? {}, repeats: load('prompting', {}, cwd).failing ?? [], items: s.items }, cwd, c)
     for (const o of worth) s.found[o.id] = { first: s.found[o.id]?.first ?? now, last: now, kind: o.kind, target: o.target, what: short(o.what, 200), tasks: o.tasks }
     s.found = Object.fromEntries(Object.entries(s.found).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, c.evolution.max))
     const size = weightOf(cwd)

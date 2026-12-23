@@ -16,6 +16,7 @@ import { evidence, kept, openIn, probeText } from './evaluate.mjs'
 import { STRATEGY, absorb, recall, recallText } from './experience.mjs'
 import { SOURCE } from './hygiene.mjs'
 import { reading, readingText } from './context.mjs'
+import { news } from './debt.mjs'
 import { redact } from './integrity.mjs'
 import { unlooked } from './interface.mjs'
 import { ROOT, classify, config, git, isMain, isTest, readState, snapshot, untracked } from './lib.mjs'
@@ -251,6 +252,7 @@ export function main(argv, cwd = ROOT, c = config()) {
     const learned = absorb({ cwd, c }).filter((r) => r.did !== 'refused').map((r) => `learned: ${r.text}`)
     let changed = []
     try { changed = tend(cwd, c).map((t) => `way of working: ${t}`) } catch (error) { changed = [`the way of working was not looked at: ${error.message}`] }
+    try { changed.push(...news(cwd, c)) } catch { /* another format of the session records: then nothing is known */ }
     let back = []
     try { back = lookBackText(lookBack({ at: new Date().toISOString(), ...record }, was, known)) } catch { /* a help, and the work is closed already */ }
     return [...back, ...learned, ...changed]

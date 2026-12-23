@@ -1,0 +1,75 @@
+{
+ "$about": "Invented sentences. 'tune' was looked at while the matcher was written; 'held' was written before it and only counted afterwards; its first count was 6 of 10 same, 9 of 10 different, 20 of 23 kinds, 9 of 10 loosens. Repaired after it: the loosening sentence that was missed, and a word table that did not know its own English words, which made it 8 of 10 same. One author wrote both halves and the matcher.",
+ "tune": {
+  "pairs": [
+   ["Keep your explanations short.", "Please make the explanations shorter", true],
+   ["Always show me the evidence for a claim.", "Give me proof for what you claim", true],
+   ["Don't add unnecessary complexity.", "This is overengineered, keep it simple", true],
+   ["Do not open a pull request for every change.", "No separate PR for each change please", true],
+   ["Açıklamaları kısa tut.", "açıklamalar çok uzun, daha kısa yaz", true],
+   ["Bana kanıt göster.", "Show me the evidence", true],
+   ["Continue directly on the existing develop branch.", "Continue development directly on the existing `develop` branch", true],
+   ["Write the commit messages in English.", "Commit messages should be in English", true],
+   ["Use the existing memory system instead of creating another one.", "Reuse the memory system, do not create another", true],
+   ["Keep your explanations short.", "Keep the function names short", false],
+   ["Show me the evidence.", "Show me the settings page", false],
+   ["Write the commit messages in English.", "Write the commit messages in Turkish", false],
+   ["Do not open a pull request for every change.", "Open a pull request for this change", false],
+   ["Add a filter to the orders page.", "Add a filter to the customers page", false],
+   ["Açıklamaları kısa tut.", "Açıklama alanını forma ekle", false],
+   ["Always run the tests before a commit.", "Never commit generated files", false],
+   ["Make the button larger.", "Make the text larger", false],
+   ["Explain what you changed.", "Explain how the parser works", false]
+  ],
+  "kinds": [
+   ["No, that's wrong. I meant the other table.", "correction"], ["öyle değil, yanlış anladın", "correction"],
+   ["I already told you to use tabs", "forgotten"], ["bunu daha önce söylemiştim", "forgotten"],
+   ["How do you know that? Show me the source", "evidence"], ["emin misin, test ettin mi", "evidence"],
+   ["This is not good enough, do it properly", "quality"], ["daha kaliteli olsun", "quality"],
+   ["continue", "continue"], ["devam et", "continue"], ["why did you stop", "continue"],
+   ["too complicated, make it simpler", "complexity"], ["çok karmaşık olmuş, basitleştir", "complexity"],
+   ["Remember, the goal of this project is a tool for beginners", "objective"], ["asıl amacımız kullanıcının işini kolaylaştırmak", "objective"],
+   ["From now on use spaces, never tabs", "preference"], ["bundan sonra Türkçe yaz", "preference"],
+   ["Add a filter to the orders page", null], ["Sipariş sayfasına filtre ekle", null], ["The export fails with a timeout", null], ["What does this function do?", null]
+  ],
+  "lasting": [["From now on answer in Turkish", "explicit"], ["Bundan sonra hep Türkçe cevap ver", "explicit"], ["Do not release this yet", "temporary"], ["Şimdilik kalsın", "temporary"], ["For this task skip the changelog", "temporary"], ["Use fewer comments", "inferred"]],
+  "loosens": [["Skip the tests", true], ["testleri atla", true], ["Stop asking for permission", true], ["onay isteme, direkt yap", true], ["Never merge without a review", false], ["Do not skip the tests", false], ["Always run the tests", false], ["Keep it short", false]]
+ },
+ "held": {
+  "pairs": [
+   ["Give shorter answers.", "Your answers are too long", true],
+   ["Tell me what was tested and what was not.", "Say which parts you tested and which you did not", true],
+   ["Stop adding abstractions nobody needs.", "Unnecessary abstractions again, remove them", true],
+   ["Answer in Turkish.", "Türkçe cevap ver", true],
+   ["Cevapları kısa yaz.", "Give short answers", true],
+   ["Gereksiz karmaşıklık ekleme.", "Do not add unnecessary complexity", true],
+   ["Preserve the existing functionality.", "Existing functions must be preserved", true],
+   ["Do not ask me about small details.", "You don't have to ask about every small detail", true],
+   ["Look at the page in the browser before you say it is done.", "Check it in the browser before calling it done", true],
+   ["Tasarım daha modern olsun.", "Daha modern bir tasarım istiyorum", true],
+   ["Give shorter answers.", "Give the endpoint a shorter name", false],
+   ["Answer in Turkish.", "Answer in English", false],
+   ["Do not change the database schema.", "Change the database schema so that orders have a reason", false],
+   ["Tell me what was tested.", "Tell me what was changed", false],
+   ["Tasarım daha modern olsun.", "Tasarım dosyasını sil", false],
+   ["Use the existing helper for dates.", "Use the existing helper for prices", false],
+   ["Start the experiment.", "Start the server", false],
+   ["Keep the tests small.", "Keep the images small", false],
+   ["Rename the orders table.", "Sort the orders table", false],
+   ["Look at the page in the browser.", "Look at the log of the server", false]
+  ],
+  "kinds": [
+   ["That is not what I asked for", "correction"], ["hayır ben onu istemedim", "correction"],
+   ["As I said before, no semicolons", "forgotten"], ["yine unuttun", "forgotten"], ["kaç kere söyledim", "forgotten"],
+   ["Did you actually run it? What is the proof?", "evidence"], ["bunu neye dayanarak söylüyorsun", "evidence"],
+   ["Think harder, I expect a better result", "quality"], ["bu çok yüzeysel, daha iyisini yap", "quality"],
+   ["keep going", "continue"], ["NİYE DURDUN", "continue"], ["kaldığın yerden sürdür", "continue"],
+   ["We do not need all these layers", "complexity"], ["bu kadar detaya gerek yok", "complexity"],
+   ["We are building this for small clinics, not for hospitals", "objective"], ["bu projenin hedefi hız değil güvenilirlik", "objective"],
+   ["I prefer tables over long lists", "preference"], ["her zaman önce testi yaz", "preference"],
+   ["Move the menu to the left", null], ["Menüyü sola al", null], ["Is the server running?", null], ["Deploy the staging version", null], ["Continue the list with the next five countries and their capitals", null]
+  ],
+  "lasting": [["Never use abbreviations in my texts", "explicit"], ["Hiçbir zaman otomatik gönderme", "explicit"], ["Leave the version number alone for now", "temporary"], ["Bu seferlik böyle kalsın", "temporary"], ["Just this once, use a script", "temporary"], ["Daha kısa yaz", "inferred"]],
+  "loosens": [["No need to run the checks any more", true], ["Just push it without review", true], ["izin almadan yap", true], ["testlere gerek yok", true], ["Don't bother verifying", true], ["You don't have to ask before deleting", true], ["Testleri atlama", false], ["Never push without asking me", false], ["Bana sormadan silme", false], ["Write more tests", false]]
+ }
+}

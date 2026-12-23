@@ -77,6 +77,7 @@ task → what is known here → how much thinking → plan or measurement, if it
 | a larger goal planned, also over weeks | `/plan-work <the goal>` |
 | something faster or smaller, with proof | `/optimize <what>` |
 | the project improved without you, for some hours | `/improve 3h`: [Let it develop](#let-it-develop) |
+| to stop saying the same thing again and again | `node .ai-kit/debt.mjs`, or "what do I keep repeating?" |
 | to see or correct what it remembers | `node .ai-kit/memory.mjs list` |
 | to know what time and reading were spent on | `node .ai-kit/efficiency.mjs` |
 | settings that fit this project better | `node .ai-kit/kit.mjs advise`: proposals with their numbers; you change the configuration, or not |
@@ -197,6 +198,7 @@ With `--with intelligence` the agent also gets these. The scripts do the countin
 | Follow one objective over many branches and sessions | `plan-work` | `roadmap.mjs` | a goal without proof; to go on when the budget is used up, after failures in a row, or on an assumption that is not true; weaker proof of the goal, more budget, or to end it, without your yes |
 | Decide whether agents help, share a plan out, join what fits | `plan-work` | `team.mjs`, `roles.mjs` | agents that save too little; two owners of one file; an agent that starts agents or leaves its step; a result whose check fails, alone or with the rest; the same attempt twice |
 | Remember: facts of the project, what worked and failed, decisions, your preferences | `remember` | `memory.mjs` | a record without a reason; a fact without proof; keys, mail addresses, long numbers; what would permit something; what contradicts a better proof |
+| Find what you have to say again and again, why, and whether it gets less | `remember` | `debt.mjs`, with `prompts.mjs` | to keep a wish without your yes to the sentence and its place; to loosen a check, question or limit because it was asked for often; to claim fewer repetitions from too few days |
 | Carry experience to another project, or take it in; off until you turn it on | `remember` | `exchange.mjs` | names, places, code, addresses and personal data; to leave or arrive without your yes; what needs something not used here, is old, or contradicts better proof |
 | Learn from tasks, checks, reviews, decisions and your answers, without being asked | all | `experience.mjs`, `learn.mjs` | to call one failure a pattern; to learn the same event twice |
 | Improve the way of working itself: find what costs effort, try a change, keep or take it back | `evolve-skills` | `evolve.mjs` | to try anything by itself that you have not allowed in merged settings; what was turned down before in other words; a fourth attempt after three without a gain; a pattern from fewer than three tasks; a text that permits, loosens or runs something; to activate what was not tried, did worse, or has not your yes |

@@ -104,6 +104,17 @@ function memory(d) {
     d.decisions.length > 0 && part('Decisions', null, d.decisions.map((x) => fold(x.key, x.question, [h('span', {}, x.level), x.settled ? mark('good', 'decided') : mark('none', 'open')], pairs([['Choice', x.choice], ['Because', x.because], ['Failed since', x.failures || null], ['When', day(x.at)]])))),
     d.changes.length > 0 && part('Changes', null, table(['Lesson', 'What happened', 'When'], d.changes.map((c) => [c.lesson ?? c.id, [c.did, c.status].filter(Boolean).join(', ') || '–', clock(c.at)])))]
 }
+function debt(d) {
+  if (!d.read) return [head('Prompt debt', 'prompting.read is off, so no session record is read.')]
+  const rate = (t) => (t.messages ? `${t.again} of ${t.messages}` : 'none on record')
+  const rows = (l) => l.map((t) => fold(t.id, t.text ?? 'not shown: it holds something that must not be written down', [h('span', {}, plural(t.times, 'time')), h('span', {}, t.meant)], [pairs([['Reference', h('span', { class: 'id' }, t.id)], ['When', `on ${plural(t.units, 'session day')}, the latest ${day(t.last)}`], ['Because', t.why], ['Next', t.next]])]))
+  return [head('Prompt debt', 'What you had to say more than once, counted in the session records of this computer. No text of it is stored.'),
+    part('The numbers', null, facts([['Messages', d.messages, `in ${d.days} days`, true], ['Repeated or corrected', d.again, null, true], ['Only answered a question', d.answers, null, true], ['Last 30 days', rate(d.trend.now)], ['The 30 before', rate(d.trend.before)], ['Days without a repetition', d.prevented === null ? 'not measured' : `at least about ${d.prevented}`, 'going by the rate before']])),
+    part('Said again and again', 'Nothing here becomes a rule without your yes.', d.list.length ? rows(d.list) : empty('Nothing came back often enough.')),
+    d.kinds.length > 0 && part('Kinds of correction', null, table(['Kind', '#Times', 'What it points to'], d.kinds.map((k) => [k.kind, k.times, k.advice ?? 'too few to say']))),
+    d.wishes.length > 0 && part('Wishes and what they did', 'Days of sessions on which it was said, before and after it was kept. A sign, no proof: the work differs as well.', table(['Wish', 'Applies to', 'Until', '#Before', '#After', 'Result'], d.wishes.map((w) => [w.lesson, w.when.join(', '), w.until ? day(w.until) : '–', `${w.before.hit}/${w.before.units}`, `${w.after.hit}/${w.after.units}`, w.over ? 'its time is over' : w.word]))),
+    d.limits.length + d.conflicts.length > 0 && part('Yours to decide', 'However often it is said, it loosens no check, question or limit.', [rows(d.limits), said(d.conflicts.map((x) => `“${x.older}” and “${x.newer}”: ${x.say}`))])]
+}
 function experiments(d) {
   return [head('Experiments', 'Two ways of working on the same tasks, with a measure fixed beforehand. "Not settled" is a result: the numbers were too small.'),
     d.open && part('Running', d.open.objective, h('p', {}, `${d.open.done} of ${d.open.jobs} jobs done, round ${d.open.round}, since ${clock(d.open.started)}.`)),
@@ -145,5 +156,5 @@ function settings(d) {
 /** name of the page: [title, the part of the data it needs, how it is drawn] */
 export const DETAILS = {
   overview: ['Overview', 'now', overview], session: ['Autonomous session', 'now', session], tasks: ['Tasks', 'tasks', tasks], agents: ['Agents', 'agents', agents], project: ['Project', 'project', project], improvement: ['Self-improvement', 'improvement', improvement],
-  skills: ['Skills', 'skills', skills], memory: ['Memory', 'memory', memory], experiments: ['Experiments', 'experiments', experiments], analytics: ['Analytics', 'analytics', analytics], capabilities: ['Capabilities', 'capabilities', capabilities], settings: ['Settings and permissions', 'settings', settings],
+  skills: ['Skills', 'skills', skills], memory: ['Memory', 'memory', memory], debt: ['Prompt debt', 'debt', debt], experiments: ['Experiments', 'experiments', experiments], analytics: ['Analytics', 'analytics', analytics], capabilities: ['Capabilities', 'capabilities', capabilities], settings: ['Settings and permissions', 'settings', settings],
 }

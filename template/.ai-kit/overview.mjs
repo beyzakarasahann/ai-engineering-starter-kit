@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { backlog, gradeOf, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
+import { open, scan } from './debt.mjs'
 import { brief, effortOf, fromIdeas, sideOf, specification, survey } from './discover.mjs'
 import { checkCost, sessions, sessionsDir } from './efficiency.mjs'
 import { main as evaluate } from './evaluate.mjs'
@@ -201,6 +202,22 @@ export function memory(cwd = ROOT, c = config()) {
     decisions: Object.values(load('reasoning', { items: {} }, cwd).items ?? {}).slice(-30).reverse().map((d) => { const r = d.rounds?.at(-1)?.draft; return { key: d.key, question: d.question, level: d.level, at: d.at, settled: !!d.settled, choice: r?.choice ?? null, because: r?.because ?? null, failures: (d.failures ?? []).length } }),
   }
 }
+/** What the owner had to say again. Read anew each time; the page writes nothing down. */
+export function debt(cwd = ROOT, c = config()) {
+  const r = scan(cwd, c, { keep: false })
+  if (!r) return { read: false }
+  const row = (t) => ({ id: t.id, text: t.text, times: t.times, units: t.units, last: t.last, meant: t.meant, cause: t.word, why: t.why, next: t.next })
+  const sure = r.effects.filter((e) => e.prevented !== null)
+  return {
+    read: true, days: r.days, messages: r.messages, units: r.units, again: r.again, answers: r.answers, trend: r.trend,
+    list: open(r).filter((t) => t.text).slice(0, 30).map(row), limits: r.themes.filter((t) => t.word === 'limit').map(row), kinds: r.kinds.map((k) => ({ kind: k.kind, times: k.times, advice: k.advice, ends: k.ends })),
+    wishes: r.effects.map((e) => ({ id: e.id, lesson: e.lesson, when: e.when, until: e.until, over: e.over, old: e.old, word: e.word, before: e.before, after: e.after, prevented: e.prevented })),
+    conflicts: r.conflicts.map((x) => ({ older: x.older.text, newer: x.newer.text, say: x.say })),
+    // null: nobody can say. Never 0, which would be a result.
+    prevented: sure.length ? sure.reduce((n, e) => n + e.prevented, 0) : null,
+  }
+}
+
 export function improvement(cwd = ROOT, c = config()) {
   const s = load('evolution', {}, cwd)
   const items = Object.values(s.items ?? {})
@@ -300,6 +317,7 @@ const PARTS = [
   ['engine', 'Recursive self-improvement', '17', 'Finds its own weaknesses after every task, tries what you allowed on every other task, and takes back what does harm.', ['node .ai-kit/evolve.mjs engine'], 'intelligence', 'improve.mjs', ['evolution'], (r) => Object.values(r.load('evolution')?.items ?? {}).filter((x) => ['tune setting', 'drop lesson'].includes(x.kind)), 'that improving itself pays off', (c) => (Object.keys(c.evolution.allow).length ? null : 'evolution.allow is empty: it finds and proposes, and tries nothing by itself')],
   ['autopilot', 'Sessions of some hours', '18', 'Works from one sentence and a duration: chooses, builds, checks, keeps or takes back, and reports.', ['/improve Improve this project for 3 hours', 'node .ai-kit/autopilot.mjs status'], 'intelligence', 'autopilot.mjs', ['discovery', 'flow', 'gates'], (r) => r.log('autopilot'), 'a night in a real product', (c) => (c.autonomy.mode === 'discovery' ? 'autonomy.mode is discovery: it looks and writes tasks, and builds nothing' : null)],
   ['judgement', 'Judging ideas', '19', 'Makes an idea beat doing nothing, writes the task text and asks afterwards whether it was worth it.', ['node .ai-kit/discover.mjs look', 'node .ai-kit/evolve.mjs ways'], 'intelligence', 'judgement.mjs', ['discovery'], (r) => r.attempts.filter((a) => a.idea), 'whether better ideas come out'],
+  ['debt', 'Prompt debt', '25', 'Finds what you have to say again and again, why, and whether it gets less after a wish was kept.', ['node .ai-kit/debt.mjs'], null, 'debt.mjs', ['memory'], (r) => Object.values(r.load('prompting')?.units ?? {}), 'that repetitions get fewer; sentences in quite other words', (c) => (c.prompting.read ? null : 'prompting.read is off')],
   ['dashboard', 'This page', '20', 'Shows all of it for the project you are in, on this computer only.', ['/dashboard', 'node .ai-kit/dashboard.mjs open'], 'dashboard', 'dashboard.mjs', [], () => null, 'other browsers than Chrome'],
 ]
 /** What a number here shows about the effect, and only that. */
@@ -331,7 +349,7 @@ export function capabilities(cwd = ROOT, c = config()) {
 }
 
 /** Every part the page can ask for. */
-export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, improvement, experiments, skills, analytics, settings, capabilities }
+export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities }
 export function section(name, cwd = ROOT, id = undefined) {
   if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
   // Damaged settings must not take the page away: it is the place where one sees that they are damaged.
