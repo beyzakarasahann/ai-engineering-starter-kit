@@ -337,6 +337,7 @@ Discovery and value were made better by taking away: no second engine, no portfo
 | Part | Enforced | Instruction | In use | Not verified |
 |---|---|---|---|---|
 | 21 Discovery | what is reproduced, observed, supported, inferred or a bet is told apart by the evidence, not by whoever had the idea; findings that name no action are gone | the questions of each side; one cause behind several places | pilot 1: the list was worth nothing to a reader, and was changed afterwards | whether it is worth something now |
+| 21 Asking about new features | at most three, only additions that are no bet and worth their work by their own ratings; an answered one is not asked again; the yes is given in Claude Code | rating honestly | the page looked at with an invented shop, 375 and 1211 pixels, dark; two ideas for this kit wait for the owner | how many of the asked ones get a yes |
 | 22 Value | `worth`: asked after two weeks; an answer needs what was seen, a "no" what was misjudged; it moves the order slowly and no limit | finding out before asking the owner | tests, and the page with invented records | that anybody answers; that choices get better |
 | 23 First minute | - | - | the README rewritten, the rest in `docs/`, a comparison with Claude Code alone on an invented project (no gain, about twice the time; removed as too easy); four tools read, none tried | somebody new who installs it by the README alone |
 

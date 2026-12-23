@@ -48,6 +48,25 @@ test('flow: small work goes straight through, has to be checked, and is remember
   assert.deepEqual([a.by, a.kind, a.state, a.level, a.lines, a.commits.length, a.tries.length], ['session', 'bug', 'done', 'direct', 2, 1, 1])
   assert.match(t.flow().out, /nothing is open here/)
 }))
+test('flow: a test that fails without the change speaks for the task that brought it, not for the next one on the branch', () => using(BASE, (r) => {
+  const t = project(r, { changedTests: [{ match: ['test/**'], run: 'node --test {files}' }] })
+  const finish = () => { assert.equal(r.node('.ai-kit/verify.mjs').code, 0); assert.match(t.flow('done', '--did', 'x').out, /^done/) }
+  t.flow('begin', 'round the total', '--kind', 'bug', '--files', 'src/total.js')
+  r.write('src/total.js', 'export const total = (a) => Math.round(a)\n')
+  r.write('test/total.test.mjs', "import assert from 'node:assert'\nimport { readFileSync } from 'node:fs'\nimport test from 'node:test'\ntest('rounds', () => assert.match(readFileSync('src/total.js', 'utf8'), /round/))\n")
+  r.commit('round'); finish()
+  t.flow('begin', 'another number', '--kind', 'bug', '--files', 'lib/other.js')
+  r.write('lib/other.js', 'export const other = 2\n')
+  r.commit('other'); finish()
+  assert.deepEqual(t.log('attempts').map((a) => [a.checked, a.red]), [['passed', true], ['passed', undefined]])
+  // The test comes with another branch that was merged meanwhile.
+  r.run('switch', '-qc', 'feat/y', 'main')
+  t.flow('begin', 'a third number', '--kind', 'bug', '--files', 'lib/other.js')
+  r.write('lib/other.js', 'export const other = 3\n')
+  r.commit('third')
+  r.run('merge', '-q', '--no-edit', 'feat/x~1'); finish()
+  assert.equal(t.log('attempts').at(-1).red, undefined)
+}))
 test('flow: a failed approach raises the thinking, and the next task at that place knows of it', () => using(BASE, (r) => {
   const t = project(r)
   t.flow('begin', 'keep the fraction', '--kind', 'bug', '--files', 'src/total.js')

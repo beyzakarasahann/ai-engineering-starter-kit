@@ -32,7 +32,7 @@ import { assess, chosenOf, decisionOf, doubts, failed as rethink, instructions, 
 import { barredTask, beginLine, headline, roadmap, states } from './roadmap.mjs'
 import { skillLines } from './skills.mjs'
 import { expected } from './time.mjs'
-import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug } from './state.mjs'
+import { FACE, cli, currentBranch, load, log, options, readLog, save, shortId, slug, proofOf } from './state.mjs'
 import { conflict, facts as teamFacts, outOf, summary } from './team.mjs'
 
 const workOf = (cwd) => `work/${slug(currentBranch(cwd))}`
@@ -215,7 +215,7 @@ function begin(o, cwd, c) {
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
   try { list = listFor(own) } catch { /* no history, or nothing to read yet */ }
-  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], alone: !snapshot({ cwd }).id, from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
@@ -296,7 +296,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const { probe } = evidence(cwd)
   const open = openIn(w.criteria ?? [], w.kind)
   const agreed = !w.asks || backlog(cwd).decisions[w.id]?.state === 'accepted'
-  const learned = close('done', undefined, { skills: names(o.skills), checked, ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
+  const learned = close('done', undefined, { skills: names(o.skills), ...proofOf(w.criteria, id && readState(`verify-${id}`), w.alone && !git(['rev-list', '--merges', '-1', `${w.from}..HEAD`], { cwd }).trim()), checked, ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
   return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(probe?.missed.length ? [`Say so in your report: ${probeText(probe)}`] : []), ...(open.length ? [`The criteria leave open: ${open.join('; ')}`] : []), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { capabilities } from './abilities.mjs'
-import { backlog, gradeOf, stateOf } from './backlog.mjs'
+import { TYPES, backlog, gradeOf, stateOf } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { open, scan } from './debt.mjs'
 import { brief, effortOf, fromIdeas, sideOf, specification, survey } from './discover.mjs'
@@ -18,10 +18,11 @@ import { settingOf } from './improve.mjs'
 import { redact } from './integrity.mjs'
 import { QUESTIONS, judged, understanding } from './judgement.mjs'
 import { advise, badSettings, diagnose } from './kit.mjs'
-import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, needsAudit, readState, snapshot } from './lib.mjs'
+import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, isTest, needsAudit, readState, snapshot } from './lib.mjs'
 import { clock, describe, lapsed, limitsOf, paused, stepsOf } from './limits.mjs'
 import { confidence, lessons } from './memory.mjs'
 import { worktrees } from './parallel.mjs'
+import { REPAIR } from './quality.mjs'
 import { current, roadmap, states } from './roadmap.mjs'
 import { KIT_SKILLS, installed } from './skills.mjs'
 import { currentBranch, load, readLog, slug, views } from './state.mjs'
@@ -113,6 +114,20 @@ export function together(list, attempts = [], a = config().autonomy) {
   const most = Math.max(1, Math.floor(a.maxSessionMinutes / 60))
   return { ids: all.map((x) => x.id), hours: Math.min(hours, most), fits: hours <= most, risky: all.filter((x) => x.risk === 'high').length, looksOnly: a.mode === 'discovery' }
 }
+/** So many at once are read; a longer row of questions is clicked away. */
+const ASKED = 3
+/**
+ * New things the page asks about, best first: "shall we add this?". Only what is worth the question: it rests on the
+ * project and is no bet, it is very useful to somebody and no less than useful in the other respect, and that is not less
+ * than its work. The others stay in the list, unasked. Whatever was answered, put off or put last is not asked again.
+ */
+export function proposed(list) {
+  const fresh = list.filter((x) => x.about === 'product' && x.spec && x.state === 'open' && x.wanted !== 'low' && TYPES[x.kind]?.adds)
+  const good = fresh.filter(({ grade, ratings: r }) => r && grade !== 'speculative' && Math.min(r.value, r.impact) >= 3 && Math.max(r.value, r.impact) >= Math.max(4, r.effort))
+  return { ask: good.slice(0, ASKED).map((x) => x.id), more: Math.max(0, good.length - ASKED), unasked: fresh.length - good.length }
+}
+/** What the page is given of a long list: its beginning, and in any case what it asks about. */
+export const shown = (list, ask, most = 300) => list.filter((x, i) => i < most || ask.includes(x.id))
 export function discoveries(cwd = ROOT, c = config()) {
   const s = survey({ c })
   const attempts = readLog('attempts', cwd)
@@ -135,7 +150,7 @@ export function discoveries(cwd = ROOT, c = config()) {
       pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
       ratings: i ? { value: i.value, impact: i.impact, innovation: i.innovation, technical: i.technical, effort: i.effort } : x.bare ? null : { effort: effortOf(x) }, risk: x.risk ?? i?.risk ?? null, sure: x.sure ?? null, score: x.score ?? null, wanted: x.wanted ?? null, first: x.first ?? null,
       instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null, came: cameOf(s.came[x.id]),
-      files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone,
+      files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone, asks: stateOf(d) !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
     }
   })
   const own = selfFound(cwd, c, attempts)
@@ -146,8 +161,9 @@ export function discoveries(cwd = ROOT, c = config()) {
   for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.came?.is ? x.came.is !== 'no' : x.work.at(-1)?.useful?.seen) add(x.came?.at ?? x.work.at(-1).at, 'seen') }
   const rank = (x) => (x.score ?? -1) + (['done', 'dismissed'].includes(x.state) ? -1000 : 0) + ({ high: 500, low: -500 }[x.wanted] ?? 0)
   all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at)))
+  const asked = proposed(all)
   return {
-    list: all.slice(0, 300), total: all.length, together: together(all, attempts, c.autonomy), areas: [...Object.keys(AREAS), OWN],
+    list: shown(all, asked.ask), total: all.length, proposed: asked, together: together(all, attempts, c.autonomy), areas: [...Object.keys(AREAS), OWN],
     months: Object.entries(months).sort().slice(-12).map(([from, m]) => ({ from, ...m })), looked: Object.entries(s.looked).map(([side, l]) => ({ side, at: l.at })),
     product: [...u.known.map((x) => ({ question: QUESTIONS[x.key], answer: x.answer })), ...u.open.map((x) => ({ question: QUESTIONS[x.key], answer: null, outdated: x.outdated }))],
   }
@@ -184,6 +200,74 @@ export function tasks(cwd = ROOT) {
     pictures: Object.values(Object.assign({}, ...Object.values(load('views', {}, cwd).work ?? {}))).filter((v) => v.before?.shot && v.after?.shot).slice(-12).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path), at: v.after.at })),
     plan: plan ? { goal: plan.goal, steps: plan.steps.map((s) => ({ id: s.id, do: s.do, done: !!s.finished, out: s.work?.state === 'out', after: s.after ?? [], check: s.check ?? s.manual ?? null })) } : null,
   }
+}
+const TESTS = [/^\+.*?\b(?:test|it)(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/, /^\+\s*(?:async\s+)?(def|func|fn) ([Tt]est\w*)/]
+/** The tests that came with changes or were changed by them: {commit: [{name, file, still}]}. still: it is there today. */
+function testsIn(commits, cwd) {
+  const out = new Map()
+  const ids = [...new Set(commits)].filter((x) => /^[0-9a-f]{7,40}$/.test(x))
+  if (!ids.length) return out
+  const now = new Map()
+  const today = (file) => { if (!now.has(file)) try { now.set(file, readFileSync(join(cwd, file), 'utf8')) } catch { now.set(file, '') } return now.get(file) }
+  let id
+  let file
+  // Whatever was thrown away since is left out. Only added lines count, and a name counts once per change.
+  for (const l of git(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--ignore-missing', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--format=%x00%H', ...ids, '--'], { cwd, timeout: 60_000 }).split('\n')) {
+    if (l[0] === '\0') { id = l.slice(1); file = null; out.set(id, []) } else if (l.startsWith('+++ ')) {
+      // Git ends a name with a space in it with a tab.
+      const path = l.replace(/\t$/, '').slice(6)
+      file = l.startsWith('+++ b/') && isTest(path) ? path : null
+      if (file) out.get(id).push({ name: null, file, still: today(file) !== '' })
+    } else if (file && l[0] === '+') {
+      const name = TESTS.map((re) => re.exec(l)?.[2]).find(Boolean)
+      if (name && !out.get(id).some((t) => t.name === name)) out.get(id).push({ name, file, still: [`'${name}'`, `"${name}"`, `\`${name}\``, ` ${name}(`].some((t) => today(file).includes(t)) })
+    }
+  }
+  return out
+}
+const REPAIRS = 150
+/** The repairs in the history of this branch, newest first, and what was taken back there. A revert repairs nothing by itself. */
+function repairsOf(cwd) {
+  // Without a commit there is no history. Any other failure is said, not shown as "nothing was repaired".
+  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd, allowFail: true }).trim()) return { undone: new Set(), repairs: [] }
+  const text = git(['-c', 'core.quotePath=false', 'log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, timeout: 60_000 })
+  const all = text.split('\0').filter(Boolean).map((x) => { const [id, at, subject, body, files] = x.split('\x1f'); return { id, at, subject, body, files: files.split('\n').filter(Boolean) } })
+  const undone = new Set()
+  const reverts = new Set()
+  // Newest first, so a revert that was itself taken back takes nothing back.
+  for (const x of all) for (const [, id] of x.body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)) { reverts.add(x.id); if (!undone.has(x.id)) undone.add(id) }
+  return { undone, repairs: all.filter((x) => REPAIR.test(x.subject) && !undone.has(x.id) && !reverts.has(x.id)) }
+}
+/**
+ * What was solved, newest first, and what shows it: finished tasks, and repairs in the history. level: shown (it failed
+ * before and works now, was measured, or proved itself in use), tested (a test that came
+ * with it is still there, or all checks passed), none.
+ * Nothing is concluded from the words of whoever built it.
+ */
+export function solved(cwd = ROOT) {
+  const { list } = tasks(cwd)
+  const attempts = readLog('attempts', cwd)
+  const raw = new Map(lastOf(attempts).map((a) => [a.id, a]))
+  const commitsOf = (t) => (raw.get(t.id).commits ?? []).map(String)
+  const history = repairsOf(cwd)
+  const done = list.filter((t) => t.state === 'done' && !(commitsOf(t).length && commitsOf(t).every((x) => history.undone.has(x))))
+  // The commits of a task are shown with it, or not at all when it was given up.
+  const known = new Set(attempts.flatMap((a) => a.commits ?? []).map((x) => String(x).slice(0, 8)))
+  const repairs = history.repairs.filter((x) => !known.has(x.id.slice(0, 8)))
+  const tests = testsIn([...done.flatMap(commitsOf), ...repairs.slice(0, REPAIRS).map((x) => x.id)], cwd)
+  const none = { was: null, now: null, criteria: [], red: false, checked: null, measured: null, came: null, useful: null, pictures: [] }
+  const entry = (x) => {
+    const found = x.commits.flatMap((k) => tests.get(k) ?? [])
+    const named = found.filter((t) => t.name)
+    const shown = x.red || x.measured?.gain || ['yes', 'partly'].includes(x.came?.is) || x.useful?.seen || x.criteria.some((k) => k.result === 'proved')
+    return { ...x, commits: x.commits.map((k) => k.slice(0, 8)), tests: named.slice(0, 12), moreTests: Math.max(0, named.length - 12), testFiles: [...new Set(found.map((t) => t.file))].slice(0, 8), level: shown ? 'shown' : (named.length ? named : found).some((t) => t.still) || x.checked === 'passed' ? 'tested' : 'none' }
+  }
+  const told = (body) => body.split(/\n\s*\n/).map((t) => t.replace(/\s+/g, ' ').trim()).find((t) => t && !/^[\w-]+: /.test(t)) ?? null
+  const all = [
+    ...done.map((t) => { const a = raw.get(t.id); return entry({ ...none, id: t.id, from: 'task', title: t.title, at: t.at, was: t.idea?.problem ?? null, now: t.idea?.solution ?? t.tries.at(-1)?.did ?? null, files: t.files, commits: commitsOf(t), criteria: a.criteria ?? [], red: !!a.red, checked: t.checked, measured: t.measured, came: t.came, useful: t.useful, pictures: t.pictures }) }),
+    ...repairs.slice(0, REPAIRS).map((x) => entry({ ...none, id: x.id.slice(0, 8), from: 'history', title: x.subject.replace(/^\w+(\([^)]*\))?!?:\s*/, '').replace(/^./, (c) => c.toUpperCase()), at: x.at, was: told(x.body), files: x.files.filter((p) => !isTest(p)).slice(0, 8), commits: [x.id] })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return { list: all, older: Math.max(0, repairs.length - REPAIRS), counts: Object.fromEntries(['shown', 'tested', 'none'].map((k) => [k, all.filter((x) => x.level === k).length])) }
 }
 export function agents(cwd = ROOT, c = config()) {
   const plan = load(`plans/${slug(currentBranch(cwd))}`, null, cwd)
@@ -315,7 +399,7 @@ export function settings(cwd = ROOT) {
 }
 
 /** Every part the page can ask for. */
-export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities, evolution: evolutionOf }
+export const SECTIONS = { now, discoveries, spec, tasks, solved, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities, evolution: evolutionOf }
 export function section(name, cwd = ROOT, id = undefined) {
   if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
   // Damaged settings must not take the page away: it is the place where one sees that they are damaged.
