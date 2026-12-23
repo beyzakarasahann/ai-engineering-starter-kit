@@ -202,7 +202,7 @@ Run history, plans, decisions, cases and what was learned are inside `.git`, on 
 Type `/dashboard` in Claude Code, in any project with the kit, or `node .ai-kit/dashboard.mjs open` in a terminal. A page opens in your browser for the project you are in, in English or Turkish:
 
 - **Home**: write in one sentence what you want and see what it is taken for; for a longer session choose how long and how far it may go. While it works: what it does now, how much time is left, what is finished; Pause and Stop.
-- **Discoveries**: what is worth improving, why, how sure that is, and what became of it. Say no or "not now" on the page; for a yes you copy one line.
+- **Discoveries**: what is worth improving, why, how sure that is, and what became of it. Say no or "not now" on the page; for a yes you copy one line, for one of them or for all at once.
 - **Work history**: what changed in the product, with pictures from before and after where there are some.
 - **Learning**: what it keeps in mind, and how it changed its own way of working.
 - **Settings**: what it may do and what it never does. Everything technical is one step further, under "Advanced".

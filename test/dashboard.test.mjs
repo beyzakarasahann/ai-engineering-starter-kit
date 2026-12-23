@@ -7,8 +7,11 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { MISJUDGED } from '../template/.ai-kit/backlog.mjs'
 import { server } from '../template/.ai-kit/dashboard.mjs'
-import { SECTIONS, clean, section } from '../template/.ai-kit/overview.mjs'
+import { SECTIONS, clean, section, together } from '../template/.ai-kit/overview.mjs'
+import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
+import { limitsOf } from '../template/.ai-kit/limits.mjs'
 import { log } from '../template/.ai-kit/state.mjs'
+import { wish } from '../template/.ai-kit/time.mjs'
 import { repo, using } from './helpers.mjs'
 
 const APP = { 'package.json': '{"scripts":{"test":"node -e 0"}}', 'src/a.js': 'export const a = 1\n' }
@@ -253,6 +256,23 @@ test('of something finished the page says what was expected, what came of it, an
   assert.deepEqual([of('bbbbbbbb').came.is, of('bbbbbbbb').came.misjudged], ['no', 'nobody used it'])
   assert.equal(months.reduce((n, m) => n + m.seen, 0), 0)
 }))
+test('all at once: what only waits for a yes, in a time that is enough, and the owner still says it', async () => {
+  const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
+  const x = (id, more) => ({ id, about: 'product', spec: true, state: 'open', risk: 'low', ratings: { effort: 2 }, ...more })
+  const a = DEFAULTS.autonomy
+  const few = together([x('a'), x('b', { state: 'accepted' }), x('c', { state: 'dismissed' }), x('d', { state: 'deferred' }), x('e', { state: 'blocked' }), x('f', { about: 'kit' }), x('g', { spec: false }), x('h', { risk: 'high' })], [], a)
+  assert.deepEqual(few, { ids: ['a', 'b', 'h'], hours: 2, fits: true, risky: 1, looksOnly: true })
+  // Every one of them can be a task of that run, and its time is within what the owner allows.
+  for (const n of [2, 7, 15]) { const t = together(Array.from({ length: n }, (_, i) => x(`i${i}`)), [], a); assert.ok(t.fits); assert.ok(limitsOf({ ...a, mode: 'assisted' }, { mode: 'assisted', for: `${t.hours}h` }).maxTasks >= n, String(n)) }
+  const many = together(Array.from({ length: 200 }, (_, i) => x(`i${i}`, { ratings: { effort: 5 } })), [], a)
+  assert.equal(many.fits, false)
+  assert.equal(many.hours, Math.floor(a.maxSessionMinutes / 60))
+  for (const [name, w] of Object.entries(WORDS)) {
+    const said = w.doAllSay(3, 2, 'aaaaaaaa bbbbbbbb cccccccc')
+    assert.match(said, /^\/improve .*: aaaaaaaa bbbbbbbb cccccccc$/, name)
+    assert.equal(wish(said).minutes, 120, name)
+  }
+})
 test('every way to misjudge has its sentence in both languages', async () => {
   const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
   for (const [name, w] of Object.entries(WORDS)) assert.deepEqual(Object.keys(w.misjudged).sort(), Object.keys(MISJUDGED).sort(), name)

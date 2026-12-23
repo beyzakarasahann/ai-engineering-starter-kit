@@ -189,6 +189,17 @@ function discovery(x) {
     ]), text, x.spec && h('div', { class: 'actions' }, x.wanted !== 'high' && h('button', { type: 'button', class: 'plain', onclick: (e) => e.target.replaceWith(paste(say.yesSay, `node .ai-kit/discover.mjs prefer ${x.id} high`)) }, say.first), h('button', { type: 'button', class: 'plain', onclick: () => decide(x, x.wanted ? 'normal' : 'low', {}) }, x.wanted ? say.normal : say.lastOne))),
   ]))
 }
+/** Everything at once: the page writes the sentence, the owner sends it and is asked once more there. */
+function everything(t) {
+  const holder = h('div', { class: 'answer' })
+  const shut = () => holder.replaceChildren(h('div', { class: 'actions' }, h('button', { type: 'button', class: 'main', 'data-id': 'do-all', onclick: open }, say.doAll(t.ids.length))))
+  const open = () => holder.replaceChildren(
+    paste(say.doAllHow, say.doAllSay(t.ids.length, t.hours, t.ids.join(' '))),
+    h('p', { class: 'quiet' }, [say.doAllThen, t.risky > 0 && say.doAllRisky(t.risky), !t.fits && say.doAllLong(t.hours), t.looksOnly && say.doAllLooks].filter(Boolean).join(' ')),
+    h('button', { type: 'button', class: 'plain', onclick: shut }, say.cancel))
+  shut()
+  return holder
+}
 const SORT = { worth: null, new: (x) => Date.parse(x.at ?? x.decided ?? 0) || 0, value: (x) => x.ratings?.value ?? 0, idea: (x) => x.ratings?.innovation ?? 0, effort: (x) => -(x.ratings?.effort ?? 9) }
 function discoveries(d) {
   const list = h('ul', { class: 'found' })
@@ -208,6 +219,7 @@ function discoveries(d) {
   return [
     title(say.discoveries, look.about === 'kit' ? say.itselfLead : say.discoveriesLead),
     h('div', { class: 'tabs' }, tab('product', say.product), tab('kit', say.itself)),
+    look.about === 'product' && d.together?.ids.length > 1 && everything(d.together),
     h('div', { class: 'finder' }, h('label', { class: 'grow' }, h('span', {}, say.search), h('input', { type: 'search', 'data-id': 'look-find', value: look.find, oninput: (e) => { look.find = e.target.value; look.most = 12; fill() } })), pick('show', say.show, [['open', say.openOnes], ['done', say.doneOnes], ['later', say.laterOnes], ['no', say.noOnes], ['', say.all]])),
     h('details', { class: 'small', 'data-id': 'more-filters' }, h('summary', {}, say.moreFilters), h('div', { class: 'finder' }, look.about === 'product' && pick('area', say.topic, [['', say.allAreas], ...areas.filter(([a]) => a !== 'Self-improvement').map(([a, l]) => [a, `${say.area[a]} (${l.length})`])]), pick('proof', say.proof, [['', say.any], ['real', say.proven], ['guess', say.guesses]]), pick('order', say.order, [['worth', say.byWorth], ['new', say.byNew], ['value', say.byValue], ['idea', say.byIdea], ['effort', say.byEffort]]))),
     list, more,

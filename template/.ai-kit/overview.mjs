@@ -27,7 +27,7 @@ import { KIT_SKILLS, installed } from './skills.mjs'
 import { currentBranch, load, readLog, slug, views } from './state.mjs'
 import { evolutionOf } from './research.mjs'
 import { performance } from './team.mjs'
-import { reserve } from './time.mjs'
+import { expected, reserve } from './time.mjs'
 
 const LONG = 600
 const parse = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
@@ -100,6 +100,19 @@ const month = (at) => String(at).slice(0, 7)
  * Everything that was found, open or answered, from the backlog and the records of the work. about: the product or the
  * kit itself. What nobody rated or measured stays null.
  */
+/**
+ * All that a yes would be enough for, best first, and how long a run needs for it: the time of the tasks with the share
+ * of the closing, and enough of it that the number of tasks grows with it (time.mjs scaled). Whole hours, at most what
+ * the owner allows; "fits" says whether that is enough. It only prepares the words: the yes is given in Claude Code.
+ */
+export function together(list, attempts = [], a = config().autonomy) {
+  const all = list.filter((x) => x.about === 'product' && x.spec && ['open', 'accepted'].includes(x.state))
+  const work = all.reduce((n, x) => n + expected(x.ratings?.effort, attempts).minutes, 0)
+  const need = Math.max(work / 0.85, (all.length * a.maxMinutes) / Math.max(1, a.maxTasks))
+  const hours = Math.max(1, Math.ceil(need / 60))
+  const most = Math.max(1, Math.floor(a.maxSessionMinutes / 60))
+  return { ids: all.map((x) => x.id), hours: Math.min(hours, most), fits: hours <= most, risky: all.filter((x) => x.risk === 'high').length, looksOnly: a.mode === 'discovery' }
+}
 export function discoveries(cwd = ROOT, c = config()) {
   const s = survey({ c })
   const attempts = readLog('attempts', cwd)
@@ -132,8 +145,9 @@ export function discoveries(cwd = ROOT, c = config()) {
   const add = (at, k) => { if (at) (months[month(at)] ??= { found: 0, kept: 0, rejected: 0, givenUp: 0, seen: 0 })[k]++ }
   for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.came?.is ? x.came.is !== 'no' : x.work.at(-1)?.useful?.seen) add(x.came?.at ?? x.work.at(-1).at, 'seen') }
   const rank = (x) => (x.score ?? -1) + (['done', 'dismissed'].includes(x.state) ? -1000 : 0) + ({ high: 500, low: -500 }[x.wanted] ?? 0)
+  all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at)))
   return {
-    list: all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at))).slice(0, 300), total: all.length, areas: [...Object.keys(AREAS), OWN],
+    list: all.slice(0, 300), total: all.length, together: together(all, attempts, c.autonomy), areas: [...Object.keys(AREAS), OWN],
     months: Object.entries(months).sort().slice(-12).map(([from, m]) => ({ from, ...m })), looked: Object.entries(s.looked).map(([side, l]) => ({ side, at: l.at })),
     product: [...u.known.map((x) => ({ question: QUESTIONS[x.key], answer: x.answer })), ...u.open.map((x) => ({ question: QUESTIONS[x.key], answer: null, outdated: x.outdated }))],
   }
