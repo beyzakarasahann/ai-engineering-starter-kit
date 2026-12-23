@@ -40,6 +40,21 @@ test('perspectives: chosen from what the project is, and places to start', () =>
   const tool = select({ p: profile(repo({ 'package.json': '{"bin":"cli.js"}', 'cli.js': 'process.argv\n' }), { c: DEFAULTS }), q: NONE, c: DEFAULTS })
   assert.match(tool.find((x) => x.side === 'experience').because.join(), /command line/)
 })
+test('perspectives: a pattern that looks for something is not the thing itself', () => {
+  const none = repo({ 'src/signs.js': "export const SIGNS = { data: /\\bCREATE TABLE\\b|mongoose/, out: [/\\b(fetch|axios)\\(/, /coming soon/i] }\n" })
+  const p = profile(none, { c: DEFAULTS })
+  assert.deepEqual(p.traits, {})
+  assert.equal(leads(none, p, { q: NONE }).product.size, 0)
+  const real = repo({ 'src/a.js': "const half = total / 2 / rate\nfetch('/api/orders')\nshow('coming soon')\n", 'src/b.js': "if (/^GET/.test(m)) db.run('CREATE TABLE orders (id int)')\n" })
+  const r = profile(real, { c: DEFAULTS })
+  assert.deepEqual([r.traits.outside, r.traits.data], [['src/a.js'], ['src/b.js']], 'the same words in use still count')
+  assert.deepEqual(leads(real, r, { q: NONE }).product.get('says itself that it is not finished'), ['src/a.js:3'])
+})
+test('perspectives: a style sheet that shows the focus elsewhere does not hide it', () => {
+  const at = (css) => { const x = repo({ 'src/a.css': css }); return leads(x, profile(x, { c: DEFAULTS }), { q: NONE }).experience.has('the focus is made invisible') }
+  assert.equal(at('a:focus { outline: none; }\n'), true)
+  assert.equal(at(':focus-visible { outline: 2px solid; }\nmain:focus { outline: none; }\n'), false)
+})
 test('perspectives: one that was looked at rests until something changed; the owner can force or forbid one', () => {
   const p = profile(R, { c: DEFAULTS })
   const looked = { experience: { at: new Date().toISOString(), commit: 'x' } }

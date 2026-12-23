@@ -44,7 +44,11 @@ test('the time a task takes is learned from how long tasks took here', () => {
   assert.equal(expected(3, took(3, 20)).minutes, 20)
   assert.equal(expected(4, took(2, 40)).minutes, 150, 'twice as slow with small ones')
   assert.equal(expected(3, [...took(2, 40), ...took(3, 40)]).minutes, 40, 'its own kind first')
-  assert.equal(expected(3, took(3, 20, 2)).from, 0, 'two are no pattern')
+  // Two tasks of a real run took 3 minutes each where 10 and 20 were expected. The best entry was then refused for one minute.
+  const quick = [{ effort: 1, minutes: 3, state: 'done' }, { effort: 2, minutes: 3, state: 'done' }]
+  assert.ok(expected(2, quick).minutes < 19 && expected(2, quick).minutes > 3, 'two move the guess and do not decide it')
+  assert.ok(expected(3, took(3, 20, 1)).minutes > expected(3, took(3, 20, 2)).minutes, 'each one more counts for more')
+  assert.ok(expected(3, took(3, 80, 2)).minutes > 40, 'and in both directions')
 })
 test('nothing is begun that cannot be finished, and the closing keeps its share', () => {
   const x = (effort) => ({ id: 'a', kind: 'bug', title: 't', score: 90, risk: 'low', files: [], idea: { effort, criteria: [] } })

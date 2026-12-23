@@ -43,15 +43,16 @@ const USUAL = [0, 10, 20, 40, 75, 120]
 /**
  * Minutes a task of this effort will take here. Tasks of the same effort first, all of them otherwise, by how they
  * compared with the guess. Those that were given up count as well: their time was spent, too.
+ * One or two move the guess part of the way; from three on they are believed.
  */
 export function expected(effort, attempts = []) {
   const usual = USUAL[Math.min(5, Math.max(1, Math.round(effort || 2)))]
   const seen = attempts.filter((a) => a.effort && a.minutes >= 1 && a.state !== 'rejected').slice(-60)
   const same = seen.filter((a) => a.effort === effort)
-  const from = same.length >= 3 ? same : seen.length >= 3 ? seen : []
+  const from = same.length >= 3 ? same : seen
   if (!from.length) return { minutes: usual, from: 0 }
   const ratio = Math.min(4, Math.max(0.2, median(from.map((a) => a.minutes / USUAL[Math.min(5, Math.max(1, a.effort))]))))
-  return { minutes: Math.max(3, Math.round(usual * ratio)), from: from.length }
+  return { minutes: Math.max(3, Math.round(usual * ratio ** Math.min(1, from.length / 3))), from: from.length }
 }
 /** Minutes for the last full check, the notes and the report. */
 export const reserve = (max) => Math.round(Math.min(30, max * 0.1))

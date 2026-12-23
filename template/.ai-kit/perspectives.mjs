@@ -27,12 +27,14 @@ const TRAITS = {
   outside: { text: /\b(fetch|axios(\.\w+)?|requests\.(get|post|put|delete)|httpx\.\w+|http\.Get|urlopen)\(/ },
 }
 const CALL = TRAITS.outside.text
+/** Code without its patterns: what looks for "CREATE TABLE" stores nothing. Lines stay where they are. */
+const withoutPatterns = (path, text) => (/\.[cm]?[jt]s$/.test(path) ? text.replace(/([=(,:[!&|?{};]\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g, '$1/ /') : text)
 /** re: on one line. then: must follow within a few lines. unless: must not stand nearby. file: must not stand in the file. */
 const LEADS = [
   ['product', 'says itself that it is not finished', { re: /not implemented|coming soon|NotImplementedError|\bunimplemented!|\btodo!\(/i }],
   ['experience', 'image without a text for those who do not see it', { on: MARKUP, re: /<(img|Image)\b/, unless: /\balt=/ }],
   ['experience', 'reacts to a click and not to the keyboard', { on: MARKUP, re: /<(div|span|li|td|tr)\b[^>]*(onClick|@click|onclick|on:click)=/, unless: /role=|tabindex|onKey/i }],
-  ['experience', 'the focus is made invisible', { re: /outline:\s*(none|0)\b|outline-none/, unless: /focus-visible|ring/ }],
+  ['experience', 'the focus is made invisible', { re: /outline:\s*(none|0)\b|outline-none/, unless: /focus-visible|ring/, file: /:focus-visible\s*[{,]/ }],
   ['experience', 'loads data and never mentions an error', { on: MARKUP, re: /\b(fetch|useQuery|axios(\.\w+)?)\(/, file: /error|catch/i }],
   ['experience', 'stops everything with a browser dialog', { on: MARKUP, re: /(^|[^.\w])(window\.)?(alert|confirm|prompt)\(/ }],
   ['innovation', 'the documentation asks people to do this by hand', { docs: true, re: /\b(manually|by hand|copy and paste)\b/i }],
@@ -45,7 +47,7 @@ const LEADS = [
 
 export function profile(repo, { c = config() } = {}) {
   const readable = repo.paths.filter((p) => !isPrivate(p, c) && !matches(p, KIT))
-  const product = readable.filter((p) => (SOURCE.test(p) || /\.(html|css|scss|sql|prisma)$/.test(p)) && isCode(p, c) && !isTest(p, c) && !/(^|\/)(vendor|node_modules|third_party|generated)\/|\.min\./.test(p) && !matches(p, c.hygiene.ignore)).map((p) => [p, repo.text(p)]).filter(([, t]) => t.length < 300_000)
+  const product = readable.filter((p) => (SOURCE.test(p) || /\.(html|css|scss|sql|prisma)$/.test(p)) && isCode(p, c) && !isTest(p, c) && !/(^|\/)(vendor|node_modules|third_party|generated)\/|\.min\./.test(p) && !matches(p, c.hygiene.ignore)).map((p) => [p, withoutPatterns(p, repo.text(p))]).filter(([, t]) => t.length < 300_000)
   const beside = /(^|\/)(scripts?|tools|examples?|docs)\//
   const traits = {}
   for (const [name, { path, text }] of Object.entries(TRAITS)) {
