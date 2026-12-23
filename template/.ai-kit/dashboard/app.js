@@ -164,7 +164,8 @@ function outcome(x) {
   if (x.about === 'kit') return x.measured ? `${say.measure}: ${x.measured}` : say.noMeasure
   if (x.state === 'blocked') return say.failed(x.why ?? '–')
   if (x.state !== 'done' && !last) return ['dismissed', 'outdated'].includes(x.state) ? null : say.notDone
-  if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text)
+  if (x.came?.is) return say.came[x.came.is](x.came.saw)
+  if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text.replace(/^\s*later\W*/i, ''))
   return x.state === 'done' ? say.notMeasured : say.notDone
 }
 function discovery(x) {
@@ -174,12 +175,14 @@ function discovery(x) {
   return h('li', {}, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], h('span', { class: `status ${x.state}` }, stateText(x)), () => [
     x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
     h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), x.pictures.map((p) => h('figure', {}, picture(p, name))),
-    labelled(say.after, outcome(x)), ['dismissed', 'deferred', 'rejected', 'outdated'].includes(x.state) && labelled(say.decidedWhy, x.gone ?? x.why),
+    x.state === 'done' && [labelled(say.others, [x.instead, ...x.options].filter(Boolean).join(' · ') || null), labelled(say.expected, x.success)],
+    labelled(say.after, outcome(x)), x.came?.misjudged && labelled(say.nextTime, say.misjudged[x.came.misjudged]),
+    x.state === 'done' && x.success && !x.came?.is && paste(say.tellWorth, say.worthSay(name, x.id)), ['dismissed', 'deferred', 'rejected', 'outdated'].includes(x.state) && labelled(say.decidedWhy, x.gone ?? x.why),
     x.spec && answer(x), x.command && command(x.command),
     h('details', { class: 'small', 'data-id': `more-${x.id}` }, h('summary', {}, say.details), pairs([
       [say.origin, [x.at ? date(x.at) : say.unknownDay, x.from?.run ? say.originRun(x.from.goal ?? say.noGoal) : x.from ? say.originTalk : kit ? null : say.originScript].filter(Boolean).join(', ')],
       [say.topic, say.area[x.area]], ['', kit || !say.found[x.kind] ? null : x.title], [say.sources, x.evidence.map((e) => [e.ref && h('code', {}, e.ref), e.ref && ' ', e.text, e.says && ` (${e.says})`])], [say.external, x.outside.map((o) => `${o.is}: ${o.text}${o.source ? ` ${o.source}` : ''}`)],
-      [say.others, [x.instead, ...x.options].filter(Boolean)], [say.without, x.nothing], [say.worthIf, x.success], [say.mustNot, x.mustNot], [say.unknown, [x.unsure, ...x.assumes, x.test].filter(Boolean)],
+      ...(x.state === 'done' ? [] : [[say.others, [x.instead, ...x.options].filter(Boolean)], [say.worthIf, x.success]]), [say.without, x.nothing], [say.mustNot, x.mustNot], [say.unknown, [x.unsure, ...x.assumes, x.test].filter(Boolean)],
       [say.ratings, x.ratings?.value ? `${x.ratings.value} · ${x.ratings.impact} · ${x.ratings.innovation} · ${x.ratings.technical} · ${x.ratings.effort} / 5 (${language.now === 'tr' ? 'yarar, etki, yenilik, teknik, iş; tahmin' : 'use, reach, novelty, technical, work; estimates'})` : null], [say.risk, x.risk], [say.score, x.score],
       [say.files, x.files.join(', ')], [say.commits, x.work.flatMap((w) => w.commits).join(', ')], [say.checks, x.work.at(-1)?.checked && String(x.work.at(-1).checked)],
     ]), text, x.spec && h('div', { class: 'actions' }, x.wanted !== 'high' && h('button', { type: 'button', class: 'plain', onclick: (e) => e.target.replaceWith(paste(say.yesSay, `node .ai-kit/discover.mjs prefer ${x.id} high`)) }, say.first), h('button', { type: 'button', class: 'plain', onclick: () => decide(x, x.wanted ? 'normal' : 'low', {}) }, x.wanted ? say.normal : say.lastOne))),
@@ -207,7 +210,7 @@ function discoveries(d) {
     h('div', { class: 'finder' }, h('label', { class: 'grow' }, h('span', {}, say.search), h('input', { type: 'search', 'data-id': 'look-find', value: look.find, oninput: (e) => { look.find = e.target.value; look.most = 12; fill() } })), pick('show', say.show, [['open', say.openOnes], ['done', say.doneOnes], ['later', say.laterOnes], ['no', say.noOnes], ['', say.all]])),
     h('details', { class: 'small', 'data-id': 'more-filters' }, h('summary', {}, say.moreFilters), h('div', { class: 'finder' }, look.about === 'product' && pick('area', say.topic, [['', say.allAreas], ...areas.filter(([a]) => a !== 'Self-improvement').map(([a, l]) => [a, `${say.area[a]} (${l.length})`])]), pick('proof', say.proof, [['', say.any], ['real', say.proven], ['guess', say.guesses]]), pick('order', say.order, [['worth', say.byWorth], ['new', say.byNew], ['value', say.byValue], ['idea', say.byIdea], ['effort', say.byEffort]]))),
     list, more,
-    areas.length > 0 && h('details', { class: 'small', 'data-id': 'time' }, h('summary', {}, say.overTime), h('p', { class: 'quiet' }, say.overTimeLead), grid([say.topic, say.foundWord, say.doneWord, say.noWord, say.seenWord], areas.map(([a, l]) => [say.area[a], l.length, l.filter((x) => GROUP.done.includes(x.state)).length, l.filter((x) => ['dismissed', 'rejected'].includes(x.state)).length, l.filter((x) => x.work.at(-1)?.useful?.seen).length])),
+    areas.length > 0 && h('details', { class: 'small', 'data-id': 'time' }, h('summary', {}, say.overTime), h('p', { class: 'quiet' }, say.overTimeLead), grid([say.topic, say.foundWord, say.doneWord, say.noWord, say.seenWord], areas.map(([a, l]) => [say.area[a], l.length, l.filter((x) => GROUP.done.includes(x.state)).length, l.filter((x) => ['dismissed', 'rejected'].includes(x.state)).length, l.filter((x) => (x.came?.is ? x.came.is !== 'no' : x.work.at(-1)?.useful?.seen)).length])),
       d.months.length > 0 && grid(['', say.foundWord, say.doneWord, say.noWord, say.seenWord], d.months.map((m) => [new Date(`${m.from}-01`).toLocaleDateString(language.now, { month: 'long', year: 'numeric' }), m.found, m.kept, m.rejected, m.seen]))),
   ]
 }
@@ -220,7 +223,7 @@ const inside = (t) => h('details', { class: 'small', 'data-id': `t-${t.id}` }, h
 function history(d) {
   const done = d.list.filter((t) => t.state === 'done')
   const aside = d.list.filter((t) => ['blocked', 'rejected'].includes(t.state))
-  const change = (t) => h('li', {}, h('p', { class: 'day' }, date(t.at)), h('h2', {}, t.title), t.idea && [h('p', {}, h('b', {}, `${say.wasBefore}: `), t.idea.problem), h('p', {}, h('b', {}, `${say.isNow}: `), t.idea.solution)], t.useful && h('p', {}, t.useful.seen ? say.gave(t.useful.text) : say.later(t.useful.text)), pictures(t), inside(t))
+  const change = (t) => h('li', {}, h('p', { class: 'day' }, date(t.at)), h('h2', {}, t.title), t.idea && [h('p', {}, h('b', {}, `${say.wasBefore}: `), t.idea.problem), h('p', {}, h('b', {}, `${say.isNow}: `), t.idea.solution)], (t.came?.is || t.useful) && h('p', {}, t.came?.is ? say.came[t.came.is](t.came.saw) : t.useful.seen ? say.gave(t.useful.text) : say.later(t.useful.text.replace(/^\s*later\W*/i, ''))), pictures(t), inside(t))
   const shown = (n) => h('ol', { class: 'story' }, done.slice(0, n).map(change))
   const holder = h('div', {}, shown(8))
   return [

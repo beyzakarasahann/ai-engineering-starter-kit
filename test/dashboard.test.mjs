@@ -5,6 +5,7 @@ import { request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { MISJUDGED } from '../template/.ai-kit/backlog.mjs'
 import { server } from '../template/.ai-kit/dashboard.mjs'
 import { SECTIONS, clean, section } from '../template/.ai-kit/overview.mjs'
 import { log } from '../template/.ai-kit/state.mjs'
@@ -233,4 +234,22 @@ test('the page loads nothing from elsewhere and builds no markup from text', () 
     const text = readFileSync(new URL(f, dir), 'utf8')
     assert.doesNotMatch(text.replace("'http://www.w3.org/2000/svg'", ''), /https?:\/\/|innerHTML|insertAdjacentHTML|document\.write|\beval\(/, f)
   }
+})
+test('of something finished the page says what was expected, what came of it, and never takes finished for worth it', () => using(APP, (r) => {
+  r.kit('install', '--with', 'dashboard')
+  r.merged()
+  const idea = (id) => ({ id, type: 'automation', title: `Idea ${id}`, who: 'w', problem: 'p', solution: 's', instead: 'a list by hand', success: 'fewer calls', evidence: [], files: ['src/a.js'], criteria: [], requirements: [], value: 3, impact: 3, innovation: 1, technical: 1, effort: 2, risk: 'low' })
+  const done = { state: 'done', kind: 'automation', title: 'x', at: '2020-01-01T00:00:00Z' }
+  const kept = { ideas: { aaaaaaaa: idea('aaaaaaaa'), bbbbbbbb: idea('bbbbbbbb') }, decisions: { aaaaaaaa: done, bbbbbbbb: done }, came: { bbbbbbbb: { is: 'no', saw: 'nobody opened it', misjudged: 'nobody used it', kind: 'automation', title: 'x', at: '2020-02-01T00:00:00Z' } } }
+  spawnSync('node', ['-e', `import('${r.dir}/.ai-kit/state.mjs').then((m) => m.save('opportunities', ${JSON.stringify(kept)}, '${r.dir}'))`], { cwd: r.dir })
+  const { list, months } = JSON.parse(r.node('.ai-kit/dashboard.mjs', ['data', 'discoveries']).stdout).data
+  const of = (id) => list.find((x) => x.id === id)
+  assert.equal(of('aaaaaaaa').came, null)
+  assert.deepEqual([of('aaaaaaaa').success, of('aaaaaaaa').instead], ['fewer calls', 'a list by hand'])
+  assert.deepEqual([of('bbbbbbbb').came.is, of('bbbbbbbb').came.misjudged], ['no', 'nobody used it'])
+  assert.equal(months.reduce((n, m) => n + m.seen, 0), 0)
+}))
+test('every way to misjudge has its sentence in both languages', async () => {
+  const { WORDS } = await import('../template/.ai-kit/dashboard/words.js')
+  for (const [name, w] of Object.entries(WORDS)) assert.deepEqual(Object.keys(w.misjudged).sort(), Object.keys(MISJUDGED).sort(), name)
 })

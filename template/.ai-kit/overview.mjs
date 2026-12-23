@@ -91,6 +91,8 @@ export const AREAS = { 'Product opportunities': ['new feature'], Innovation: ['i
 const SIDE = { product: 'Functional gaps', innovation: 'Innovation', experience: 'Interface and experience', architecture: 'Architecture', performance: 'Performance', reliability: 'Reliability', simplification: 'Simplification' }
 const OWN = 'Self-improvement'
 export const areaOf = (kind) => Object.keys(AREAS).find((a) => AREAS[a].includes(kind)) ?? SIDE[sideOf(kind)] ?? 'Reliability'
+/** What was seen in use of something finished, weeks later. Who built it is not asked: useful of a task is their word. */
+const cameOf = (x) => (x ? { is: x.is ?? null, saw: x.saw ?? null, misjudged: x.misjudged ?? null, at: x.at ?? null, again: x.again ?? null } : null)
 const month = (at) => String(at).slice(0, 7)
 /**
  * Everything that was found, open or answered, from the backlog and the records of the work. about: the product or the
@@ -117,7 +119,7 @@ export function discoveries(cwd = ROOT, c = config()) {
       evidence: i ? i.evidence.map((e) => ({ ref: e.at ?? e.seen ?? e.run ?? `not found in ${e.in ?? 'the code'}`, text: e.has ?? e.absent, says: e.says ?? null })) : x.items.slice(0, 6).map((t) => ({ ref: null, text: t, says: null })), outside: i?.outside ?? [],
       pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
       ratings: i ? { value: i.value, impact: i.impact, innovation: i.innovation, technical: i.technical, effort: i.effort } : x.bare ? null : { effort: effortOf(x) }, risk: x.risk ?? i?.risk ?? null, sure: x.sure ?? null, score: x.score ?? null, wanted: x.wanted ?? null, first: x.first ?? null,
-      instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null,
+      instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null, came: cameOf(s.came[x.id]),
       files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone,
     }
   })
@@ -126,7 +128,7 @@ export function discoveries(cwd = ROOT, c = config()) {
   const all = [...list, ...own]
   const months = {}
   const add = (at, k) => { if (at) (months[month(at)] ??= { found: 0, kept: 0, rejected: 0, givenUp: 0, seen: 0 })[k]++ }
-  for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.work.at(-1)?.useful?.seen) add(x.work.at(-1).at, 'seen') }
+  for (const x of list) { add(x.at ?? x.decided, 'found'); if (x.state === 'done') add(x.decided, 'kept'); if (x.state === 'dismissed') add(x.decided, 'rejected'); if (x.state === 'blocked') add(x.decided, 'givenUp'); if (x.came?.is ? x.came.is !== 'no' : x.work.at(-1)?.useful?.seen) add(x.came?.at ?? x.work.at(-1).at, 'seen') }
   const rank = (x) => (x.score ?? -1) + (['done', 'dismissed'].includes(x.state) ? -1000 : 0) + ({ high: 500, low: -500 }[x.wanted] ?? 0)
   return {
     list: all.sort((a, b) => rank(b) - rank(a) || String(b.decided ?? b.at).localeCompare(String(a.decided ?? a.at))).slice(0, 300), total: all.length, areas: [...Object.keys(AREAS), OWN],
@@ -137,7 +139,7 @@ export function discoveries(cwd = ROOT, c = config()) {
 /** What the kit found about its own way of working, from the store of evolve.mjs. */
 function selfFound(cwd, c, attempts) {
   const items = Object.values(load('evolution', {}, cwd).items ?? {})
-  const base = { about: 'kit', area: OWN, solution: null, who: null, from: null, gone: null, by: null, until: null, agreed: false, outside: [], pictures: [], ratings: null, risk: null, sure: null, score: null, wanted: null, first: null, instead: null, options: [], nothing: null, success: null, mustNot: [], unsure: null, assumes: [], test: null, despite: null, files: [], measured: null, spec: false }
+  const base = { about: 'kit', area: OWN, solution: null, who: null, from: null, gone: null, by: null, until: null, agreed: false, outside: [], pictures: [], ratings: null, risk: null, sure: null, score: null, wanted: null, first: null, instead: null, options: [], nothing: null, success: null, mustNot: [], unsure: null, assumes: [], test: null, despite: null, came: null, files: [], measured: null, spec: false }
   const proof = (list) => (list ?? []).slice(0, 8).map((text) => ({ ref: null, text, says: null }))
   const tried = (x) => { try { return x.trials?.length || x.state === 'active' ? told(behaviour({ trials: [], history: [], versions: [], ...x }, attempts, c)) : null } catch { return null } }
   return [
@@ -157,12 +159,12 @@ export function tasks(cwd = ROOT) {
   const branch = slug(currentBranch(cwd))
   const plan = load(`plans/${branch}`, null, cwd)
   const work = load(`work/${branch}`, null, cwd)
-  const { ideas } = backlog(cwd)
+  const { ideas, came } = backlog(cwd)
   const pairs = Object.values(load('views', {}, cwd).work ?? {}).flatMap((w) => Object.values(w)).filter((v) => v.before?.shot && v.after?.shot)
   // A picture belongs to the task that was in work when it was taken.
   const shots = (a) => pairs.filter((v) => { const end = Date.parse(a.at); const t = Date.parse(v.after.at); return t <= end && t >= end - ((a.minutes ?? 0) + 5) * 60_000 }).slice(0, 2).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path) }))
   return {
-    list: all.slice(-150).reverse().map((a) => ({ ...taskOf(a), pictures: shots(a), idea: ideas[a.id] ? { problem: ideas[a.id].problem, solution: ideas[a.id].solution, who: ideas[a.id].who } : null })), total: all.length, sessions: readLog('autopilot', cwd).slice(-20).reverse().map((r) => ({ at: r.at, minutes: r.minutes, done: r.done, blocked: r.blocked, mode: r.mode, stop: r.stop })), work: work?.id ? { id: work.id, title: work.title, kind: work.kind, started: work.started } : null,
+    list: all.slice(-150).reverse().map((a) => ({ ...taskOf(a), pictures: shots(a), came: cameOf(came[a.id]), idea: ideas[a.id] ? { problem: ideas[a.id].problem, solution: ideas[a.id].solution, who: ideas[a.id].who } : null })), total: all.length, sessions: readLog('autopilot', cwd).slice(-20).reverse().map((r) => ({ at: r.at, minutes: r.minutes, done: r.done, blocked: r.blocked, mode: r.mode, stop: r.stop })), work: work?.id ? { id: work.id, title: work.title, kind: work.kind, started: work.started } : null,
     pictures: Object.values(Object.assign({}, ...Object.values(load('views', {}, cwd).work ?? {}))).filter((v) => v.before?.shot && v.after?.shot).slice(-12).map((v) => ({ view: v.view, width: v.width, before: basename(v.before.shot.path), after: basename(v.after.shot.path), at: v.after.at })),
     plan: plan ? { goal: plan.goal, steps: plan.steps.map((s) => ({ id: s.id, do: s.do, done: !!s.finished, out: s.work?.state === 'out', after: s.after ?? [], check: s.check ?? s.manual ?? null })) } : null,
   }
