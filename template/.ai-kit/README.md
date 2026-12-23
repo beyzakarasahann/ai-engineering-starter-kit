@@ -120,6 +120,7 @@ They keep their records in `.git/ai-kit-learning`, shared by all worktrees of th
 ### How an opportunity gets on the list
 Scripts find what can be counted. An agent finds the rest, with the skill `improve-codebase`, and hands it in. `propose` refuses an entry that
 - quotes nothing from this project, or quotes what is not there;
+- calls something a bug that nobody saw happen: it needs a command that shows it (`run`, `shows`), which is run twice at once, or a look at the screen with its picture (`seen`). What cannot be shown is `speculative`;
 - says something is missing that the code has, or adds something without naming a smaller way;
 - repeats an entry that is open, done or rejected, also in other words;
 - has no acceptance criterion that a command or a person can check;
@@ -129,6 +130,8 @@ Scripts find what can be counted. An agent finds the rest, with the skill `impro
 `basis` is shown with each entry: *supported* (the project shows the need), *original* (made from what exists; nobody asked), *speculative* (a bet: half the weight, and a run never builds it without your yes).
 
 The rank grows with the square of the gain and falls gently with effort, so a large improvement beats several trifles. Proof is counted by the script. An equal gain ranks higher when it comes from less code. An entry whose proof is no longer true leaves the list by itself.
+
+**Done is proved the same way.** `discover.mjs done`, `flow.mjs done` and a run repeat what showed the fault. They refuse while it still happens, when the command only breaks earlier, when a check of the entry fails, when a script that found it finds it again, and for a screen until there is a new picture of exactly this content. What was seen before and after is kept with the answer, both pictures too, and shown in `backlog` and on the page. What no script can repeat needs `--saw "what you did and saw"`; it is kept as said, not measured, and never outweighs a fault that still happens.
 
 Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `version`, `id`, `risk`, `needsOwner`, `acceptance` (`check` is a command), `constraints`, `verification` and the finished `prompt`. `needsOwner` is true for high risk and for everything that adds a function, until the entry is accepted. Reading a task changes nothing; `done` and `dismiss` report the result back.
 
@@ -457,7 +460,7 @@ baseline → hypothesis → change → measure → judge → keep, refine or rej
 - `team.mjs` compares efforts that the agent wrote into the plan: units, not minutes. It sees that one file uses another by its name in an import line; other dependencies have to be in the plan. A database or port is kept apart only when the plan names it in `uses`. Tokens of agents are not visible to a script.
 - `reason.mjs` sees that a draft is complete and its quotes are true, not that it is wise. Ratings are the agent's. It cannot see whether a critic was independent. Similar texts are compared word by word: the same idea in new words passes.
 - Memory compares words, so it misses a contradiction in other words and can keep the same thing twice. It is lost with the clone, except for what was shared. Two sessions that write at the same moment: the later one wins. Whether a lesson helped is what the agent reports.
-- `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists, not that the conclusion is right, and the ratings are the agent's.
+- `propose` compares words. It recognises "Cancel an order" in "Let customers cancel orders", and not in "Take back a purchase". It proves that a quote exists and that a command printed something, not that the conclusion is right, and the ratings are the agent's. Whether a bug still happens is asked when work on it begins and ends, not at every survey. For a picture without a measured problem a script sees that somebody looked again, not that it is gone. A finding counted from history, such as a repeated failure, cannot be proved gone at once.
 - The places `look` names come from patterns for common languages and frameworks; an unusual project gets fewer of them.
 - The backlog is in this clone only. A new clone knows no earlier answers.
 - `hygiene.mjs` compares names. Code that is found only at run time looks unused; a finding is a question, not an order to delete.

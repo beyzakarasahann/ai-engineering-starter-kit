@@ -178,6 +178,13 @@ function outcome(x) {
   if (last?.useful) return last.useful.seen ? say.gave(last.useful.text) : say.later(last.useful.text.replace(/^\s*later\W*/i, ''))
   return x.state === 'done' ? say.notMeasured : say.notDone
 }
+/** What showed that it is gone, with the pictures. Somebody's word is called that. */
+function proved(proof, name) {
+  const way = (p) => (p.how === 'said' ? 'said' : p.how.startsWith('seen in ') ? 'seen' : p.how === 'the search that found it' ? 'search' : p.was ? 'run' : 'check')
+  const more = { said: (p) => p.now, seen: (p) => h('code', {}, p.how.slice(8)), run: (p) => [h('code', {}, p.how), `: "${p.was}" → "${p.now}"`], check: (p) => h('code', {}, p.how), search: () => null }
+  return [h('ul', { class: 'said' }, proof.map((p) => h('li', {}, say.solvedBy[way(p)], way(p) !== 'search' && '. ', more[way(p)](p)))),
+    proof.filter((p) => p.after).map((p) => h('div', { class: 'pictures' }, [[say.before, p.before], [say.afterwards, p.after]].filter(([, file]) => file).map(([w, file]) => h('figure', {}, picture(file, `${w}: ${name}`), h('figcaption', {}, w)))))]
+}
 function discovery(x) {
   const [name, more] = naming(x)
   const kit = x.about === 'kit'
@@ -186,7 +193,8 @@ function discovery(x) {
   const solve = x.spec && h('button', { type: 'button', class: 'main solve', 'data-id': `solve-${x.id}`, 'aria-label': `${say.solve}: ${name}`, onclick: () => tell(say.solveSay(x.title.replace(/[“”"\s]+/g, ' ').trim().slice(0, 200), x.id, x.asks), instead) }, say.solve)
   return h('li', { class: x.spec ? 'solvable' : null }, solve, instead, fold(x.id, [h('strong', {}, name), h('span', { class: 'sub' }, more === name ? null : more, say.found[x.kind] && x.files[0] && [' ', h('code', {}, x.files[0])])], x.spec && x.state === 'open' ? null : h('span', { class: `status ${x.state}` }, stateText(x)), () => [
     x.solution && labelled(say.idea, x.solution), x.who && labelled(say.forWhom, x.who),
-    h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), x.pictures.map((p) => h('figure', {}, picture(p, name))),
+    h('h3', {}, say.why), h('p', {}, kit ? say.gradeSelf : say.grade[x.grade] ?? say.grade['code-supported'], '.', x.ratings?.value ? ` ${say.useful[x.ratings.value]}, ${say.work[x.ratings.effort]} (${say.estimate}).`.replace(/^ ./, (c) => c.toLocaleUpperCase(language.now)) : null), !say.found[x.kind] && !kit && x.evidence.length > 0 && h('ul', { class: 'said' }, x.evidence.slice(0, 3).map((e) => h('li', {}, e.says ?? e.text ?? e.ref))), !x.proof?.some((p) => p.before) && x.pictures.map((p) => h('figure', {}, picture(p, name))),
+    x.state === 'done' && [h('h3', {}, say.solvedHow), x.proof?.length ? proved(x.proof, name) : h('p', {}, say.noProof)],
     x.state === 'done' && [labelled(say.others, [x.instead, ...x.options].filter(Boolean).join(' · ') || null), labelled(say.expected, x.success)],
     labelled(say.after, outcome(x)), x.came?.misjudged && labelled(say.nextTime, say.misjudged[x.came.misjudged]),
     x.state === 'done' && x.success && !x.came?.is && paste(say.tellWorth, say.worthSay(name, x.id)), ['dismissed', 'deferred', 'rejected', 'outdated'].includes(x.state) && labelled(say.decidedWhy, x.gone ?? x.why),
@@ -272,10 +280,10 @@ function solved(d) {
     const list = proofs(x)
     return [
       labelled(x.from === 'task' ? say.wasBefore : say.whatHappened, x.was), labelled(say.isNow, x.now),
-      h('h3', {}, say.evidence), list.length > 0 && h('ul', { class: 'said' }, list.map((t) => h('li', {}, t))),
+      h('h3', {}, say.evidence), x.proof.length > 0 && proved(x.proof, x.title), list.length > 0 && h('ul', { class: 'said' }, list.map((t) => h('li', {}, t))),
       x.tests.length > 0 && [h('p', {}, say.proofTests), h('ul', { class: 'said' }, x.tests.map((t) => h('li', {}, `“${t.name}”`, !t.still && ` (${say.testGone})`))), x.moreTests > 0 && h('p', { class: 'quiet' }, say.andMore(x.moreTests))],
       !x.tests.length && x.testFiles.length > 0 && h('p', {}, say.proofFiles, ' ', h('code', {}, x.testFiles.join(', '))),
-      x.level === 'none' && h('p', {}, say.proofNone), x.pictures.length > 0 && pictures(x),
+      x.level === 'none' && h('p', {}, say.proofNone), x.pictures.length > 0 && !x.proof.some((p) => p.after) && pictures(x),
       h('details', { class: 'small', 'data-id': `sd-${x.id}` }, h('summary', {}, say.details), pairs([[say.files, x.files.join(', ')], [say.commits, x.commits.join(', ')], [say.tests, x.testFiles.join(', ')], [say.origin, x.from === 'task' ? say.fromTask : say.fromHistory]])),
     ]
   }))

@@ -131,9 +131,9 @@ export function discoveries(cwd = ROOT, c = config()) {
     const measured = mine.at(-1)?.measured ?? null
     return {
       id: x.id, about: 'product', title: x.title, area: areaOf(x.kind), kind: x.kind, text: i ? i.problem : x.items[0] ?? null, solution: i?.solution ?? null, who: i?.who ?? null,
-      grade: x.bare ? null : gradeOf(x), at: i?.at ?? s.first[x.id] ?? null, from: i?.from ?? null, state: x.gone ? 'outdated' : stateOf(d) ?? 'open', gone: x.gone ?? null, why: d?.why ?? null, by: d ? d.by ?? 'owner' : null, decided: d?.at ?? null, until: d?.until ?? null, agreed: !!d?.agreed,
-      evidence: i ? i.evidence.map((e) => ({ ref: e.at ?? e.seen ?? e.run ?? `not found in ${e.in ?? 'the code'}`, text: e.has ?? e.absent, says: e.says ?? null })) : x.items.slice(0, 6).map((t) => ({ ref: null, text: t, says: null })), outside: i?.outside ?? [],
-      pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
+      grade: x.bare ? null : gradeOf(x), at: i?.at ?? s.first[x.id] ?? null, from: i?.from ?? null, state: x.gone ? 'outdated' : stateOf(d) ?? 'open', gone: x.gone ?? null, why: d?.why ?? null, by: d ? d.by ?? 'owner' : null, decided: d?.at ?? null, proof: d?.state === 'done' ? d.proof ?? [] : null, until: d?.until ?? null, agreed: !!d?.agreed,
+      evidence: i ? i.evidence.map((e) => ({ ref: e.at ?? e.seen ?? e.run ?? `not found in ${e.in ?? 'the code'}`, text: e.has ?? e.shows ?? e.absent, says: e.says ?? null })) : x.items.slice(0, 6).map((t) => ({ ref: null, text: t, says: null })), outside: i?.outside ?? [],
+      pictures: i ? [...new Set(i.evidence.flatMap((e) => (e.picture ? [e.picture] : e.seen && seen[e.seen]?.shot?.path ? [basename(seen[e.seen].shot.path)] : [])))] : [],
       ratings: i ? { value: i.value, impact: i.impact, innovation: i.innovation, technical: i.technical, effort: i.effort } : x.bare ? null : { effort: effortOf(x) }, risk: x.risk ?? i?.risk ?? null, sure: x.sure ?? null, score: x.score ?? null, wanted: x.wanted ?? null, first: x.first ?? null,
       instead: i?.instead ?? null, options: choice?.options?.map((o) => `${o.name}${o.name === choice.choice ? ' (chosen)' : ''}`) ?? [], nothing: i?.nothing ?? null, success: i?.success ?? null, mustNot: i?.mustNot ?? [], unsure: i?.unsure ?? null, assumes: i?.assumes ?? [], test: i?.test ?? null, despite: i?.despite ?? null, came: cameOf(s.came[x.id]),
       files: x.files.slice(0, 8), work: mine.slice(-4).map(taskOf), measured, spec: live.has(x.id) && !x.gone, asks: stateOf(d) !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
@@ -156,7 +156,7 @@ export function discoveries(cwd = ROOT, c = config()) {
 /** What the kit found about its own way of working, from the store of evolve.mjs. */
 function selfFound(cwd, c, attempts) {
   const items = Object.values(load('evolution', {}, cwd).items ?? {})
-  const base = { about: 'kit', area: OWN, solution: null, who: null, from: null, gone: null, by: null, until: null, agreed: false, outside: [], pictures: [], ratings: null, risk: null, sure: null, score: null, wanted: null, first: null, instead: null, options: [], nothing: null, success: null, mustNot: [], unsure: null, assumes: [], test: null, despite: null, came: null, files: [], measured: null, spec: false }
+  const base = { about: 'kit', area: OWN, solution: null, who: null, from: null, gone: null, by: null, until: null, proof: null, agreed: false, outside: [], pictures: [], ratings: null, risk: null, sure: null, score: null, wanted: null, first: null, instead: null, options: [], nothing: null, success: null, mustNot: [], unsure: null, assumes: [], test: null, despite: null, came: null, files: [], measured: null, spec: false }
   const proof = (list) => (list ?? []).slice(0, 8).map((text) => ({ ref: null, text, says: null }))
   const tried = (x) => { try { return x.trials?.length || x.state === 'active' ? told(behaviour({ trials: [], history: [], versions: [], ...x }, attempts, c)) : null } catch { return null } }
   return [
@@ -240,16 +240,18 @@ export function solved(cwd = ROOT) {
   const known = new Set(attempts.flatMap((a) => a.commits ?? []).map((x) => String(x).slice(0, 8)))
   const repairs = history.repairs.filter((x) => !known.has(x.id.slice(0, 8)))
   const tests = testsIn([...done.flatMap(commitsOf), ...repairs.slice(0, REPAIRS).map((x) => x.id)], cwd)
-  const none = { was: null, now: null, criteria: [], red: false, checked: null, measured: null, came: null, useful: null, pictures: [] }
+  const none = { was: null, now: null, criteria: [], red: false, checked: null, measured: null, came: null, useful: null, proof: [], pictures: [] }
+  const decided = backlog(cwd).decisions
   const entry = (x) => {
     const found = x.commits.flatMap((k) => tests.get(k) ?? [])
     const named = found.filter((t) => t.name)
-    const shown = x.red || x.measured?.gain || ['yes', 'partly'].includes(x.came?.is) || x.useful?.seen || x.criteria.some((k) => k.result === 'proved')
+    // A new picture nobody measured, or a check that may have passed before, is no proof alone.
+    const shown = x.red || x.proof.some((p) => p.was && !p.unsure) || x.measured?.gain || ['yes', 'partly'].includes(x.came?.is) || x.useful?.seen || x.criteria.some((k) => k.result === 'proved')
     return { ...x, commits: x.commits.map((k) => k.slice(0, 8)), tests: named.slice(0, 12), moreTests: Math.max(0, named.length - 12), testFiles: [...new Set(found.map((t) => t.file))].slice(0, 8), level: shown ? 'shown' : (named.length ? named : found).some((t) => t.still) || x.checked === 'passed' ? 'tested' : 'none' }
   }
   const told = (body) => body.split(/\n\s*\n/).map((t) => t.replace(/\s+/g, ' ').trim()).find((t) => t && !/^[\w-]+: /.test(t)) ?? null
   const all = [
-    ...done.map((t) => { const a = raw.get(t.id); return entry({ ...none, id: t.id, from: 'task', title: t.title, at: t.at, was: t.idea?.problem ?? null, now: t.idea?.solution ?? t.tries.at(-1)?.did ?? null, files: t.files, commits: commitsOf(t), criteria: a.criteria ?? [], red: !!a.red, checked: t.checked, measured: t.measured, came: t.came, useful: t.useful, pictures: t.pictures }) }),
+    ...done.map((t) => { const a = raw.get(t.id); return entry({ ...none, id: t.id, from: 'task', title: t.title, at: t.at, was: t.idea?.problem ?? null, now: t.idea?.solution ?? t.tries.at(-1)?.did ?? null, files: t.files, commits: commitsOf(t), criteria: a.criteria ?? [], red: !!a.red, checked: t.checked, measured: t.measured, came: t.came, useful: t.useful, proof: a.proof ?? decided[t.id]?.proof ?? [], pictures: t.pictures }) }),
     ...repairs.slice(0, REPAIRS).map((x) => entry({ ...none, id: x.id.slice(0, 8), from: 'history', title: x.subject.replace(/^\w+(\([^)]*\))?!?:\s*/, '').replace(/^./, (c) => c.toUpperCase()), at: x.at, was: told(x.body), files: x.files.filter((p) => !isTest(p)).slice(0, 8), commits: [x.id] })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   return { list: all, older: Math.max(0, repairs.length - REPAIRS), counts: Object.fromEntries(['shown', 'tested', 'none'].map((k) => [k, all.filter((x) => x.level === k).length])) }

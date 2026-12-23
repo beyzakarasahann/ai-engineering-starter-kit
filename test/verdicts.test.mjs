@@ -88,7 +88,7 @@ test('decision: a serious objection is not shaken off by handing in the same aga
 test('ideas: something missing does not carry a quote that is not there', () => {
   const repo = { paths: ['src/a.js'], text: () => 'export const list = []\n' }
   const x = (evidence) => refusals({ title: 'Archive', type: 'bug', who: 'a reader', problem: 'Old entries stay.', solution: 'Put them away.', evidence, value: 3, impact: 3, innovation: 1, technical: 1, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['r'], criteria: [{ text: 't', check: 'npm test' }] }, repo, C).join('\n')
-  assert.match(x([{ at: 'src/nothere.js:1', has: 'this stands nowhere', absent: 'archive', in: 'src/**' }]), /src\/nothere\.js:1: no such file/)
+  assert.match(x([{ at: 'src/nothere.js:1', has: 'this stands nowhere', absent: 'archive', in: 'src/**' }, { run: 'node src/a.js', shows: 'old entry' }]), /src\/nothere\.js:1: no such file/)
 })
 test('memory: what stops a failure is looked through like the rest', () => using({ 'a.txt': '1' }, (r) => {
   assert.throws(() => memory(['add', 'log in before the import', '--when', 'src/a.js', '--why', 'it failed', '--stops', `login failed for anna.miller@${'example.com'}`], r.dir, C), /a mail address/)

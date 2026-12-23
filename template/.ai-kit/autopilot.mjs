@@ -19,7 +19,7 @@ import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit,
 import { backlog, basisOf, isLarge } from './backlog.mjs'
 import { reading, readingText } from './context.mjs'
 import { lacking } from './judgement.mjs'
-import { decide, effortOf, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
+import { closing, decide, effortOf, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { kept } from './evaluate.mjs'
 import { run as integrity } from './integrity.mjs'
 import { barred, clock, describe, dismiss, lapsed, LEVEL, limitsOf, paused, sessions, START_FLAGS, stepsOf, worked } from './limits.mjs'
@@ -209,6 +209,13 @@ function evaluate(run, t, o) {
     }
     return said ? { ...k, result: 'seen by the agent', how: said } : { ...k, result: 'not checked', how: unchecked.get(i + 1) ?? '' }
   })
+  // A bug is gone when what showed it no longer does, whatever the criteria say.
+  if (!failures.length) {
+    const end = closing(t, { criteria: false })
+    if (end.look.length) return { todo: end.look, failures, files, lines }
+    failures.push(...end.still)
+    t.proof = [...criteria.filter((k) => k.how).map((k) => (k.result === 'proved' ? { how: k.how, was: null, now: `passes: ${k.text}` } : k.result === 'seen by the agent' ? { how: 'said', was: null, now: k.how } : null)).filter(Boolean), ...end.proof, ...end.barred.map((b) => ({ how: 'said', was: null, now: `could not be repeated: ${b}` }))]
+  }
   let checked = null
   if (!failures.length) { checked = verify(); if (!checked.ok) failures.push(`verify does not pass:\n${checked.text}`) }
   const planned = t.files.map((f) => f.replace(/^new:/, ''))
@@ -230,7 +237,7 @@ function close(run, t, state, why) {
   if (plan?.started > t.started) { if (state !== 'done' || outOf(plan).length) cancelAll(`plans/${slug(run.branch)}`, `the task was closed: ${state}`) }
   for (const name of [`plans/${slug(run.branch)}`, `loops/${slug(run.branch)}`]) { const x = load(name); if (x && (x.started ?? x.rounds?.[0]?.at) > t.started) save(name, null) }
   if (state !== 'done') putAside(t.id)
-  decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined)
+  decide(t.id, { done: 'done', rejected: 'dismissed', blocked: 'blocked' }[state], why, [t], state === 'done' ? 'run' : undefined, undefined, state === 'done' ? t.proof : undefined)
   // For this backlog, for the next attempt, and for a later phase that learns from all of them.
   const record = { id: t.id, title: t.title, kind: t.kind, files: t.files, state, why, tries: t.attempts.map(({ did, failed, type }) => ({ did, failed, type })), lines: t.lines, effort: t.effort, ...(t.expected ? { expected: t.expected } : {}), ...(t.needs ? { needs: t.needs } : {}), ...(t.idea ? { idea: true, large: !!t.large } : {}), ...(t.missing ? { missing: t.missing } : {}), ...(t.useful ? { useful: t.useful } : {}), minutes: spentOn(run, t), commits: t.commits, lessons: t.lessons, skills: t.skills, ...(state === 'done' ? proofOf(t.criteria, t.verified, t.alone && !strangers(t.from, (sha) => t.commits.includes(sha)).length) : {}), ...(t.team ? { team: t.team } : {}), ...(t.plan ? { plan: t.plan } : {}), ...(t.measured ? { measured: t.measured } : {}), ...kept(), ...thoughtOf(t.id) }
   const [was, known] = [readLog('attempts'), lessons()]

@@ -115,8 +115,8 @@ test('a run of hours puts aside what does not move; the owner\'s pause ends the 
   assert.equal(carryOn(runWith({}, { open: 'abc' }), '1', '1', 0), null, 'a short run as before')
 })
 
-const CODE = { 'src/a.js': "export const a = 'go away'\n", 'src/index.js': "import { a } from './a.js'\na\n" }
-const IDEA = { title: 'Polite alpha', type: 'bug', who: 'a reader', problem: 'The word is rude.', solution: 'Write hello.', evidence: [{ at: 'src/a.js', has: "export const a = 'go away'" }], value: 4, impact: 4, innovation: 1, technical: 2, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['polite'], criteria: [{ text: 'polite', check: 'grep -q hello src/a.js' }] }
+const CODE = { 'say.mjs': "import { readFileSync } from 'node:fs'\nconsole.log(/'(.*)'/.exec(readFileSync(process.argv[2], 'utf8'))?.[1])\n", 'src/a.js': "export const a = 'go away'\n", 'src/index.js': "import { a } from './a.js'\na\n" }
+const IDEA = { title: 'Polite alpha', type: 'bug', who: 'a reader', problem: 'The word is rude.', solution: 'Write hello.', evidence: [{ at: 'src/a.js', has: "export const a = 'go away'" }, { run: 'node say.mjs src/a.js', shows: 'go away' }], value: 4, impact: 4, innovation: 1, technical: 2, effort: 1, risk: 'low', files: ['src/a.js'], requirements: ['polite'], criteria: [{ text: 'polite', check: 'grep -q hello src/a.js' }] }
 const install = (r, autonomy = { mode: 'autonomous' }) => {
   r.kit('install', '--with', 'intelligence')
   r.write('.ai-kit/config.json', { checks: [{ name: 'own', run: 'sh -c true', when: ['src/**'] }], autonomy })

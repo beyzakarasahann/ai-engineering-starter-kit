@@ -169,5 +169,8 @@ test('flow: what the owner has not agreed to is said when it is done', () => usi
   store.items[x.id].settled = { at: new Date().toISOString() }
   r.write('.git/ai-kit-learning/reasoning.json', store)
   t.verify()
+  assert.match(t.flow('done', '--did', 'removed it').out, /not done yet:[\s\S]*it is still found: src\/auth\/login\.js/, 'nobody removed anything')
+  r.run('rm', '-q', 'src/auth/login.js')
+  t.verify()
   assert.match(t.flow('done', '--did', 'removed it').out, /THE OWNER HAS NOT AGREED TO THIS/)
 }))

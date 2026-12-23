@@ -7,7 +7,7 @@
 //   node .ai-kit/discover.mjs propose <file|->  adds entries after checking them (--looked product,...)
 //   node .ai-kit/discover.mjs next              the prompt for the best entry (--count n, --max-risk low, --json)
 //   node .ai-kit/discover.mjs brief|prompt <id> the task; the task with how to work on it (--json)
-//   node .ai-kit/discover.mjs accept <id ...> | done <id> | dismiss <id> --why "..."
+//   node .ai-kit/discover.mjs accept <id ...> | done <id> [--saw "..."] | dismiss <id> --why "..."
 //   node .ai-kit/discover.mjs defer <id> --why "..." [--until 2030-01-31] | prefer <id> high|normal|low
 //                                               not now; first or last among what is allowed
 //   node .ai-kit/discover.mjs worth             finished improvements of which nobody knows whether they were worth it
@@ -18,7 +18,7 @@
 // Every answer moves later rankings: kinds that are dismissed or brought nothing sink, the others rise.
 import { readFileSync } from 'node:fs'
 import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, twin, unanswered, unfitAnswer, untrue, worth, stateOf } from './backlog.mjs'
+import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, twin, unanswered, unfitAnswer, untrue, worth, stateOf, ended, refusals, unshown } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { elsewhere, isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -85,7 +85,7 @@ export function candidates({ findings, q, repeated, stale, falseStatements }) {
 /** Entries from "propose" in the same form as those of the scripts. */
 export const fromIdeas = (ideas) => Object.values(ideas).map((idea) => ({
   id: idea.id, kind: idea.type, title: idea.title, files: idea.files, idea,
-  items: idea.evidence.map((e) => `${e.absent ? `not found in ${e.in ?? 'the code'}: ${e.absent}` : `${e.seen ? `seen in ${e.seen}` : e.at}: "${e.has}"`}${e.says ? `  [${e.says}]` : ''}`),
+  items: idea.evidence.map((e) => `${e.absent ? `not found in ${e.in ?? 'the code'}: ${e.absent}` : `${e.run ? `\`${e.run}\` prints` : e.seen ? `seen in ${e.seen}` : e.at}: "${e.shows ?? e.has}"`}${e.says ? `  [${e.says}]` : ''}`),
 }))
 /** The best entries, at most three of a kind: ten of the same say less than three and the next problem. */
 export const top = (list, n = 10) => { const seen = {}; return list.filter((x) => x.state !== 'deferred').filter((x) => (seen[x.kind] = (seen[x.kind] ?? 0) + 1) <= 3).slice(0, n) }
@@ -268,8 +268,30 @@ const everything = (s) => {
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
 export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => !['blocked', 'deferred'].includes(x.state) && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
+// Found by reading the code as it is now, so looking again says whether it is gone. The others count what happened before.
+const AGAIN = new Set(['untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'unused dependency', 'false statement', 'old marker'])
+/**
+ * Whether an entry may be called done, by what was seen and not by what is said. saw: the word of whoever did it, for
+ * what no script can repeat; it is kept as that and never outweighs a fault that still happens.
+ * @returns {{still: string[], look: string[], barred: string[], todo: string[], proof: object[]}} todo: all that is missing
+ */
+export function closing({ id, kind }, { cwd = ROOT, c = config(), criteria = true, saw = null, list = null } = {}) {
+  const idea = backlog(cwd).ideas[id]
+  let r = { still: [], look: [], barred: [], proof: [] }
+  if (idea) r = ended(idea, { cwd, criteria })
+  else if (AGAIN.has(kind)) {
+    const x = (list ?? survey({ c }).list).find((y) => y.id === id)
+    if (x) r.still.push(`it is still found: ${x.items[0]}`)
+    else r.proof.push({ how: 'the search that found it', was: 'found', now: 'no longer found' })
+  }
+  const need = [...r.still, ...r.look, ...(saw ? [] : [...r.barred.map((b) => `could not be repeated here: ${b}. Show it another way: --saw "what you did and saw"`), ...(r.proof.length || r.still.length || r.look.length || r.barred.length ? [] : ['nothing shows that it is done: --saw "what you did and saw"'])])]
+  return { ...r, todo: need, proof: [...r.proof, ...(saw ? [{ how: 'said', was: null, now: redact(saw).replace(/\s+/g, ' ').trim().slice(0, 300) }] : [])] }
+}
+/** In one line, and honest about what is only somebody's word. */
+export const proofText = (proof) => (proof?.length ? proof.map((p) => (p.how === 'said' ? `said, not measured: ${p.now}` : `${p.how}: ${p.was && p.was !== 'found' ? `"${p.was}" before, now ` : ''}${p.now.slice(0, 120)}${p.after ? ` (picture ${p.after})` : ''}`)).join('; ') : 'no proof was kept')
+
 export const decide = (...args) => locked('opportunities', ROOT, () => decideNow(...args))
-function decideNow(id, state, why, list, by, until) {
+function decideNow(id, state, why, list, by, until, proof) {
   const kept = backlog()
   const x = list.find((y) => y.id === id)
   const before = kept.decisions[id]
@@ -279,7 +301,7 @@ function decideNow(id, state, why, list, by, until) {
   const unfit = state === 'deferred' && unfitAnswer(before, { state, until })
   if (unfit) throw new Error(`${id} ${unfit}`)
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
-  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(until ? { until } : {}), ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
+  kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(proof?.length ? { proof } : {}), ...(until ? { until } : {}), ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
   if (['dismissed', 'done'].includes(state)) delete kept.wanted[id]
   save('opportunities', kept)
   log('opportunities', { id, kind, state, why })
@@ -301,7 +323,7 @@ const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const readable = (x) => isRecord(x) && Object.hasOwn(TYPES, x.type) && Object.hasOwn(RISK, x.risk) && ['title', 'who', 'problem', 'solution'].every((k) => isText(x[k])) &&
   ['instead', 'inspiredBy', 'goal', 'test', 'nothing', 'success', 'unsure'].every((k) => maybe(x[k], isText)) && maybe(x.mustNot, (v) => listed(v, isText)) && maybe(x.outside, (v) => listed(v, (k) => isText(k?.text) && isText(k.is) && maybe(k.source, isText))) && maybe(x.basis, (b) => BASES.includes(b)) && FACTORS.every((k) => Number.isInteger(x[k]) && x[k] >= 1 && x[k] <= 5) &&
   ['files', 'requirements'].every((k) => listed(x[k], isText)) && ['notDoing', 'assumes'].every((k) => maybe(x[k], (v) => listed(v, isText))) &&
-  listed(x.evidence, (e) => (isText(e?.absent) || (isText(e?.at) && isText(e.has))) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
+  listed(x.evidence, (e) => (isText(e?.absent) || ((isText(e?.at) || isText(e?.seen)) && isText(e.has)) || (isText(e?.run) && isText(e.shows))) && maybe(e.then, isText) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked', 'deferred'].includes(d.state) && maybe(d.until, (v) => DAY.test(v)) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
 /** Adds an export of another clone to kept. All of it is read before anything is changed. */
@@ -338,7 +360,7 @@ const EXAMPLE = `[{
   "who": "who notices it, and when",
   "problem": "what happens today", "solution": "what to build, change or remove",
   "instead": "the smaller change or removal that would nearly do, and why it does not (needed for what adds something)",
-  "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}, {"seen": "view@width of interface.mjs", "has": "what is seen there"}],
+  "evidence": [{"at": "src/file", "has": "exact text from one line", "says": "what it shows"}, {"absent": "word|other word", "in": "src/**", "says": "what is missing"}, {"seen": "view@width of interface.mjs", "has": "what is seen there"}, {"run": "a command that runs the code", "shows": "what it prints because of the fault", "then": "what it prints once repaired, if you know"}],
   "basis": "${BASES.join(' | ')}", "assumes": ["only for speculative: what has to be true"], "test": "only for speculative: the cheapest way to find out",
   "nothing": "what happens, and to whom, if it is not done", "success": "what can be seen or measured afterwards that shows it was worth it, and when",
   "mustNot": ["where it has to refuse, or what stays as it is"], "unsure": "what you do not know, or leave it out",
@@ -385,7 +407,7 @@ export function look(s, only = []) {
       ]
     })(),
     `# Before you hand in\nCompare every idea with doing nothing, and with taking something away. One thing that changes how people work is worth more than five small ones. "nothing", "success" and "mustNot" are needed for what adds something or takes effort 3 and more. What you considered and dropped, hand in as well, so that nobody thinks of it again: {"title", "type", "dropped": "${REASONS.join(' | ')}", "why"}.`,
-    `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project. Take the principle, not the product. What you found goes into "outside": [{"text", "is": "verified | inferred | idea | market guess", "source": "https://..."}].' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
+    `# Hand in\n\`node .ai-kit/discover.mjs propose <file> --looked ${chosen.map((x) => x.side).join(',')}\`, also with an empty list. The script checks quotes, missing words and repetitions, and runs every "run" twice. A bug needs a "run" or a "seen": first make it happen, then report it. What you could not make happen is speculative, or dropped.\n${c.discovery.web ? 'You may look at how other products solve it: a few searches, with general words and nothing that identifies this project. Take the principle, not the product. What you found goes into "outside": [{"text", "is": "verified | inferred | idea | market guess", "source": "https://..."}].' : 'Do not search the web for this: the owner has not allowed it ("discovery.web"). What you know of other products may go into "inspiredBy".'}\n${EXAMPLE}`,
   ].filter(Boolean).join('\n\n')
 }
 const row = (x) => `${x.id}  ${String(x.score).padStart(3)}  risk ${x.risk}${x.wanted ? ` (wanted ${x.wanted === 'high' ? 'first' : 'last'})` : ''}${x.state ? ` (${x.state}${x.state === 'blocked' && x.because ? `: ${x.because.slice(0, 120)}` : ''})` : ''}  ${x.kind}: ${x.idea ? `${x.title} - ${x.idea.problem.slice(0, 120)}` : `${x.items[0].slice(0, 170)}${x.items.length > 1 ? `  (+${x.items.length - 1} like it)` : ''}`}${x.idea && basisOf(x.idea) !== 'supported' ? `  (${basisOf(x.idea)})` : ''}${x.first ? `  (first: ${x.first})` : ''}${x.idea?.despite ? `  (like ${x.idea.despite.id}, but ${x.idea.despite.because})` : ''}`
@@ -408,7 +430,15 @@ if (isMain(import.meta.url)) cli((argv) => {
     if (['dismiss', 'defer'].includes(command) && !o.why) throw new Error('--why: the next survey learns from it')
     const ids = command === 'accept' && o._.length > 2 ? o._.slice(1) : [id]
     if (command === 'accept') for (const x of ids) ownersYes('discover', 'accept', x)
-    for (const x of ids) decide(x, { accept: 'accepted', done: 'done', dismiss: 'dismissed', defer: 'deferred' }[command], o.why, [...s.list, ...s.outdated], undefined, o.until)
+    if (command === 'done') {
+      const x = [...s.list, ...s.outdated].find((y) => y.id === id)
+      if (!x) throw new Error(`no open entry ${id ?? ''}`)
+      const { todo, proof } = closing(x, { c: s.c, saw: o.saw, list: s.list })
+      if (todo.length) return { text: `not done:\n${bullets(todo)}`, code: 1 }
+      decide(id, 'done', o.why, [x], undefined, undefined, proof)
+      return `${id}: done. ${proofText(proof)}`
+    }
+    for (const x of ids) decide(x, { accept: 'accepted', dismiss: 'dismissed', defer: 'deferred' }[command], o.why, [...s.list, ...s.outdated], undefined, o.until)
     return `${o._.slice(1).join(', ')}: ${command}`
   }
   if (command === 'worth') {
@@ -429,9 +459,11 @@ if (isMain(import.meta.url)) cli((argv) => {
     const commit = git(['rev-parse', 'HEAD']).trim()
     const run = load('autopilot', null)
     const dropped = entries.filter((x) => x?.dropped !== undefined)
+    // Commands may take minutes, and nobody else should wait for the list meanwhile.
+    const shown = new Map(entries.filter((x) => !dropped.includes(x) && !refusals(x, s.repo, s.c).length && !twin(x, everything(s))).map((x) => [x, unshown(x)]))
     const { added, refused, kept } = locked('opportunities', ROOT, () => {
       const kept = backlog()
-      const said = admit(entries.filter((x) => !dropped.includes(x)), { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c, from: run ? { run: run.started, ...(run.goal ? { goal: run.goal } : {}) } : { session: true } })
+      const said = admit(entries.filter((x) => !dropped.includes(x)), { repo: s.repo, known: everything(s), ideas: kept.ideas, c: s.c, prove: (x) => shown.get(x) ?? unshown(x), from: run ? { run: run.started, ...(run.goal ? { goal: run.goal } : {}) } : { session: true } })
       // What scripts find has no day of its own; from now on the first one is kept, as long as it is found.
       kept.first = Object.fromEntries(s.list.filter((x) => !x.idea).slice(0, 200).map((x) => [x.id, kept.first[x.id] ?? new Date().toISOString()]))
       for (const x of dropped) {
@@ -466,7 +498,7 @@ if (isMain(import.meta.url)) cli((argv) => {
   }
   if (command === 'backlog') return [
     ...s.list.map(row), ...s.outdated.map((x) => `${x.id}    -  NO LONGER TRUE  ${x.title}: ${x.outdated[0]}`),
-    ...Object.entries(s.decisions).filter(([, d]) => ['dismissed', 'done'].includes(d.state)).map(([key, d]) => `${key}    -  ${d.state} ${d.at?.slice(0, 10) ?? ''}  ${d.title ?? d.kind}${d.why ? ` - ${d.why}` : ''}`),
+    ...Object.entries(s.decisions).filter(([, d]) => ['dismissed', 'done'].includes(d.state)).map(([key, d]) => `${key}    -  ${d.state} ${d.at?.slice(0, 10) ?? ''}  ${d.title ?? d.kind}${d.why ? ` - ${d.why}` : ''}${d.state === 'done' ? ` - ${proofText(d.proof)}` : ''}`),
   ].join('\n') || 'empty'
   if (command) throw new Error('commands: (none), look, propose, next, brief, prompt, accept, done, dismiss, defer, prefer, worth, backlog, export, import')
   if (o.json) return JSON.stringify(s.list, null, 1)

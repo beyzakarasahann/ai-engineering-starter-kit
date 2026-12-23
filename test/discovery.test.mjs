@@ -23,6 +23,8 @@ const IDEA = {
   evidence: [{ at: 'src/orders.js:1', has: "app.post('/api/orders', create)", says: 'orders are created' }, { absent: 'cancel|refund', in: 'src/**', says: 'no way back' }],
   goal: 'keep track of them', value: 4, impact: 4, innovation: 2, technical: 1, effort: 2, risk: 'medium', files: ['src/orders.js', 'new:src/cancel.js'], requirements: ['only before it was sent'], notDoing: ['money back'], criteria: [{ text: 'an open order can be cancelled', check: 'node --test' }],
 }
+/** A bug is seen to happen; see proof.test.mjs. */
+const SHOWN = { evidence: [...IDEA.evidence, { run: 'node src/orders.js', shows: 'no way back' }] }
 const why = (change, r = R, c = DEFAULTS) => refusals({ ...IDEA, ...change }, r, c).join('\n')
 
 test('perspectives: chosen from what the project is, and places to start', () => {
@@ -81,7 +83,7 @@ test('backlog: refuses what is general, invented, already there or not checkable
   assert.match(why({ criteria: [{ text: 'works well' }] }), /needs "check"/)
   // An addition or a day of work answers more than a small repair, and by its own ratings it has to beat doing nothing.
   assert.match(why({ nothing: undefined, success: '', mustNot: [] }), /nothing: what happens[\s\S]*success: what can be seen[\s\S]*mustNot/)
-  assert.equal(why({ nothing: undefined, success: undefined, mustNot: undefined, type: 'bug' }), '')
+  assert.equal(why({ nothing: undefined, success: undefined, mustNot: undefined, type: 'bug', ...SHOWN }), '')
   assert.match(why({ nothing: undefined, type: 'bug', effort: 3 }), /nothing: what happens/)
   assert.match(why({ effort: 5, value: 3, impact: 2 }), /doing nothing is better/)
   assert.match(why({ title: 'Add a dashboard', goal: undefined }), /"dashboard" fits any product/)
@@ -123,7 +125,7 @@ test('ranking: meaning before ease, proof and aims count, removing beats adding 
   assert.ok(w({ upkeep: 'less' }) > w({}) && w({}) > w({ upkeep: 'more' }))
   for (const worse of [{ sure: 0.5 }, { aligned: false }, { risk: 'high' }, { effort: 5 }, { innovation: 1 }, { technical: 1 }]) assert.ok(w(worse) < w({}), JSON.stringify(worse))
 })
-const listOf = (...ideas) => rank(fromIdeas(admit(ideas, { repo: R, known: [], ideas: {}, c: DEFAULTS }).added.reduce((m, x) => ({ ...m, [x.id]: x }), {})), { q: NONE, c: DEFAULTS })
+const listOf = (...ideas) => rank(fromIdeas(admit(ideas, { repo: R, known: [], ideas: {}, c: DEFAULTS, prove: () => [] }).added.reduce((m, x) => ({ ...m, [x.id]: x }), {})), { q: NONE, c: DEFAULTS })
 const REMOVE = { ...IDEA, title: 'Drop the picture nobody sees', type: 'simplification', problem: 'An unlabelled image.', solution: 'Remove it from the page.', evidence: [{ at: 'src/Page.jsx', has: '<img src={a}>' }], files: ['src/orders.js'] }
 test('ranking: what adds to a place says which simplification of it comes first', () => {
   const list = listOf(IDEA, REMOVE)
@@ -139,8 +141,8 @@ test('task: complete as text and as data, with the code it is about, and the own
   assert.equal(specification({ ...x, state: 'accepted', risk: 'high' }, context).needsOwner, false)
   const text = prompt(x, context)
   for (const part of [/OWNER HAS NOT AGREED/, /not found in src\/\*\*: cancel\|refund/, /from line 1:\n~~~\napp\.post/, /src\/cancel\.js \(new\)/, /Not part of it: money back/, /`node --test` passes/, /it runs unit \(`npm test`\)/, /auditor approves/, /smallest version/, /## Report/, /Must not happen[\s\S]*was sent is not cancelled/, /Worth it when\nfewer orders[\s\S]*If it is not done: the shop phones/, /Before you build[\s\S]*could carry it/, /Test also what must not happen/]) assert.match(text, part)
-  assert.match(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /Make it fail first/)
-  assert.doesNotMatch(prompt(listOf({ ...IDEA, type: 'bug' })[0], context), /NOT AGREED/)
+  assert.match(prompt(listOf({ ...IDEA, type: 'bug', ...SHOWN })[0], context), /Make it fail first/)
+  assert.doesNotMatch(prompt(listOf({ ...IDEA, type: 'bug', ...SHOWN })[0], context), /NOT AGREED/)
 })
 test('next: what the owner accepted goes first, within the allowed risk', () => {
   const list = [{ id: 'a', risk: 'high' }, { id: 'b', risk: 'low' }, { id: 'c', risk: 'low', state: 'accepted' }]
