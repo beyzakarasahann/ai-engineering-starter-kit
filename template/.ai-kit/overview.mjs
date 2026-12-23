@@ -199,7 +199,9 @@ function testsIn(commits, cwd) {
   // Whatever was thrown away since is left out. Only added lines count, and a name counts once per change.
   for (const l of git(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--ignore-missing', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--format=%x00%H', ...ids, '--'], { cwd, timeout: 60_000 }).split('\n')) {
     if (l[0] === '\0') { id = l.slice(1); file = null; out.set(id, []) } else if (l.startsWith('+++ ')) {
-      file = l.startsWith('+++ b/') && isTest(l.slice(6)) ? l.slice(6) : null
+      // Git ends a name with a space in it with a tab.
+      const path = l.replace(/\t$/, '').slice(6)
+      file = l.startsWith('+++ b/') && isTest(path) ? path : null
       if (file) out.get(id).push({ name: null, file, still: today(file) !== '' })
     } else if (file && l[0] === '+') {
       const name = TESTS.map((re) => re.exec(l)?.[2]).find(Boolean)
@@ -211,7 +213,9 @@ function testsIn(commits, cwd) {
 const REPAIRS = 150
 /** The repairs in the history of this branch, newest first, and what was taken back there. A revert repairs nothing by itself. */
 function repairsOf(cwd) {
-  const text = git(['-c', 'core.quotePath=false', 'log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, allowFail: true })
+  // Without a commit there is no history. Any other failure is said, not shown as "nothing was repaired".
+  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd, allowFail: true }).trim()) return { undone: new Set(), repairs: [] }
+  const text = git(['-c', 'core.quotePath=false', 'log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, timeout: 60_000 })
   const all = text.split('\0').filter(Boolean).map((x) => { const [id, at, subject, body, files] = x.split('\x1f'); return { id, at, subject, body, files: files.split('\n').filter(Boolean) } })
   const undone = new Set()
   const reverts = new Set()

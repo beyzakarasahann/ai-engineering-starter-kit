@@ -59,6 +59,13 @@ test('flow: a test that fails without the change speaks for the task that brough
   r.write('lib/other.js', 'export const other = 2\n')
   r.commit('other'); finish()
   assert.deepEqual(t.log('attempts').map((a) => [a.checked, a.red]), [['passed', true], ['passed', undefined]])
+  // The test comes with another branch that was merged meanwhile.
+  r.run('switch', '-qc', 'feat/y', 'main')
+  t.flow('begin', 'a third number', '--kind', 'bug', '--files', 'lib/other.js')
+  r.write('lib/other.js', 'export const other = 3\n')
+  r.commit('third')
+  r.run('merge', '-q', '--no-edit', 'feat/x~1'); finish()
+  assert.equal(t.log('attempts').at(-1).red, undefined)
 }))
 test('flow: a failed approach raises the thinking, and the next task at that place knows of it', () => using(BASE, (r) => {
   const t = project(r)

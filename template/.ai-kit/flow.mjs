@@ -296,7 +296,7 @@ export function main(argv, cwd = ROOT, c = config()) {
   const { probe } = evidence(cwd)
   const open = openIn(w.criteria ?? [], w.kind)
   const agreed = !w.asks || backlog(cwd).decisions[w.id]?.state === 'accepted'
-  const learned = close('done', undefined, { skills: names(o.skills), ...proofOf(w.criteria, id && readState(`verify-${id}`), w.alone), checked, ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
+  const learned = close('done', undefined, { skills: names(o.skills), ...proofOf(w.criteria, id && readState(`verify-${id}`), w.alone && !git(['rev-list', '--merges', '-1', `${w.from}..HEAD`], { cwd }).trim()), checked, ...(o.useful ? { useful: { seen: !/^\s*later\b/i.test(o.useful), text: say(o.useful) } } : {}) })
   return [`done: ${w.title}. Checks on this content: ${checked}${checked === 'quick' ? '; the full ones and the review come at the end of the batch, finish-batch' : checked === 'partial' ? '; no check covers all of it, node .ai-kit/verify.mjs says what. Report that as not checked' : ''}`, ...(agreed ? [] : ['THE OWNER HAS NOT AGREED TO THIS: say so in your report, and merge nothing of it before they do']), ...(probe?.missed.length ? [`Say so in your report: ${probeText(probe)}`] : []), ...(open.length ? [`The criteria leave open: ${open.join('; ')}`] : []), ...(came.measured ? [`measured: ${came.measured.from} -> ${came.measured.to}`] : []), ...learned].join('\n')
 }
 if (isMain(import.meta.url)) cli((argv) => main(argv))

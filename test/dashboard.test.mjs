@@ -255,7 +255,7 @@ test('what was solved shows its proof, and what has none says so', () => using(A
   // Taken back, taken back and brought again, and given up: only the second is solved.
   const undo = (id) => { r.run('revert', '--no-edit', id); return r.run('rev-parse', 'HEAD').trim() }
   undo(commit('fix: taken back', { 'src/c.js': '1\n', 'test/c.test.js': "test('c', () => {})\n" }))
-  undo(undo(commit('fix: brought again', { 'src/d.js': '1\n', 'test/ö.test.js': "test('d', () => {})\n" })))
+  undo(undo(commit('fix: brought again', { 'src/d.js': '1\n', 'test/ö two.test.js': "test('d', () => {})\n" })))
   const given = commit('fix: given up', { 'src/e.js': '1\n' })
   const back = commit('feat: of a task', { 'src/f.js': '1\n' }); undo(back)
   const task = (id, more) => log('attempts', { id, title: id, kind: 'bug', state: 'done', minutes: 1, tries: [{ did: 'x' }], files: [], ...more }, r.dir)
@@ -276,6 +276,10 @@ test('what was solved shows its proof, and what has none says so', () => using(A
   assert.deepEqual([cart.was, cart.tests.map((t) => t.name), cart.files], ['It was not a number.', ['an empty cart costs nothing', "it's kept"], ['src/a.js']])
   assert.deepEqual(of('t-known').tests.map((t) => [t.name, t.still]), [['works', false]], 'a test that is gone is said to be gone')
 }))
+test('a project without a commit has nothing solved, and that is no error', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-kit-test-'))
+  try { spawnSync('git', ['init', '-q', dir]); assert.deepEqual(section('solved', dir).data.list, []) } finally { rmSync(dir, { recursive: true, force: true }) }
+})
 test('what showed that a task is done is kept: only a test that failed before counts as that', () => {
   const k = [{ text: 'a', result: 'proved', how: 'npm test', before: 'failed' }, { text: 'b' }]
   assert.deepEqual(proofOf(k, { result: 'passed', regressionProof: { result: 'proved' } }, true), { criteria: [{ text: 'a', result: 'proved', how: 'npm test' }], checked: 'passed', red: true })
