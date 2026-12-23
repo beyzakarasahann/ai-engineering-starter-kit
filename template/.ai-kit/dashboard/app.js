@@ -9,7 +9,9 @@ import { LANGUAGES, yesTo } from '/words.js'
 const $ = (id) => document.getElementById(id)
 const PAGES = { home: 'now', discoveries: 'discoveries', history: 'tasks', solved: 'solved', learning: 'memory', settings: 'now' }
 const link = (page, text) => h('a', { href: `#${at.project}/${page}` }, text)
-const title = (text, lead) => [h('h1', {}, text), lead && h('p', { class: 'lead' }, lead)]
+/** The band in the colour of the page: what this is, and on Home the one thing to do. */
+const top = (...inside) => h('div', { class: 'top' }, inside)
+const title = (text, lead) => top(h('h1', {}, text), lead && h('p', { class: 'lead' }, lead))
 const block = (name, ...inside) => h('section', {}, h('h2', {}, name), inside)
 const labelled = (name, text) => text && [h('h3', {}, name), h('p', {}, text)]
 /** Opens Claude in this project with the words typed in. They are sent there, by the owner's Enter. */
@@ -80,7 +82,7 @@ function begin(d) {
   const why = h('p', { class: 'quiet', id: 'why-not', role: 'status' })
   const note = h('p', { class: 'quiet', role: 'status' })
   return [
-    h('form', { class: 'begin', onsubmit: (e) => { e.preventDefault(); understand(wish.goal, note) } },
+    h('form', { class: 'begin top', onsubmit: (e) => { e.preventDefault(); understand(wish.goal, note) } },
       h('h1', {}, h('label', { for: 'goal' }, say.ask)),
       !d.last && h('p', { class: 'lead' }, say.what),
       h('textarea', { id: 'goal', rows: 2, maxlength: 600, placeholder: say.askExample, 'data-id': 'goal', value: wish.goal, oninput: (e) => { wish.goal = e.target.value }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit() } } }),
@@ -116,11 +118,11 @@ function running(r) {
   const name = { working: say.working, paused: say.paused, stopped: say.stopped, silent: say.silent, 'too old': say.expired }[r.state]
   const over = ['stopped', 'too old'].includes(r.state)
   return [
-    h('p', { class: `now ${r.state === 'working' ? 'busy' : ''}` }, name, h('span', {}, r.time.left && !over ? say.left(spoken(r.time.left)) : say.worked(spoken(r.time.active)))),
+    top(h('p', { class: `now ${r.state === 'working' ? 'busy' : ''}` }, name, h('span', {}, r.time.left && !over ? say.left(spoken(r.time.left)) : say.worked(spoken(r.time.active)))),
     h('h1', {}, r.goal ?? say.noGoal),
     h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': r.time.max, 'aria-valuenow': Math.round(r.time.active), 'aria-label': say.worked(spoken(r.time.active)) }, h('i', { at: { width: `${Math.min(100, 100 * r.time.active / r.time.max)}%` } })),
+    !over && h('div', { class: 'actions' }, r.state !== 'paused' && act('pause', say.pause), act('halt', say.stop))),
     r.state === 'paused' && paste(say.pausedSay, '/improve resume'), over && paste(say.endedSay, '/improve report'),
-    !over && h('div', { class: 'actions' }, r.state !== 'paused' && act('pause', say.pause), act('halt', say.stop)),
     r.state !== 'paused' && !over && block(say.present, h('p', {}, now?.title ?? say.looking)),
     needs.length > 0 && block(say.waitsForYou, h('ul', { class: 'lines' }, needs.map((t) => h('li', {}, h('strong', {}, t.title), h('p', {}, t.needs))))),
     block(say.soFar, done.length ? h('ul', { class: 'lines' }, done.map((t) => h('li', {}, t.title))) : h('p', { class: 'quiet' }, say.nothingYet)),
@@ -129,16 +131,17 @@ function running(r) {
 function home(d) {
   if (d.run) { wish.sent = false; wish.meant = null }
   const l = d.last
-  const count = (n, text) => (n ? text(n) : say.none)
+  // One mark for each thing that is there. Too many to be looked at are said in words only.
+  const count = (n, text) => [h('span', {}, n ? text(n) : say.none), n > 0 && n <= 150 && h('span', { class: 'marks', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i')))]
   return [
     d.run ? running(d.run) : begin(d),
     !wish.sent && !wish.meant && later('discoveries', (x) => (x.proposed?.ask.length ? h('p', { class: 'notice' }, say.addWaits(x.proposed.ask.length), ' ', link('discoveries', say.addSee)) : null)),
     d.health.some((x) => x.bad) && h('p', { class: 'notice' }, say.repair, ' ', link('settings', say.repairLink)),
     !d.run && !wish.sent && !wish.meant && l && block(say.last, h('p', {}, (l.mode === 'discovery' ? say.lastLook(l.goal ?? say.noGoal, spoken(l.minutes)) : say.lastText(l.goal ?? say.noGoal, spoken(l.minutes), l.tasks.filter((t) => t.state === 'done').length, l.tasks.filter((t) => ['blocked', 'rejected'].includes(t.state)).length)), ' ', link('history', say.history))),
-    !wish.sent && !wish.meant && block(say.soFarHere, h('ul', { class: 'doors' },
-      h('li', {}, link('discoveries', say.discoveries), later('discoveries', (x) => h('span', {}, count(x.list.filter((y) => y.about === 'product').length, say.foundN)))),
-      h('li', {}, link('history', say.history), h('span', {}, count(d.counts.done, say.doneN))),
-      h('li', {}, link('learning', say.learning), h('span', {}, count(d.counts.lessons, say.learnedN))))),
+    !wish.sent && !wish.meant && block(say.soFarHere, h('ul', { class: 'rooms' },
+      h('li', { 'data-room': 'discoveries' }, link('discoveries', say.discoveries), later('discoveries', (x) => count(x.list.filter((y) => y.about === 'product').length, say.foundN))),
+      h('li', { 'data-room': 'history' }, link('history', say.history), count(d.counts.done, say.doneN)),
+      h('li', { 'data-room': 'learning' }, link('learning', say.learning), count(d.counts.lessons, say.learnedN)))),
   ]
 }
 
@@ -262,7 +265,7 @@ const inside = (t) => h('details', { class: 'small', 'data-id': `t-${t.id}` }, h
 function history(d) {
   const done = d.list.filter((t) => t.state === 'done')
   const aside = d.list.filter((t) => ['blocked', 'rejected'].includes(t.state))
-  const change = (t) => h('li', {}, h('p', { class: 'day' }, date(t.at)), h('h2', {}, t.title), t.idea && [h('p', {}, h('b', {}, `${say.wasBefore}: `), t.idea.problem), h('p', {}, h('b', {}, `${say.isNow}: `), t.idea.solution)], (t.came?.is || t.useful) && h('p', {}, t.came?.is ? say.came[t.came.is](t.came.saw) : t.useful.seen ? say.gave(t.useful.text) : say.later(t.useful.text.replace(/^\s*later\W*/i, ''))), pictures(t), inside(t))
+  const change = (t) => h('li', {}, h('p', { class: 'day' }, date(t.at)), h('h2', {}, t.title), t.idea && [h('p', {}, h('b', {}, `${say.wasBefore}: `), t.idea.problem), h('p', {}, h('b', { class: 'new' }, `${say.isNow}: `), t.idea.solution)], (t.came?.is || t.useful) && h('p', {}, t.came?.is ? say.came[t.came.is](t.came.saw) : t.useful.seen ? say.gave(t.useful.text) : say.later(t.useful.text.replace(/^\s*later\W*/i, ''))), pictures(t), inside(t))
   const shown = (n) => h('ol', { class: 'story' }, done.slice(0, n).map(change))
   const holder = h('div', {}, shown(8))
   return [
@@ -380,12 +383,16 @@ const DRAW = { home, discoveries, history, solved, learning, settings }
 
 function shell() {
   document.documentElement.lang = language.now
+  document.documentElement.dataset.room = at.page
   $('skip').textContent = say.skip
   $('project').setAttribute('aria-label', say.project)
   $('language').textContent = language.now === 'tr' ? 'English' : 'Türkçe'
   $('language').setAttribute('lang', language.now === 'tr' ? 'en' : 'tr')
   $('nav').setAttribute('aria-label', say.project)
-  $('nav').replaceChildren(...(at.project ? Object.keys(PAGES).map((id) => h('a', { href: `#${at.project}/${id}`, 'aria-current': id === at.page ? 'page' : null }, say[id])) : []))
+  $('nav').replaceChildren(...(at.project ? Object.keys(PAGES).map((id) => h('a', { href: `#${at.project}/${id}`, 'data-room': id, 'aria-current': id === at.page ? 'page' : null }, say[id])) : []))
+  // On a phone not every tab fits; the open one is always seen.
+  const now = $('nav').querySelector('[aria-current]')
+  if (now) $('nav').scrollLeft = now.offsetLeft - $('nav').offsetLeft - ($('nav').clientWidth - now.offsetWidth) / 2
 }
 const drawing = () => (at.detail ? [h('p', {}, link('settings', `‹ ${say.back}`)), DETAILS[at.detail][2](at.data)] : DRAW[at.page](at.data))
 /** A new drawing keeps what is unfolded, where the reader is, and the field they are in. */
@@ -411,7 +418,7 @@ door.reload = async (quiet = false, same = false) => {
   const before = had(part)
   // What was read a moment ago stands there at once, and is replaced when the new answer differs.
   if (!quiet && before) { at.data = before; at.drawn = JSON.stringify(before); draw(true); quiet = true }
-  if (!quiet) $('content').replaceChildren(h('p', { class: 'loading', role: 'status' }, say.loading))
+  if (!quiet) { const wait = h('p', { class: 'loading', role: 'status' }, say.loading); $('content').replaceChildren(...(at.detail ? [wait] : at.page === 'home' ? [top(wait)] : [title(say[at.page]), wait])) }
   try {
     const { data } = await get(part)
     if (mine !== turn) return
@@ -426,7 +433,7 @@ door.reload = async (quiet = false, same = false) => {
     if (mine !== turn) return
     if (error.status === 401) return closed()
     if (quiet) { $('live').textContent = say.stale; return }
-    $('content').replaceChildren(...title(say.error, error.message).filter(Boolean), typed(say.errorSay, 'node .ai-kit/kit.mjs'))
+    $('content').replaceChildren(title(say.error, error.message), typed(say.errorSay, 'node .ai-kit/kit.mjs'))
   }
 }
 function closed() {
@@ -435,7 +442,7 @@ function closed() {
   at.project = null
   shell()
   $('live').textContent = ''
-  $('content').replaceChildren(h('h1', {}, say.closedTitle), typed(say.closed, '/dashboard'))
+  $('content').replaceChildren(title(say.closedTitle), typed(say.closed, '/dashboard'))
 }
 function follow() {
   if (location.hash.includes('.')) return
