@@ -18,10 +18,11 @@ import { settingOf } from './improve.mjs'
 import { redact } from './integrity.mjs'
 import { QUESTIONS, judged, understanding } from './judgement.mjs'
 import { advise, badSettings, diagnose } from './kit.mjs'
-import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, needsAudit, readState, snapshot } from './lib.mjs'
+import { CONFIG_PATH, DEFAULTS, ROOT, config, git, merge, isTest, needsAudit, readState, snapshot } from './lib.mjs'
 import { clock, describe, lapsed, limitsOf, paused, stepsOf } from './limits.mjs'
 import { confidence, lessons } from './memory.mjs'
 import { worktrees } from './parallel.mjs'
+import { REPAIR } from './quality.mjs'
 import { current, roadmap, states } from './roadmap.mjs'
 import { KIT_SKILLS, installed } from './skills.mjs'
 import { currentBranch, load, readLog, slug, views } from './state.mjs'
@@ -197,6 +198,61 @@ export function tasks(cwd = ROOT) {
     plan: plan ? { goal: plan.goal, steps: plan.steps.map((s) => ({ id: s.id, do: s.do, done: !!s.finished, out: s.work?.state === 'out', after: s.after ?? [], check: s.check ?? s.manual ?? null })) } : null,
   }
 }
+const TESTS = [/^\+.*?\b(?:test|it)(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/, /^\+\s*(?:async\s+)?(def|func|fn) ([Tt]est\w*)/]
+/** The tests that came with changes or were changed by them: {commit: [{name, file, still}]}. still: it is there today. */
+function testsIn(commits, cwd) {
+  const out = new Map()
+  const ids = [...new Set(commits)].filter((x) => /^[0-9a-f]{7,40}$/.test(x))
+  if (!ids.length) return out
+  const now = new Map()
+  const today = (file) => { if (!now.has(file)) try { now.set(file, readFileSync(join(cwd, file), 'utf8')) } catch { now.set(file, '') } return now.get(file) }
+  let id
+  let file
+  // Whatever was thrown away since is left out. Only added lines count, and a name counts once per change.
+  for (const l of git(['log', '--no-walk=unsorted', '--ignore-missing', '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--format=%x00%H', ...ids, '--'], { cwd, allowFail: true }).split('\n')) {
+    if (l[0] === '\0') { id = l.slice(1); file = null; out.set(id, []) } else if (l.startsWith('+++ ')) {
+      file = l.startsWith('+++ b/') && isTest(l.slice(6)) ? l.slice(6) : null
+      if (file) out.get(id).push({ name: null, file, still: today(file) !== '' })
+    } else if (file && l[0] === '+') {
+      const name = TESTS.map((re) => re.exec(l)?.[2]).find(Boolean)
+      if (name && !out.get(id).some((t) => t.name === name)) out.get(id).push({ name, file, still: [`'${name}'`, `"${name}"`, `\`${name}\``, ` ${name}(`].some((t) => today(file).includes(t)) })
+    }
+  }
+  return out
+}
+const REPAIRS = 150
+/** Repairs in the history of this branch that no finished task knows, newest first. */
+function repairsOf(mine, cwd) {
+  const text = git(['log', '--no-merges', '-1000', '--format=%x00%H%x1f%cI%x1f%s%x1f%b%x1f', '--name-only'], { cwd, allowFail: true })
+  return text.split('\0').filter(Boolean).map((x) => { const [id, at, subject, body, files] = x.split('\x1f'); return { id, at, subject, body, files: files.split('\n').filter(Boolean) } })
+    .filter((x) => REPAIR.test(x.subject) && !mine.has(x.id.slice(0, 8)))
+}
+/**
+ * What was solved, newest first, and what shows it: finished tasks, and repairs in the history. level: shown (it failed
+ * before and works now, was measured, or proved itself in use), tested (a test or the checks speak for it), none.
+ * Nothing is concluded from the words of whoever built it.
+ */
+export function solved(cwd = ROOT) {
+  const { list } = tasks(cwd)
+  const raw = new Map(lastOf(readLog('attempts', cwd)).map((a) => [a.id, a]))
+  const done = list.filter((t) => t.state === 'done')
+  const commitsOf = (t) => (raw.get(t.id).commits ?? []).map(String)
+  const repairs = repairsOf(new Set(done.flatMap(commitsOf).map((x) => x.slice(0, 8))), cwd)
+  const tests = testsIn([...done.flatMap(commitsOf), ...repairs.slice(0, REPAIRS).map((x) => x.id)], cwd)
+  const none = { was: null, now: null, criteria: [], red: false, checked: null, measured: null, came: null, useful: null, pictures: [] }
+  const entry = (x) => {
+    const found = x.commits.flatMap((k) => tests.get(k) ?? [])
+    const named = found.filter((t) => t.name)
+    const shown = x.red || x.measured?.gain || ['yes', 'partly'].includes(x.came?.is) || x.useful?.seen || x.criteria.some((k) => k.result === 'proved')
+    return { ...x, commits: x.commits.map((k) => k.slice(0, 8)), tests: named.slice(0, 12), moreTests: Math.max(0, named.length - 12), testFiles: [...new Set(found.map((t) => t.file))].slice(0, 8), level: shown ? 'shown' : found.length || ['passed', 'quick'].includes(x.checked) ? 'tested' : 'none' }
+  }
+  const told = (body) => body.split(/\n\s*\n/).map((t) => t.replace(/\s+/g, ' ').trim()).find((t) => t && !/^[\w-]+: /.test(t)) ?? null
+  const all = [
+    ...done.map((t) => { const a = raw.get(t.id); return entry({ ...none, id: t.id, from: 'task', title: t.title, at: t.at, was: t.idea?.problem ?? null, now: t.idea?.solution ?? t.tries.at(-1)?.did ?? null, files: t.files, commits: commitsOf(t), criteria: a.criteria ?? [], red: !!a.red, checked: t.checked, measured: t.measured, came: t.came, useful: t.useful, pictures: t.pictures }) }),
+    ...repairs.slice(0, REPAIRS).map((x) => entry({ ...none, id: x.id.slice(0, 8), from: 'history', title: x.subject.replace(/^\w+(\([^)]*\))?!?:\s*/, '').replace(/^./, (c) => c.toUpperCase()), at: x.at, was: told(x.body), files: x.files.filter((p) => !isTest(p)).slice(0, 8), commits: [x.id] })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return { list: all, older: Math.max(0, repairs.length - REPAIRS), counts: Object.fromEntries(['shown', 'tested', 'none'].map((k) => [k, all.filter((x) => x.level === k).length])) }
+}
 export function agents(cwd = ROOT, c = config()) {
   const plan = load(`plans/${slug(currentBranch(cwd))}`, null, cwd)
   const pieces = readLog('pieces', cwd)
@@ -327,7 +383,7 @@ export function settings(cwd = ROOT) {
 }
 
 /** Every part the page can ask for. */
-export const SECTIONS = { now, discoveries, spec, tasks, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities, evolution: evolutionOf }
+export const SECTIONS = { now, discoveries, spec, tasks, solved, agents, project, memory, debt, improvement, experiments, skills, analytics, settings, capabilities, evolution: evolutionOf }
 export function section(name, cwd = ROOT, id = undefined) {
   if (!Object.hasOwn(SECTIONS, name)) throw new Error(`there is no part "${name}": ${Object.keys(SECTIONS).join(', ')}`)
   // Damaged settings must not take the page away: it is the place where one sees that they are damaged.

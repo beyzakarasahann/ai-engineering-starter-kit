@@ -33,7 +33,7 @@ const ORDERS = [
   ['remember', first('never|always|remember|from now on|ask me less'), W('from now on|bundan sonra|bundan böyle|her zaman|asla|(?:daha )?az soru sor\\p{L}*|(?:hatırla|unutma)')],
   ['undo', first('undo|revert|roll back|take (?:it|that|this) back'), last('geri al\\p{L}*')],
   ['continue', first('continue|go on|carry on|keep (?:going|on)|resume|proceed'), W('devam(?: et\\p{L}*| edelim)?|kald[ıi]ğ[ıi]\\p{L}* yerden')],
-  ['finish', first('finish|commit|make (?:it|this|that) public|wrap up|complete|merge|deploy|publish|release|ship|push|open (?:a |the )?(?:pull request|pr)|go live'), last('bitir\\p{L}*|commit(?:le| at| et)\\p{L}*|herkese aç\\p{L}*(?: (?:yap|gönder|paylaş)\\p{L}*)?|main\'?e at\\p{L}*|tamamla\\p{L}*|birleştir\\p{L}*|yayınla\\p{L}*|yayına al\\p{L}*|gönder\\p{L}*')],
+  ['finish', first('finish|commit|make (?:it|this|that) public|wrap up|complete|merge|deploy|publish|release|ship|push|open (?:a |the )?(?:pull request|pr)|go live'), last('bitir\\p{L}*|commit(?:le| at| et)\\p{L}*|herkese aç\\p{L}*(?: (?:yap|gönder|paylaş)\\p{L}*)?|main\'?e at\\p{L}*|tamamla\\p{L}*|birleştir\\p{L}*|yayı[nm]la\\p{L}*|yayına al\\p{L}*|gönder\\p{L}*')],
   ['remove', first('delete|remove|drop|wipe'), last('sil(?:in|elim)?|kaldır(?:ın|alım)?')],
   ['plan', first('plan|make a plan|roadmap'), last('planla\\p{L}*|plan yap\\p{L}*')],
   ['simplify', first('simplify|clean ?up|tidy|refactor'), last('sadeleştir\\p{L}*|basitleştir\\p{L}*|temizle\\p{L}*')],
@@ -64,7 +64,7 @@ const BEGIN = /^(?:start|begin|run)(?: (?:it|now|that|the \p{L}+(?: \p{L}+)?))?$
 /** What needs the owner's own word, and what it is called. */
 const HEAVY = {
   push: ["push|open (?:a |the )?(?:pull request|pr)", "push(?:la| et| yap)\\p{L}*"], merge: ["merge|commit (?:\\p{L}+ ){0,3}(?:in)?to (?:the )?main", "birleştir\\p{L}*|merge et\\p{L}*|main'?e (?:at|al|geçir)\\p{L}*"],
-  publish: ["publish|deploy|release|ship|go live|make (?:it|this|that) public", "yayınla\\p{L}*|yayına al\\p{L}*|canlıya al\\p{L}*|herkese aç\\p{L}*(?: (?:yap|gönder|paylaş)\\p{L}*)?"], delete: ["delete|remove|wipe|drop", "sil(?!me)\\p{L}*|kaldır\\p{L}*"],
+  publish: ["publish|deploy|release|ship|go live|make (?:it|this|that) public", "yayı[nm]la\\p{L}*|yayına al\\p{L}*|canlıya al\\p{L}*|herkese aç\\p{L}*(?: (?:yap|gönder|paylaş)\\p{L}*)?"], delete: ["delete|remove|wipe|drop", "sil(?!me)\\p{L}*|kaldır\\p{L}*"],
   send: ["send|mail", "gönder\\p{L}*"], pay: ["pay|buy|purchase", "satın al\\p{L}*|öde\\p{L}*"],
 }
 const anyOf = (name) => `${HEAVY[name].join('|')}${{ push: '|pull requests?|pr', publish: '|production' }[name] ?? ''}`
@@ -85,7 +85,7 @@ const TR_OBJECT = { merge: '(?:bunu|şunu|onu|bunları|hepsini|her şeyi|branch(
 /** Only as the order itself: "merge it" names it, "finish the merge dialog" speaks of it. English orders begin with the verb, Turkish ones end with it. */
 const NAMED = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`(?:^|[.,;]\\s+|(?<!\\p{L})(?:and|then)\\s+)(?:${plain(en)})(?!\\p{L})(?=\\s*(?:${plain(['push', 'merge', 'publish'].includes(name) ? HANDED : LOOSE)}|(?:${GIVEN[name]})(?!\\p{L})))|${TR_OBJECT[name] ? `(?:^|(?<!\\p{L})${plain(TR_OBJECT[name])}\\s+(?:\\p{L}+\\s+)?)` : '(?<!\\p{L})'}(?:${plain(tr)})(?=${plain(POLITE)}\\s*(?:[.,;!?]|$|(?:ve|sonra)\\s))|(?<!\\p{L})main'?e at(?!\\p{L})${name === 'merge' ? '' : '(?!)'}`, 'iu')]))
 const VERB = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`^(?:${plain(en)})(?!\\p{L})|(?<!\\p{L})(?:${plain(tr)})$`, 'iu')]))
-const NEGATED = { push: 'push(?:lama\\p{L}*| yapma\\p{L}*| etme\\p{L}*)', merge: 'birleştirme(?:yin|den)?', publish: 'yayınlama(?:yın|dan)?|yayına alma(?:yın|dan)?', delete: 'silme(?:yin|den)|kaldırma(?:yın|dan)', send: 'gönderme(?:yin|den)?', pay: 'ödeme(?:yin|den)' }
+const NEGATED = { push: 'push(?:lama\\p{L}*| yapma\\p{L}*| etme\\p{L}*)', merge: 'birleştirme(?:yin|den)?', publish: 'yayı[nm]lama(?:yın|dan)?|yayına alma(?:yın|dan)?', delete: 'silme(?:yin|den)|kaldırma(?:yın|dan)', send: 'gönderme(?:yin|den)?', pay: 'ödeme(?:yin|den)' }
 const THING = /(?<!\p{L})(?:it|that|this|them|these|bunu|sunu|onu|bunlar\p{L}*|su|bu)(?!\p{L})/iu
 const EMPTY = new Set('please lütfen just now şimdi thing things idea ideas fikir fikri first ilk ilkini one ones what whatever make made got get getting have has had can could would will want like need too very much more çok daha biraz bir işi işine iş şey şeyi project proje projeyi work working çalış them these those there here its our your you burada orada bunu şunu onu bunları also ayrıca then sonra ama fakat but still again tekrar yine yap yapalım done doing'.split(' ').map(plain))
 

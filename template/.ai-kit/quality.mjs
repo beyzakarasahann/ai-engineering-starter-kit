@@ -9,7 +9,7 @@ import { SOURCE } from './hygiene.mjs'
 import { cli, load, options, readLog, save, today } from './state.mjs'
 
 const DAYS = 180
-const REPAIR = /^(fix|hotfix|revert|bug)\b|\b(bug|regression|hotfix)\b/i
+export const REPAIR = /^(fix|hotfix|revert|bug)\b|\b(bug|regression|hotfix)\b/i
 const BRANCH = /\b(if|elif|for|while|case|when|catch|except|match)\b|&&|\|\||\?\s/g
 
 /** [{repair, subject, files}] of the last months, newest first. Large commits are moves, not work. */
