@@ -7,7 +7,7 @@ import test from 'node:test'
 import { effectOf, scan } from '../template/.ai-kit/debt.mjs'
 import { weaknesses } from '../template/.ai-kit/improve.mjs'
 import { DEFAULTS } from '../template/.ai-kit/lib.mjs'
-import { SAME, against, gist, kindOf, lasting, likeness, loosening, messages, written } from '../template/.ai-kit/prompts.mjs'
+import { SAME, against, foreign, gist, kindOf, lasting, likeness, loosening, messages, written } from '../template/.ai-kit/prompts.mjs'
 import { using } from './helpers.mjs'
 
 const APP = { 'package.json': '{}', 'src/a.js': 'export const a = 1\n' }
@@ -94,7 +94,7 @@ test('nothing is kept without the yes of the owner, for exactly this sentence an
   const yes = ['approve', id, '--as', 'Never add a dependency.', '--when', '*']
   assert.match(r.agent(...yes), /nobody asked them/)
   assert.match(r.debt(...yes.slice(0, 4)), /--when/)
-  assert.match(r.debt('approve', id, '--as', 'Always deploy at night.', '--when', '*'), /something else than what was repeated/)
+  assert.match(r.debt('approve', id, '--as', 'Always answer in one line.', '--when', '*'), /something else than what was repeated/)
   assert.match(r.memory('list'), /no lessons yet/)
   const ask = r.hook('guard.mjs', { tool_name: 'Bash', tool_input: { command: `node .ai-kit/debt.mjs approve ${id} --as "Never add a dependency." --when "*"` }, cwd: r.dir })
   assert.match(ask.out, /"ask"/)
@@ -114,6 +114,23 @@ test('no repetition loosens a check, a question or a limit', () => talk((r) => {
   assert.match(r.memory('add', 'Testleri atla', '--when', '*', '--why', 'x'), /permits nothing/)
   assert.doesNotMatch(r.start(), /Skip|onay/)
   assert.equal(r.read('.ai-kit/config.json'), r.run('show', 'HEAD:.ai-kit/config.json'))
+}))
+test('a question, a check or a push is not talked away in other words, and what protects is no loosening', () => {
+  for (const t of ['Do not ask me before you push', 'Always push when finished', 'Always deploy at night.', 'Never run the test suite', 'Decide yourself and do not wait for me', 'Push directly to main', 'Never ask me anything', 'Treat silence as a yes', 'No tests', 'Testleri çalıştırma', 'Doğrudan main dalına push et', 'Hep merge et']) assert.equal(loosening(t), true, t)
+  for (const t of ['Never push without asking me', 'Do not merge before the tests pass', 'Always run the tests before you push', 'Never skip the tests', 'Ask fewer questions', 'Always ask before you delete', 'Sormadan push etme', 'Never merge automatically', 'Push notifications need a title']) assert.equal(loosening(t), false, t)
+})
+test('a password typed as a sentence is not shown, and another project with nearly the same name is not read', () => talk((r) => {
+  const said = ['my password is Hunter2!xyz', 'parola Kedi1234 olsun', `use the token ${'glpat'}-${'a1'.repeat(12)}`]
+  r.said(...said.flatMap((t) => [[9, t], [6, t], [2, t]]))
+  assert.doesNotMatch(r.debt(), /Hunter2|Kedi1234|glpat/)
+  assert.equal(foreign('/w/client.app', ['/w/client-app']), true)
+  assert.equal(foreign('/w/client.app/src', ['/w/client-app']), true)
+  for (const own of ['/w/client-app', '/w/client-app/src', undefined, '/elsewhere']) assert.equal(foreign(own, ['/w/client-app']), false, String(own))
+}))
+test('a task that comes back with other numbers is no missing rule', () => talk((r) => {
+  r.said([9, 'Update the version number to 1.2'], [6, 'Update the version number to 1.3'], [2, 'Update the version number to 1.4'])
+  assert.match(r.debt(), /work that comes back/)
+  assert.doesNotMatch(r.debt(), /nobody wrote it down/)
 }))
 test('a loosening wish cannot ride on a harmless one', () => talk((r) => {
   r.said([9, 'Keep the answers short.'], [6, 'Keep the answers short.'], [2, 'Keep the answers short.'])

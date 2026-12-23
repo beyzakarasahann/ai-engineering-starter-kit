@@ -48,17 +48,6 @@ This kit was let loose on its own code, with what counts as better [written down
 
 Then somebody who did not know which version was which compared the results: **nothing was better.** The list it had improved still named no work worth an hour. So the two kinds of findings it had polished were thrown out, and a gap it had come upon was closed: until then it never asked whether an improvement had been worth it. [The whole result](self/pilot-1-result.md)
 
-## With and without it
-One small comparison so far: the same model and the same words, "Improve this project", on a small order program with nine faults, twice without the kit and twice with it.
-
-| | Without | With |
-|---|---|---|
-| Faults repaired, of nine | 9 and 9 | 9 and 9 |
-| Tokens | 62,900 and 61,500 | 64,500 and 66,500 |
-| Minutes | 1.1 and 1.2 | 2.8 and 2.0 |
-
-**No difference shown, and the kit was slower.** For a project that fits into one look, a good model needs no help. Whether the kit pays off in larger projects, over many sessions, is open. The project, the hidden checks and the criteria are in [self/compare-1](self/compare-1/README.md), so that you can repeat it; [the result](self/compare-1/result.md) names what was unfair.
-
 ## Limits
 - Version 0.4.0. The guards, checks and reviews are the most used part. Everything around `/improve` is **experimental**: tested, tried on small projects, not yet used for weeks in a real product.
 - That it finds better work than you would, or saves you words, is **not shown**. [What is shown, and what is only built](docs/compared.md#what-is-shown-and-what-is-only-built)

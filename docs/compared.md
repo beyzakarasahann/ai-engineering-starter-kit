@@ -9,7 +9,7 @@ Four projects with a near aim, read on 23 December 2026 on their own pages: [Com
 | What a script enforces | not said; the skills are instructions | not said; the skills are instructions | the end of a session is held back | optional gates and workflows | dangerous commands, limits of a run, checks before "done", review tied to the exact content |
 | Remembers | in files of the repository | not said | within a run | in files of the repository | in `.git`, on this computer, with a reason and a proof for each record |
 | Asks weeks later whether it was worth it | not said | not said | not said | not said | yes, and the answer moves later proposals |
-| Compared with plain use in public | not said | not said | not said | not said | once, small: no difference shown |
+| Compared with plain use in public | not said | not said | not said | not said | no |
 | Agents | 14 hosts | 15 and more | Claude Code | many | Claude Code only |
 | Licence | MIT | MIT | not said on the page | MIT | none yet: [README](../README.md#limits) |
 
@@ -22,6 +22,6 @@ If you know what you want and like to work it out in a talk, Superpowers or Comp
 | Stops dangerous commands, holds back unchecked work | tests in which each gate refuses something; `node .ai-kit/kit.mjs` asks the real hooks |
 | Works alone within its limits | one run of 30 minutes on its own code, two small ones on a trial project |
 | Finds what is worth doing | **not shown**: in [pilot 1](../self/pilot-1-result.md) a reader found nothing worth an hour in its list. The list was changed since, and not judged again |
-| Better results than Claude Code alone | **not shown**: in a [small comparison](../self/compare-1/result.md) both repaired all nine faults, and the kit took about twice the time |
+| Better results than Claude Code alone | **not shown**: no comparison in real use exists |
 | Learns from outcomes | that answers are asked for and move the order: tests. That choices get better: **not shown** |
 | Less to say for the owner | **not shown**: it counts repeated instructions, and nobody has used it for weeks yet |

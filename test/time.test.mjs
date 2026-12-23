@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { utimesSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { brake, ineligible } from '../template/.ai-kit/autopilot.mjs'
 import { judgeCommand } from '../template/.ai-kit/hooks/guard.mjs'
 import { carryOn } from '../template/.ai-kit/hooks/session.mjs'
 import { DEFAULTS, merge } from '../template/.ai-kit/lib.mjs'
-import { clock, lapsed, limitsOf, overdue, step } from '../template/.ai-kit/limits.mjs'
+import { clock, lapsed, limitsOf, overdue, step, worked } from '../template/.ai-kit/limits.mjs'
 import { expected, focusOf, minutesIn, wish } from '../template/.ai-kit/time.mjs'
 import { using } from './helpers.mjs'
 
@@ -22,7 +22,21 @@ test('a wish in plain words becomes a duration, a goal and a side', () => {
   assert.deepEqual(wish('Improve your own engineering effectiveness for 4 hours.'), { minutes: 240, goal: 'Improve your own engineering effectiveness', focus: 'self' })
   assert.deepEqual(wish('Arayüzü 3 saat boyunca geliştir'), { minutes: 180, goal: 'Arayüzü geliştir', focus: 'experience' })
   for (const [text, n] of [['5h', 300], ['90 minutes', 90], ['1 hour 30 minutes', 90], ['half an hour', 30], ['1.5 hours', 90], ['iki saat', 120], ['3 tasks', null], ['make 5 hmm', null], ['', null]]) assert.equal(minutesIn(text), n, text)
+  for (const [text, n] of [['two and a half hours', 150], ['an hour and a half', 90], ['iki buçuk saat', 150], ['iki bucuk saat', 150], ['1h30', 90], ['1h30m', 90], ['uc saat', 180], ['yarim saat', 30], ['İki saat', 120], ['ten hours', 600], ['yedi saat', 420], ['2 saat 15 dakika', 135]]) assert.equal(minutesIn(text), n, text)
   assert.equal(focusOf('fix what is broken'), null)
+})
+test('a time the wish speaks of is not how long to work, and two durations are refused', () => {
+  assert.deepEqual(wish('make the export faster than 5 minutes, 2h'), { minutes: 120, goal: 'make the export faster than 5 minutes', focus: 'performance' })
+  assert.equal(wish('the 24h view is broken, 2h').minutes, 120)
+  assert.equal(minutesIn('fix the 2 hour delay in the work queue'), null)
+  assert.deepEqual(wish('improve the checkout for two and a half hours'), { minutes: 150, goal: 'improve the checkout', focus: null })
+  assert.throws(() => wish('improve the checkout for 3 hours for 1 hour'), /two durations are named \(180 and 60/)
+  assert.throws(() => limitsOf(A, { say: 'the export 3h, the import 1h' }), /--for 2h/)
+  assert.equal(limitsOf(A, { say: 'the export 3h, the import 1h', for: '2h' }).maxMinutes, 120, 'the answer to that is heard')
+})
+test('to work by itself is not to work on itself', () => {
+  for (const text of ['work by yourself on the checkout', 'on your own', 'kendi kendine çalış, ödeme sayfasını iyileştir', 'kendin çalış', 'kendine güven']) assert.notEqual(focusOf(text), 'self', text)
+  for (const text of ['improve yourself', 'your own way of working', 'kendini geliştir', 'kendi çalışma biçimini iyileştir']) assert.equal(focusOf(text), 'self', text)
 })
 test('a duration may go beyond the usual time, never beyond what the owner allows, and the question names it', () => {
   const l = limitsOf(A, { say: 'Improve this project for 3 hours' })
@@ -136,4 +150,28 @@ test('"3h" alone is enough, and an update leaves one entry, not two', () => usin
   assert.equal(r.read('.claude/skills/autopilot/SKILL.md'), null)
   r.merged()
   assert.match(r.node('.ai-kit/autopilot.mjs', ['start', '--say', '3h', '--mode', 'discovery']).out, /^started/)
+}))
+test('a long command is work, a closed computer is not', () => using(CODE, (r) => {
+  install(r, {})
+  const now = Date.now()
+  const at = (m) => new Date(now - m * MIN)
+  const steps = join(r.dir, '.git/ai-kit-learning/autopilot-steps')
+  mkdirSync(dirname(steps), { recursive: true })
+  const run = { started: at(60).toISOString(), pauses: [] }
+  writeFileSync(steps, '.')
+  utimesSync(steps, at(60), at(60))
+  assert.ok(clock(run, { now, cwd: r.dir }).active <= 16, 'nobody worked')
+  worked(r.dir)
+  step(r.dir, now)
+  assert.ok(clock(run, { now, cwd: r.dir }).active >= 59, 'the command ran all the time')
+}))
+test('the page does not let a finished run grow older', () => using(CODE, (r) => {
+  const pilot = install(r, {})
+  pilot('start', '--say', 'Improve this project for 2 hours')
+  pilot('report')
+  const last = JSON.parse(r.read('.git/ai-kit-learning/autopilot-last.json'))
+  assert.equal(last.minutes, 0)
+  const { minutes, ...old } = last
+  r.write('.git/ai-kit-learning/autopilot-last.json', { ...old, started: ago(72 * 60), ended: ago(71 * 60) })
+  assert.equal(JSON.parse(r.node('.ai-kit/dashboard.mjs', ['data', 'now']).stdout).data.last.minutes, 60)
 }))

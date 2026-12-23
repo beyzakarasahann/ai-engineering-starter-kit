@@ -27,7 +27,8 @@ function later(part, draw) {
 
 const wish = { meant: null, goal: '', minutes: 60, far: null, folder: '', part: false, agreed: false, sent: false }
 function sentence(d) {
-  const goal = (wish.goal.trim() || say.askEmpty).replace(/[\s.]+$/, '').replace(/\s+/g, ' ')
+  // The time is chosen below. One typed at the end of the sentence would be a second one.
+  const goal = (wish.goal.trim().replace(/[\s,]*(?:for\s+)?(?:\d+(?:[.,]\d+)?|an?|half an|one|two|three|bir|iki|üç|yarım)\s*(?:h|hours?|min(?:ute)?s?|saat|dakika|dk)[\s.]*$/i, '') || say.askEmpty).replace(/[\s.]+$/, '').replace(/\s+/g, ' ')
   const m = wish.minutes
   const long = language.now === 'tr' ? `, ${m % 60 ? `${m} dakika` : `${m / 60} saat`}` : ` for ${m % 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}`
   const limits = [wish.far !== d.start.mode && `mode ${wish.far}`, wish.part && wish.folder.trim() && `only in ${wish.folder.trim().replace(/\/+(\*\*)?$/, '')}/**`].filter(Boolean)

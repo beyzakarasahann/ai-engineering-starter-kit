@@ -10,6 +10,7 @@ import { ROOT, changedFiles, config, git, isGate, isMain, isPrivate, isTest, mer
 export const SECRETS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key'], [/\bAKIA[0-9A-Z]{16}\b/, 'AWS key'], [/\bAIza[0-9A-Za-z_-]{35}\b/, 'Google API key'],
   [/\bsk-(ant-|proj-)?[A-Za-z0-9_-]{32,}\b/, 'LLM API key'], [/\bgh[pousr]_[A-Za-z0-9]{36,}\b/, 'GitHub token'],
+  [/\bglpat-[\w-]{20,}/, 'GitLab token'], [/\bnpm_[A-Za-z0-9]{36}\b/, 'npm token'], [/\bxox[abeoprs]-[\w-]{10,}/, 'Slack token'],
 ]
 const SKIPS = /\b(it|test|describe)\.(skip|only|todo|fixme)\b|\bxfail\b|\bskipif\b|pytest\.skip\(|mark\.skip\b|\btest\.fixme\(/
 const SUPPRESSIONS = /#\s*noqa|#\s*type:\s*ignore|#\s*nosec|eslint-disable|@ts-(ignore|nocheck|expect-error)|pragma:\s*no cover/

@@ -3,21 +3,46 @@
 // a wish is turned into options, and those are held against the owner's settings like any others.
 import { median } from './compare.mjs'
 
-const NUMBER = { half: 0.5, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, bir: 1, iki: 2, üç: 3, dört: 4, beş: 5, altı: 6, yarım: 0.5 }
-const AMOUNT = `\\d+(?:[.,]\\d+)?|half an?|${Object.keys(NUMBER).join('|')}`
-const PIECE = new RegExp(`(?<![\\p{L}\\d])(${AMOUNT})\\s*-?\\s*(hours?|hrs?|h|saat(?:liğine|lik)?|minutes?|mins?|min|m|dakika(?:lığına|lık)?|dk)(?![\\p{L}\\d])`, 'giu')
-/** Minutes in a text, or null: "5h", "1 hour 30 minutes", "half an hour", "3 saat". */
-export function minutesIn(text) {
-  let sum = null
-  for (const [, n, unit] of String(text ?? '').matchAll(PIECE)) {
-    const amount = /^\d/.test(n) ? Number(n.replace(',', '.')) : NUMBER[n.toLowerCase().split(' ')[0]]
-    sum = (sum ?? 0) + amount * (/^(h|s)/i.test(unit) ? 60 : 1)
+const NUMBER = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10 }
+/** Turkish is often typed without its own letters. Letter for letter, so that places in the text stay the same. */
+const LETTERS = { ı: 'i', İ: 'i', ş: 's', Ş: 's', ğ: 'g', Ğ: 'g', ü: 'u', Ü: 'u', ö: 'o', Ö: 'o', ç: 'c', Ç: 'c' }
+const folded = (text) => String(text ?? '').replace(/[ıİşŞğĞüÜöÖçÇ]/g, (x) => LETTERS[x]).toLowerCase()
+const HOUR = '(?:hours?|hrs?|h|saat(?:ligine|lik)?)'
+const MINUTE = '(?:minutes?|mins?|min|m|dakika(?:ligina|lik)?|dk)'
+const COUNT = `(?:\\d+(?:[.,]\\d+)?|${Object.keys(NUMBER).join('|')})`
+const HALF = '(?:half an?|yarim)'
+const PIECE = `(?:\\d+h\\d+(?:m(?:in)?)?|${COUNT}\\s+(?:and\\s+a\\s+half|bucuk)\\s+${HOUR}|\\d+\\s+1/2\\s+${HOUR}|${COUNT}\\s*-?\\s*${HOUR}\\s+and\\s+a\\s+half|${HALF}\\s+${HOUR}|${COUNT}\\s*-?\\s*(?:${HOUR}|${MINUTE}))`
+const EDGE = ['(?<![\\p{L}\\d.,])', '(?![\\p{L}\\d])']
+const SPAN = new RegExp(`${EDGE[0]}${PIECE}(?:\\s*(?:and|ve)?\\s*${EDGE[0]}${PIECE})*${EDGE[1]}`, 'giu')
+/** "faster than 5 minutes", "the 24h view": a time the text speaks of, and not how long to work. */
+const ABOUT = /(?:^|\s)(?:than|the|this|that|under|below|over|every|each|last|past|per|after|older)\s+$/
+const count = (n) => (/^\d/.test(n) ? Number(n.replace(',', '.')) : NUMBER[n])
+function amount(span) {
+  let sum = 0
+  for (const [p] of span.matchAll(new RegExp(`${EDGE[0]}${PIECE}${EDGE[1]}`, 'giu'))) {
+    const short = /^(\d+)h(\d+)/.exec(p)
+    if (short) { sum += Number(short[1]) * 60 + Number(short[2]); continue }
+    const half = new RegExp(`^${HALF}\\s`).test(p) ? 0.5 : count(new RegExp(`^${COUNT}`).exec(p)[0]) + (/\bhalf\b|\bbucuk\b|1\/2/.test(p) ? 0.5 : 0)
+    sum += half * (new RegExp(`${HOUR}(?:\\s+and\\s+a\\s+half)?$`).test(p) ? 60 : 1)
   }
-  return sum === null ? null : Math.round(sum)
+  return Math.round(sum)
+}
+/** The places of a text that say how long to work: [{at, end, minutes}]. One marked by "for" or "boyunca" beats the others. */
+function times(text) {
+  const t = folded(text)
+  const all = [...t.matchAll(SPAN)].map((m) => ({ at: m.index, end: m.index + m[0].length, minutes: amount(m[0]), marked: /(?:^|\s)(?:for|within|in|during)(?:\s+the\s+next)?\s+$/.test(t.slice(0, m.index)) || /^\s+boyunca/.test(t.slice(m.index + m[0].length)), about: ABOUT.test(t.slice(0, m.index)) }))
+  const real = all.filter((x) => !x.about)
+  return real.some((x) => x.marked) ? real.filter((x) => x.marked) : real
+}
+/** Minutes in a text, or null: "5h", "1h30", "two and a half hours", "iki buçuk saat". Two different ones are no answer: they are refused. */
+export function minutesIn(text) {
+  const found = [...new Set(times(text).map((x) => x.minutes))]
+  if (found.length > 1) throw new Error(`two durations are named (${found.join(' and ')} minutes): say one, or give it as --for 2h`)
+  return found[0] ?? null
 }
 /** What a wish is mainly about. sides: of perspectives.mjs, where the look begins and what goes first; nothing is left out for it. */
 export const FOCUS = {
-  self: { words: /\b(your(self| own)|own (engineering|effectiveness|way)|way of working|starter kit|ai-kit)\b|kendi(ni|n|ne)|çalışma biçimi/i, sides: [] },
+  self: { words: /\b(improve|develop|optimi[sz]e|better) yourself\b|\b(your|its) own (engineering|effectiveness|way|skills?|judge?ment|reasoning|work(ing|flows?)?|abilities|capabilities|code)\b|\bway of working\b|\bstarter kit\b|\bai-kit\b|(?<!\p{L})kendini (\p{L}+ )?(geliştir|iyileştir)|(?<!\p{L})kendi (çalışma(?!\s*,|\s*$)|beceri|kod|yöntem)|çalışma biçimi/iu, sides: [] },
   experience: { words: /\b(ui|ux|interface|design|screens?|look and feel|layout|usability|accessib\w*|visual\w*)\b|arayüz|tasarım|ekran/i, sides: ['experience'] },
   features: { words: /\b(features?|capabilit\w+|innovat\w+|new functions?)\b|özellik|yenilik/i, sides: ['product', 'innovation'] },
   performance: { words: /\b(performance|faster|speed\w*|slow\w*|latency)\b|\bhız|yavaş/i, sides: ['performance'] },
@@ -26,9 +51,11 @@ export const FOCUS = {
 }
 export const focusOf = (text) => Object.keys(FOCUS).find((k) => FOCUS[k].words.test(text ?? '')) ?? null
 /** "Improve this project for 5 hours." -> {minutes: 300, goal: "Improve this project"} */
-export function wish(text) {
-  const minutes = minutesIn(text)
-  const goal = String(text ?? '').replace(new RegExp(`\\s*\\b(for|within|in|during)?\\s*(the next)?\\s*${PIECE.source}(\\s*(and|ve)?\\s*${PIECE.source})?(\\s*boyunca)?`, 'giu'), ' ').replace(/\s+([.,;])/g, '$1').replace(/\s+/g, ' ').replace(/[\s.,;]+$/, '').trim()
+export function wish(text, given) {
+  const minutes = given === undefined ? minutesIn(text) : null
+  let rest = String(text ?? '')
+  for (const x of times(rest).reverse()) rest = `${rest.slice(0, x.at).replace(/\s*\b(for|within|in|during)?\s*(the next)?\s*$/i, '')} ${rest.slice(x.end).replace(/^\s*boyunca/i, '')}`
+  const goal = rest.replace(/\s+([.,;])/g, '$1').replace(/\s+/g, ' ').replace(/[\s.,;]+$/, '').trim()
   return { minutes, goal: goal || null, focus: focusOf(goal) }
 }
 

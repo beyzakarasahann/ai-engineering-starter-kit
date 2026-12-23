@@ -299,7 +299,7 @@ A reader who had not built it rejected the first version: five serious findings 
 | Part | Enforced | Instruction | In use | Not verified |
 |---|---|---|---|---|
 | 18 A run of some hours | one yes with every number, time without pauses, only tasks that fit, a share for the closing, putting aside what needs the owner | going on until STOP, looking again, `--needs` | tests only, minutes and not hours | one night in a real product; how often a permission prompt of Claude Code stops it |
-| 18 Without a window | - | `claude -p "/autopilot"` | never | everything about it |
+| 18 Without a window | - | `claude -p "/improve 1h"` | never | everything about it |
 | 19 Judging ideas | the demands of the table in the README | honest ratings, real alternatives | tests only | whether better ideas come out |
 | 19 Task texts | what is known is in them, `--missing`, `--useful` | using them | tests only | whether fewer tasks fail first |
 | 20 The page, rebuilt for beginners in two languages | only this computer, a key, a ticket that works once; it can hold work back (pause, stop, no, not now) and nothing else; no secrets in what it is told; both languages complete, no technical words on the simple pages | - | looked at in Chrome at 375 and 1280 pixels, light and dark, with invented and with empty records | other browsers, Windows, Linux; a screen reader; whether somebody understands it who did not build it |
@@ -310,7 +310,7 @@ A reader who had not built it rejected the first version: five serious findings 
 | Part | Enforced | Instruction | In use | Not verified |
 |---|---|---|---|---|
 | What a sentence is taken for | - | using it for short or unclear ones; the conversation comes first | tried on eleven real sentences of an owner: about two right at first, ten after a repair that was made for them | sentences nobody here has seen |
-| What was not allowed | in its own answer: a mention, a guess or a lesson never counts as a yes | keeping to it; guard and checks stay | tests only | other wordings of a prohibition |
+| What was not allowed | in its own answer: a mention, a guess or a lesson never counts as a yes | keeping to it; guard and checks stay | tests only | words nobody thought of, in both directions |
 | Learning from corrections | only what the guard heard the owner say changes an answer | writing the correction down | tests only | whether mistakes get fewer |
 | Numbers | "not known yet" instead of zero | judging with `was` | none: no finished work is recorded here yet | whether owners need fewer messages |
 
@@ -336,9 +336,23 @@ Discovery and value were made better by taking away: no second engine, no portfo
 |---|---|---|---|---|
 | 21 Discovery | what is reproduced, observed, supported, inferred or a bet is told apart by the evidence, not by whoever had the idea; findings that name no action are gone | the questions of each side; one cause behind several places | pilot 1: the list was worth nothing to a reader, and was changed afterwards | whether it is worth something now |
 | 22 Value | `worth`: asked after two weeks; an answer needs what was seen, a "no" what was misjudged; it moves the order slowly and no limit | finding out before asking the owner | tests, and the page with invented records | that anybody answers; that choices get better |
-| 23 First minute | - | - | the README rewritten, the rest in `docs/`; comparison 1 with no difference; four tools read, none tried | somebody new who installs it by the README alone |
+| 23 First minute | - | - | the README rewritten, the rest in `docs/`; four tools read, none tried | somebody new who installs it by the README alone |
 
-Left out on purpose: a score of its own for a set of ideas (the order and "goes first" do that), research on competitors by itself (only with `discovery.web`), and more ways of thinking. Open: a comparison that a good model does not solve at a glance; a licence, which the owner chooses.
+Left out on purpose: a score of its own for a set of ideas (the order and "goes first" do that), research on competitors by itself (only with `discovery.web`), and more ways of thinking. Open: use in a real product over weeks; a licence, which the owner chooses.
+
+### What the kit found in itself on 23 December 2026
+Its own records gave the first three, two independent readers the rest; all are repaired in `template/` with a test that failed before.
+
+| Weakness | Where | Now |
+|---|---|---|
+| Two tasks took 3 minutes where 10 and 20 were expected, and nothing was learned from fewer than three; the best entry was refused for one minute | `time.mjs` | each finished task moves the estimate |
+| The file with the search patterns was taken for an interface, a server and a database | `perspectives.mjs` | a pattern is not what it looks for |
+| `defer` with a day in the past opened what the owner had rejected, also in a run | `discover.mjs` | refused |
+| "two and a half hours" was 30 minutes, "work by yourself" became work on itself | `time.mjs` | understood, or refused with the reason |
+| "merge the two lists" counted as permission to merge | `intent.mjs` | only what hands something over |
+| A command of an hour counted as 15 minutes | `limits.mjs`, `run.mjs` | counted for what is started through `run.mjs` and for the checks; any other long command still counts as silence after 15 minutes |
+
+Open, and the owner's: 7 of 432 real commands were refused because of words inside a quoted text that is only written to a file; the guard reads such text on purpose. Repairing it would loosen the guard. What every session reads has grown from 7,044 to 7,375 characters since the pilot.
 
 ### The review of phases 9 to 16
 Two readers who had not built it tried to break one half each, in throwaway projects. They rejected both: 20 serious findings and 14 smaller ones. The heaviest: a check counted as passed although built output, a local file, the environment or a document had changed; the budget of an objective could be won back by taking tasks out of the plan; taking an update back could write outside of the repository; names the text called refused could leave the project; an endless loop made by `probe` went on after it. The same two looked at the repairs once more and rejected again: five serious gaps were left or new, such as a folder nobody may read stopping every check, and tasks of the same words counted once. These are repaired with tests as well; nobody else has looked at this last round. Known and left: a `probe` that is stopped from outside leaves its temporary checkout, and `judged` belongs to the content at the time it is entered, not to what the reader had read.

@@ -76,7 +76,7 @@ export function now(cwd = ROOT, c = config()) {
   return {
     project: { name: basename(cwd), path: cwd, branch: currentBranch(cwd), base: c.base, ahead: Number(git(['rev-list', '--count', `${c.base}..HEAD`], { cwd, allowFail: true }).trim() || 0), changed, commit: git(['log', '-1', '--format=%h %s'], { cwd, allowFail: true }).trim(), version: manifest?.version ?? null, components: manifest?.components ?? [] },
     health: diagnose(cwd), checks: checks(cwd, c), standing: standing(cwd), run: runNow(cwd),
-    last: last && { goal: last.goal, stop: last.stop, started: last.started, ended: last.ended, mode: last.limits?.mode, minutes: Math.max(0, Math.round(clock(last, { cwd }).active)), tasks: last.tasks.map(taskOf), report: last.report?.split('\n') ?? [] },
+    last: last && { goal: last.goal, stop: last.stop, started: last.started, ended: last.ended, mode: last.limits?.mode, minutes: last.minutes ?? Math.max(0, Math.round(clock(last, { cwd, now: Date.parse(last.ended) }).active)), tasks: last.tasks.map(taskOf), report: last.report?.split('\n') ?? [] },
     // What a start asks for is decided there and by the owner; the page only writes the sentence.
     start: { mode: c.autonomy.mode, minutes: c.autonomy.maxMinutes, longest: c.autonomy.maxSessionMinutes, kinds: c.autonomy.kinds, scope: c.autonomy.scope, protect: c.autonomy.protect, risk: c.autonomy.maxRisk, web: !!c.discovery.web, self: Object.keys(c.evolution.allow).length > 0, words: (() => { try { return describe(limitsOf(c.autonomy, {})) } catch (error) { return error.message } })() },
     counts: { done: attempts.filter((a) => a.state === 'done').length, tasks: attempts.length, lessons: lessons(cwd, c).length, waiting: attempts.filter((a) => a.state === 'blocked' && a.needs).length },

@@ -165,7 +165,14 @@ export const isLarge = (x) => !!x.idea && large(x.idea, TYPES[x.kind]?.adds)
 /** What somebody thought of and dropped again: {title, type, dropped, why}. @returns why it cannot be kept like this, or null. */
 export const badDrop = (x) => (!text(x.title) || !Object.hasOwn(TYPES, x.type) ? 'title and type are needed' : !REASONS.includes(x.dropped) ? `dropped: one of ${REASONS.join(', ')}` : !text(x.why) ? 'why: in one sentence, with what you saw' : null)
 
-export const backlog = (cwd) => { const kept = load('opportunities', {}, cwd); return { ...kept, decisions: kept.decisions ?? {}, ideas: kept.ideas ?? {}, looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {}, came: kept.came ?? {} } }
+const record = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const dated = (at) => at === undefined || !Number.isNaN(Date.parse(at))
+const sound = (all, fits) => Object.fromEntries(Object.entries(record(all) ? all : {}).filter(([, x]) => record(x) && fits(x)))
+/** One damaged record must not hide all the others: it is left out. */
+export const backlog = (cwd) => {
+  const kept = load('opportunities', {}, cwd)
+  return { ...kept, decisions: sound(kept.decisions, (d) => dated(d.at)), ideas: sound(kept.ideas, (x) => text(x.title) && Array.isArray(x.evidence) && x.evidence.every(record) && Array.isArray(x.files)), looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {}, came: sound(kept.came, (x) => dated(x.at)) }
+}
 /* ---------- What came of it ---------- */
 // Finished and tested says that something was built. Whether it was worth building is seen later, by using it.
 
@@ -192,11 +199,14 @@ export function answerWorth(kept, id, { is, saw, misjudged, again }, now = new D
   const d = kept.decisions[id]
   if (d?.state !== 'done') throw new Error(`${id ?? ''} is no finished entry: worth`)
   if (is === 'later') {
+    if (Object.hasOwn(CAME, kept.came[id]?.is)) throw new Error(`${id} was answered: ${kept.came[id].is}. A new answer takes its place`)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(again ?? '') || Number.isNaN(Date.parse(again)) || again <= now.slice(0, 10)) throw new Error('--again: the day to ask again, such as 2030-01-31')
     kept.came[id] = { ...kept.came[id], again }
     return kept.came[id]
   }
   if (!Object.hasOwn(CAME, is)) throw new Error('worth <id> yes | partly | no | later')
+  // On the day it was built nobody can have used it for long; the tests say that it works, not that it is worth it.
+  if (is !== 'no' && d.at && d.at.slice(0, 10) >= now.slice(0, 10)) throw new Error(`${id} was finished today: what it is worth shows in use. worth ${id} later --again <day>`)
   if (!text(saw)) throw new Error('--saw: what was seen in use that shows it. That it was built and passes its tests is not that')
   if (misjudged !== undefined && !Object.hasOwn(MISJUDGED, misjudged)) throw new Error(`--misjudged: one of ${Object.keys(MISJUDGED).join(', ')}`)
   if (is === 'no' && !misjudged) throw new Error(`--misjudged: what the choice got wrong, one of ${Object.keys(MISJUDGED).join(', ')}`)

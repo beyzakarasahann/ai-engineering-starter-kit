@@ -1,1 +1,0 @@
-{ "name": "desk", "version": "1.4.0", "private": true, "type": "module", "bin": { "desk": "src/cli.js" }, "scripts": { "test": "node --test" } }

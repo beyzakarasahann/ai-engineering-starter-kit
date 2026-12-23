@@ -58,7 +58,7 @@ function ask(path, args) {
   })
 }
 
-export function server({ key = randomBytes(24).toString('hex'), projects = [], idle = IDLE } = {}) {
+export function server({ key = randomBytes(24).toString('hex'), page = randomBytes(24).toString('hex'), projects = [], idle = IDLE } = {}) {
   const tickets = new Map()
   const list = new Map()
   const answers = new Map()
@@ -99,14 +99,17 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
         const { ticket } = await read(req)
         const until = tickets.get(ticket)
         tickets.delete(ticket)
-        return until > Date.now() ? send(res, 200, { key }) : send(res, 401, { error: 'this address was used already' })
+        return until > Date.now() ? send(res, 200, { key: page }) : send(res, 401, { error: 'this address was used already' })
       }
       if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'nothing here' })
-      if (!same(req.headers['x-kit-key'], key)) return send(res, 401, { error: 'open the page with /dashboard' })
+      // The page has a key of its own. What adds a project, whose scripts are then run, needs the one in the file only this user can read.
+      const mine = same(req.headers['x-kit-key'], key)
+      if (!mine && !same(req.headers['x-kit-key'], page)) return send(res, 401, { error: 'open the page with /dashboard' })
+      if (!mine && ['/api/ticket', '/api/end'].includes(url.pathname)) return send(res, 403, { error: 'not from the page' })
       last = Date.now()
       const route = `${req.method} ${url.pathname}`
       if (route === 'GET /api/ping') return send(res, 200, { edition: EDITION, projects: [...list.values()] })
-      if (route === 'POST /api/projects') { const id = add((await read(req)).path); keep({ ...known(), projects: [...list.values()] }); return send(res, 200, { id }) }
+      if (route === 'POST /api/projects') { if (!mine) return send(res, 403, { error: 'not from the page' }); const id = add((await read(req)).path); keep({ ...known(), projects: [...list.values()] }); return send(res, 200, { id }) }
       if (route === 'POST /api/ticket') { const t = randomBytes(18).toString('hex'); tickets.set(t, Date.now() + 60_000); return send(res, 200, { ticket: t }) }
       if (route === 'POST /api/end') { send(res, 200, { ended: true }); setTimeout(() => http.emit('end'), 50); return }
       if (route === 'GET /api/projects') return send(res, 200, [...list].filter(([, path]) => existsSync(path)).map(([id, path]) => ({ id, name: basename(path) })))
@@ -117,7 +120,7 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
       if (route === 'GET /api/data') {
         const part = url.searchParams.get('part')
         if (!/^[a-z]+$/.test(part ?? '')) return send(res, 400, { error: 'which part?' })
-        try { return send(res, 200, await data(path, part, ENTRY.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id') : '')) } catch (error) { return send(res, 502, { error: error.message }) }
+        try { return send(res, 200, await data(path, part, ENTRY.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id') : '')) } catch (error) { return send(res, 502, { error: clean(error.message) }) }
       }
       if (route === 'GET /api/picture') {
         const name = url.searchParams.get('name') ?? ''
@@ -131,7 +134,7 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
         if (!['pause', 'halt'].includes(action)) return send(res, 400, { error: 'the page can pause and stop. Everything else is said in Claude Code or in your terminal' })
         const said = await ask(path, ['.ai-kit/autopilot.mjs', action])
         answers.delete(`${path}\0now\0`)
-        return send(res, 200, { said: said.trim().slice(0, 300) })
+        return send(res, 200, { said: clean(said.trim()).slice(0, 300) })
       }
       if (route === 'POST /api/intent') {
         // Only reads: what the words are taken for. Beginning it stays with whoever types them into Claude Code.
@@ -154,7 +157,7 @@ export function server({ key = randomBytes(24).toString('hex'), projects = [], i
         return send(res, 200, { said: { dismiss: 'Rejected. It will not be suggested again while its evidence is the same', defer: until ? `Put off until ${until}` : 'Put off', low: 'It goes last now', normal: 'It goes by its worth again' }[action] })
       }
       return send(res, 404, { error: 'nothing here' })
-    } catch (error) { if (!res.headersSent) send(res, 400, { error: String(error.message).slice(0, 300) }); else res.end() }
+    } catch (error) { if (!res.headersSent) send(res, 400, { error: clean(String(error.message)).slice(0, 300) }); else res.end() }
   })
   const watch = setInterval(() => { if (Date.now() - last > idle) http.emit('end') }, Math.min(60_000, idle))
   watch.unref()

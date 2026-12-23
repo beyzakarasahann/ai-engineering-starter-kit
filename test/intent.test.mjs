@@ -25,6 +25,20 @@ test('only an order names what needs a yes; speaking of it does not', () => {
   for (const say of ["finish this but don't merge", 'bitir ama birleştirme', 'finish without merging']) assert.deepEqual([interpret(say, CASES.scenes.one).yes, interpret(say, CASES.scenes.one).not], [[], ['merge']], say)
   assert.deepEqual(limitsIn("the links don't work").not, [], 'a fault is no prohibition')
 })
+test('words of the product are no permission: a list to merge, a notification to push, a button to delete', () => {
+  for (const say of ['merge the two lists into one', 'push notifications for new orders', 'release notes page needs a search', 'ship the order to the customer automatically', 'delete button does not work', 'drop shadow on the cards', "undo doesn't work", 'iki listeyi birleştir', 'sipariş gelince mail gönder'])
+    { const r = interpret(say, CASES.scenes.one); assert.deepEqual(r.yes, [], say); assert.ok(!['finish', 'undo', 'remove'].includes(r.objectives[0].act), `${say}: ${r.objectives[0].act}`) }
+  for (const [say, yes] of [['merge it', 'merge'], ['merge this into develop', 'merge'], ['push', 'push'], ['push to develop', 'push'], ['push the branch', 'push'], ['publish the new version', 'publish'], ['delete the old export', 'delete'], ['bunu birleştir', 'merge'], ['birleştir', 'merge'], ['yayınla', 'publish']]) assert.deepEqual(interpret(say, CASES.scenes.one).yes, [yes], say)
+})
+test('a prohibition is heard in other words too', () => {
+  for (const [say, not] of [['no need to push', 'push'], ["I don't want you to push", 'push'], ['nothing should be published', 'publish'], ['ask me before you publish', 'publish'], ["finish it but don't merge", 'merge']]) assert.deepEqual(limitsIn(say).not, [not], say)
+  assert.deepEqual(limitsIn('yayınlama tarihini göster').not, [])
+})
+test('thanks and displeasure begin no work, and a delay of two hours is no run', () => {
+  for (const say of ['thanks', 'perfect!', 'beğenmedim', "that's not what I meant"]) assert.equal(interpret(say, CASES.scenes.one).ask?.why, 'what', say)
+  assert.equal(interpret('bitti mi', CASES.scenes.one).objectives[0].act, 'status')
+  assert.notEqual(interpret('fix the 2 hour delay in the work queue', CASES.scenes.one).objectives[0].act, 'run')
+})
 test('what was learned chooses a way of working and never opens what needs a yes', () => {
   const act = (lesson, more) => interpret('make it nicer', { ...CASES.scenes.one, prefs: [PREF(lesson, more)] })
   assert.equal(act('"nicer" means simplify').objectives[0].act, 'simplify')

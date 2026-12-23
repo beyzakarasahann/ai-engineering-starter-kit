@@ -22,7 +22,7 @@ import { lacking } from './judgement.mjs'
 import { decide, effortOf, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
 import { kept } from './evaluate.mjs'
 import { run as integrity } from './integrity.mjs'
-import { LEVEL, START_FLAGS, barred, clock, describe, dismiss, lapsed, limitsOf, paused, sessions, stepsOf } from './limits.mjs'
+import { barred, clock, describe, dismiss, lapsed, LEVEL, limitsOf, paused, sessions, START_FLAGS, stepsOf, worked } from './limits.mjs'
 import { FOCUS, expected, least, reserve, wish } from './time.mjs'
 import { keepState } from './loop.mjs'
 import { signature } from './learn.mjs'
@@ -46,6 +46,7 @@ const roomOf = (run, now) => run.limits.maxMinutes - reserve(run.limits.maxMinut
 const hours = (n) => (n >= 90 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`)
 const linesOf = (run) => finished(run, 'done').reduce((n, t) => n + t.lines, 0)
 /** Writes the state. A halt that came from another terminal meanwhile is not lost. */
+const PAUSED = 'PAUSED by the owner. Stop here and say so; they go on with: node .ai-kit/autopilot.mjs resume'
 const keep = (run) => { const now = load('autopilot'); if (now?.halted) run.halted = true; if ((now?.pauses?.length ?? 0) >= (run.pauses?.length ?? 0) && now?.pauses) run.pauses = now.pauses; save('autopilot', run) }
 
 /** Why no further task is handed out, or null. Everything it looks at is measured or counted, not reported. */
@@ -131,6 +132,7 @@ function verify() {
   const before = snapshot()
   if (before.id && readState(`verify-${before.id}`)?.result === 'passed') return { ok: true, text: 'verified already', id: before.id }
   const r = spawnSync('node', ['.ai-kit/verify.mjs'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 45 * 60_000 })
+  worked()
   if (r.error?.code === 'ETIMEDOUT') return { ok: false, text: 'the checks did not end within 45 minutes: one of them hangs', id: before.id }
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`
   return { ok: r.status === 0 && (!before.id || readState(`verify-${before.id}`)?.result === 'passed'), text: condense(output, false).text, id: before.id }
@@ -312,7 +314,7 @@ function finish(run, stop, code = 1) {
     git(['log', '--oneline', `${run.from}..HEAD`]).trim(),
     'Nothing was pushed, merged or published; that is the owner\'s decision.',
   ].filter(Boolean).join('\n')
-  save('autopilot-last', { ...run, stop, ended: new Date().toISOString(), recommended: next?.id ?? null, report: text })
+  save('autopilot-last', { ...run, stop, ended: new Date().toISOString(), minutes: Math.round(minutesOf(run)), recommended: next?.id ?? null, report: text })
   log('autopilot', { mode: l.mode, stop, minutes: minutesOf(run), lines: linesOf(run), done: finished(run, 'done').length, blocked: finished(run, 'blocked').length, rejected: finished(run, 'rejected').length })
   save('autopilot', null)
   dismiss()
@@ -365,6 +367,9 @@ function advance(run) {
   if (run.limits.mode !== 'discovery') {
     // What fails now was broken before the next task; blaming the task for it would be wrong.
     const now = verify()
+    // The owner may have paused while the checks ran.
+    keep(run)
+    if (paused(run)) return { text: PAUSED, code: 1 }
     if (!now.ok) return finish(run, `the present state does not pass verify, before any new task:\n${now.text}`)
   }
   if (run.limits.focus === 'self') return ownWork(run)
@@ -432,7 +437,7 @@ export function main(argv) {
     if (run) throw new Error(`a run is open on ${run.branch}: "next" goes on with it, "report" ends it`)
     const { met, unchecked, ...given } = o
     const limits = limitsOf(config().autonomy, given)
-    const said = o.say === undefined ? null : wish(o.say)
+    const said = o.say === undefined ? null : wish(o.say, o.for)
     if (limits.focus === 'self') limits.mode = 'discovery'
     const branch = currentBranch()
     if (limits.mode !== 'discovery') {
@@ -470,7 +475,7 @@ export function main(argv) {
   if (command === 'report') return finish(run, run.halted ? 'the owner halted it' : 'ended by "report"', 0)
   if (run.limits.mode !== 'discovery' && run.branch !== currentBranch()) throw new Error(`the run belongs to ${run.branch}`)
   if (o.foreign) { run.foreign = [...new Set([...run.foreign, ...o.foreign.split(',').map((f) => f.trim())])]; keep(run) }
-  if (paused(run)) return { text: 'PAUSED by the owner. Stop here and say so; they go on with: node .ai-kit/autopilot.mjs resume', code: 1 }
+  if (paused(run)) return { text: PAUSED, code: 1 }
   const t = run.tasks.find((x) => x.id === run.open)
   if (t && o.missing !== undefined) t.missing = lacking(o.missing)
   if (command === 'next') {

@@ -22,6 +22,7 @@ const KEYS = [
   ['LLM API key', glue('sk', '-proj-', x(32)), glue('sk', '-proj-', x(26))],
   ...[...'pousr'].map((kind) => ['GitHub token', glue('gh', kind, '_', x(36)), glue('gh', kind, '_', x(35))]),
   ['GitHub token', glue('ghp', '_', x(60)), glue('gha', '_', x(60))],
+  ['GitLab token', glue('glpat', '-', x(20)), glue('glpat', '-', x(19))], ['npm token', glue('npm', '_', x(36)), glue('npm', '_', x(35))], ['Slack token', glue('xox', 'b-', x(10)), glue('xox', 'b-', x(9))],
 ]
 const NONE = { blockers: [], weakened: [], notes: [] }
 /** The verdict on one changed file. */

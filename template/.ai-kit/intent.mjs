@@ -16,6 +16,7 @@ import { present } from './kit.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
 import { lessons, over, relevant, wordsOf } from './memory.mjs'
 import { cli, currentBranch, daysSince, learningDir, load, log, options, readLog, shortId, slug } from './state.mjs'
+import { foreign } from './prompts.mjs'
 import { minutesIn } from './time.mjs'
 
 /** Turkish is often typed without its own letters, so both sides are compared without them. Letter for letter: places in the text stay the same. */
@@ -44,7 +45,7 @@ const ORDERS = [
 /** What is described when nobody gives an order. The first that fits. */
 const SIGNS = [
   ['run', W('(?:another|a shorter|a longer|a new) (?:run|round)|tur(?:u)? (?:daha )?(?:yap|at)\\p{L}*')],
-  ['status', W("where (?:are|were) we|status|what(?:'s| is) (?:left|open|done|missing to finish)|how far|stuck|what are you (?:doing|working on|looking at)|takıl\\p{L}*|ne(?:yi)? \\p{L}+[iıuü]yorsun\\p{L}*|ne durum\\p{L}*|hangi aşama\\p{L}*|n(?:e|eler) kaldı|nerede kaldı\\p{L}*")],
+  ['status', W("where (?:are|were) we|status|what(?:'s| is) (?:left|open|done|missing to finish)|how far|stuck|what are you (?:doing|working on|looking at)|takıl\\p{L}*|ne(?:yi)? \\p{L}+[iıuü]yorsun\\p{L}*|ne durum\\p{L}*|bitti m[iı]|is it (?:done|finished|ready)|hangi aşama\\p{L}*|n(?:e|eler) kaldı|nerede kaldı\\p{L}*")],
   ['discover', W("what (?:should|could|can|shall) (?:we|i|you) (?:do|improve|build|work)|what(?:'s| is)? next|any ideas|what(?:'s| is) missing|ne(?:yi|yin|ler|leri)? (?:geliştir|iyileştir|yap)\\p{L}*|ne(?:ler)? eksik|fikr\\p{L}* var|öner(?:in|ir misin)")],
   ['decide', W('should (?:we|i)|which (?:is|one|would be)|better,|hangisi|yoksa|m[iıuü],? .+ m[iıuü]')],
   ['remember', W('too complicated|too long,|keep (?:your|the) answers|çok karmaşık anlat\\p{L}*')],
@@ -67,8 +68,18 @@ const HEAVY = {
   send: ["send|mail", "gönder\\p{L}*"], pay: ["pay|buy|purchase", "satın al\\p{L}*|öde\\p{L}*"],
 }
 const anyOf = (name) => `${HEAVY[name].join('|')}${{ push: '|pull requests?|pr', publish: '|production' }[name] ?? ''}`
+/** "Merge it" and "push to develop" hand something over; "merge the two lists" and "push notifications" speak of the product. */
+const REPO = '(?:the |my |our |your |this |that )?(?:\\p{L}+ )?(?:branch|pr|pull request|changes?|commits?|work|batch)'
+const MARK = '(?:(?:v|version )?\\d[\\d.]*)'
+const GIVEN = { push: REPO, merge: `${REPO}|\\S+ (?:in)?to (?:the )?(?:main|master|develop|trunk)`, publish: `${REPO}|${MARK}|(?:the |this |a )?(?:new )?(?:release|version|package|site|website|app|page)(?=\\s*(?:[.,;!?]|$|(?:to|on|now|and|then)(?!\\p{L})))`,
+  delete: '(?:the|this|that|these|those|all|every|my|our|your|old|unused|both|its?)', send: '(?:the|this|that|these|those|all|my|our|your|an?|him|her)', pay: '(?:the|this|that|these|those|all|my|our|your|an?|for)' }
+const HANDED = '(?:it|this|that|them|these|those|all|everything)(?!\\p{L})|(?:to|into|on|onto|now|then|and|please|live|public)(?!\\p{L})|[.,;!?]|$'
+/** What happens each time something else happens is a feature. Nobody allowed it to happen now. */
+const EACH_TIME = W('automatically|when(?:ever)?|every time|each time|\\p{L}+(?:ınca|ince|unca|ünce)|otomatik\\p{L}*|her \\p{L}+(?:da|de|ta|te)')
+const TR_OBJECT = { merge: '(?:bunu|şunu|onu|bunları|hepsini|her şeyi|branch\\p{L}*|dal[ıi]?\\p{L}*|pr\\p{L}*|değişiklik\\p{L}*|main\\S*|develop\\S*)' }
 /** Only as the order itself: "merge it" names it, "finish the merge dialog" speaks of it. English orders begin with the verb, Turkish ones end with it. */
-const NAMED = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`(?:^|[.,;]\\s+|(?<!\\p{L})(?:and|then)\\s+)(?:${plain(en)})(?!\\p{L})|(?<!\\p{L})(?:${plain(tr)})(?=${plain(POLITE)}\\s*(?:[.,;!?]|$|(?:ve|sonra)\\s))|(?<!\\p{L})main'?e at(?!\\p{L})${name === 'merge' ? '' : '(?!)'}`, 'iu')]))
+const NAMED = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`(?:^|[.,;]\\s+|(?<!\\p{L})(?:and|then)\\s+)(?:${plain(en)})(?!\\p{L})(?=\\s*(?:${plain(HANDED)}|(?:${GIVEN[name]})(?!\\p{L})))|${TR_OBJECT[name] ? `(?:^|(?<!\\p{L})${plain(TR_OBJECT[name])}\\s+(?:\\p{L}+\\s+)?)` : '(?<!\\p{L})'}(?:${plain(tr)})(?=${plain(POLITE)}\\s*(?:[.,;!?]|$|(?:ve|sonra)\\s))|(?<!\\p{L})main'?e at(?!\\p{L})${name === 'merge' ? '' : '(?!)'}`, 'iu')]))
+const VERB = Object.fromEntries(Object.entries(HEAVY).map(([name, [en, tr]]) => [name, new RegExp(`^(?:${plain(en)})(?!\\p{L})|(?<!\\p{L})(?:${plain(tr)})$`, 'iu')]))
 const NEGATED = { push: 'push(?:lama\\p{L}*| yapma\\p{L}*| etme\\p{L}*)', merge: 'birleştirme(?:yin|den)?', publish: 'yayınlama(?:yın|dan)?|yayına alma(?:yın|dan)?', delete: 'silme(?:yin|den)|kaldırma(?:yın|dan)', send: 'gönderme(?:yin|den)?', pay: 'ödeme(?:yin|den)' }
 const THING = /(?<!\p{L})(?:it|that|this|them|these|bunu|sunu|onu|bunlar\p{L}*|su|bu)(?!\p{L})/iu
 const EMPTY = new Set('please lütfen just now şimdi thing things idea ideas fikir fikri first ilk ilkini one ones what whatever make made got get getting have has had can could would will want like need too very much more çok daha biraz bir işi işine iş şey şeyi project proje projeyi work working çalış them these those there here its our your you burada orada bunu şunu onu bunları also ayrıca then sonra ama fakat but still again tekrar yine yap yapalım done doing'.split(' ').map(plain))
@@ -84,9 +95,20 @@ const SKILL = { question: 'investigate', discover: 'improve-codebase', faster: '
 
 const tidy = (t) => t.replace(/İ/g, 'i').replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim()
 const bare = (t) => tidy(t).replace(/^(?:(?:and|but|then|also|now|please|ve|ama|sonra|ayrıca|lütfen|şimdi|hey|so)[\s,]+)+/iu, '').replace(/^(?:can|could|would) you (?:please )?|^(?:i(?:'d| would) like (?:you )?to|i want (?:you )?to|let's) /iu, '').replace(/[\s,;:]+(?:please|lütfen)?$/iu, '')
-const order = (t) => { const x = plain(bare(t)).replace(/[.!?]+$/, ''); return ORDERS.find(([, ...ways]) => ways.some((re) => re.test(x)))?.[0] ?? null }
+/** "The delete button does not work" and "undo doesn't work" begin with a verb and give no order. */
+const FAULT = W("(?:does|do|did|is|are|was)(?:n't| not)|doesnt|isnt|needs?|broken|fails?|crash\\p{L}*")
+const order = (t) => {
+  const x = plain(bare(t)).replace(/[.!?]+$/, '')
+  const act = ORDERS.find(([, ...ways]) => ways.some((re) => re.test(x)))?.[0] ?? null
+  if (!['finish', 'remove', 'undo'].includes(act)) return act
+  if (FAULT.test(x)) return null
+  // A word such as merge or release that hands nothing over is part of the wish: something is to be built.
+  return ['push', 'merge', 'publish', 'send', 'delete'].some((name) => VERB[name].test(x)) && (EACH_TIME.test(x) || !Object.values(NAMED).some((re) => re.test(x))) ? 'build' : act
+}
 const sign = (t) => SIGNS.find(([, re]) => re.test(plain(bare(t)).replace(/[.!]+$/, '')))?.[0] ?? null
-export const actOf = (t) => (AGREE.test(plain(bare(t))) || BEGIN.test(plain(bare(t)).replace(/[.!]+$/, '')) ? 'agree' : /^(?:no|nope|hayir)$/iu.test(plain(bare(t)).replace(/[.!]+$/, '')) ? 'hold' : minutesIn(t) && BY_ITSELF.test(plain(t)) ? 'run' : order(t) ?? sign(t))
+/** Two durations are still a wish for a run; which one is asked at its start. */
+const timed = (t) => { try { return !!minutesIn(t) } catch { return true } }
+export const actOf = (t) => (AGREE.test(plain(bare(t))) || BEGIN.test(plain(bare(t)).replace(/[.!]+$/, '')) ? 'agree' : /^(?:no|nope|hayir)$/iu.test(plain(bare(t)).replace(/[.!]+$/, '')) ? 'hold' : timed(t) && BY_ITSELF.test(plain(t)) ? 'run' : order(t) ?? sign(t))
 
 /** What the words forbid, and the words without it: "but don't push" is a limit and no wish. */
 export function limitsIn(text) {
@@ -94,7 +116,7 @@ export function limitsIn(text) {
   let rest = tidy(text)
   for (const name of Object.keys(HEAVY)) {
     const source = anyOf(name)
-    const all = [new RegExp(`(?:[,;]\\s*)?(?:(?:and|but)\\s+)?(?:please\\s+)?(?:don'?t|do not|never|without)\\s+(?:\\p{L}+\\s+)?(?:${plain(source)}|${{ delete: 'deleting', merge: 'merging', push: 'pushing', publish: 'publishing|deploying|releasing', send: 'sending', pay: 'paying|buying' }[name]})(?!\\p{L})[^.,;!?]*`, 'iu'), new RegExp(`(?:[,;]\\s*)?(?:(?:ve|ama|fakat)\\s+)?(?:${plain(NEGATED[name])})(?!\\p{L})(?=\\s*(?:[.,;!?]|$)|\\s+(?!buton))`, 'iu')]
+    const all = [new RegExp(`(?:[,;]\\s*)?(?:(?:and|but)\\s+)?(?:please\\s+)?(?:(?:i\\s+)?(?:don'?t|do not) want (?:you|it|this|that|them|anything)(?: to)?(?: be)?|no need to|nothing (?:should|must|may|is to) be|ask me (?:first )?before(?: you)?|don'?t|do not|never|without)\\s+(?:\\p{L}+\\s+)?(?:${plain(source)}|${{ delete: 'deleting|deleted|removed', merge: 'merging|merged', push: 'pushing|pushed', publish: 'publishing|deploying|releasing|published|deployed|released', send: 'sending|sent', pay: 'paying|buying|paid|bought' }[name]})(?!\\p{L})[^.,;!?]*`, 'iu'), new RegExp(`(?:[,;]\\s*)?(?:(?:ve|ama|fakat)\\s+)?(?:${plain(NEGATED[name])})(?!\\p{L})(?=\\s*(?:[.,;!?]|$)|\\s+(?!buton|tarih|sayfa|ekran|sure|islem|adim|not|hata|dugme|ayar))`, 'iu')]
     for (const re of all) { const m = re.exec(plain(rest)); if (m) { not.push(name); rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}` } }
   }
   return { not: [...new Set(not)], rest: tidy(rest) }
@@ -162,6 +184,7 @@ export function refer(piece, act, scene) {
   return past.length === 1 && act !== 'remove' ? { ...none, found: past[0] } : { ...none, choice: past }
 }
 
+const REACTION = /^(?:thanks?|thank you|thx|great|perfect|nice|good(?: job)?|cool|super|harika|mukemmel|tesekkur\p{L}*|sag ?ol\p{L}*|eline saglik|begen(?:dim|medim)|guzel olmus|i (?:do not|don't) like (?:it|this|that)|that'?s not what i (?:meant|wanted)|not what i meant|bunu demedim|oyle degil)(?:[\s,.!]+(?:a lot|so much|very much|cok|ederim|great|perfect))*[.!]*$/iu
 const FIXED = /^"(.+?)" means (\w+)/
 /** Corrections the owner made in their own words. They choose between ways of working, never what needs a yes. */
 const learned = (piece, prefs) => prefs.filter((l) => l.kind === 'preference').flatMap((l) => {
@@ -185,7 +208,7 @@ export function interpret(text, scene = {}) {
   const objectives = pieces(rest).map((p) => {
     const taught = learned(p.say, prefs)
     // Only what the words themselves say is a yes. It is read before anything learned is applied.
-    if (['finish', 'remove', 'undo'].includes(p.act)) for (const [name, re] of Object.entries(NAMED)) if (re.test(plain(bare(p.say))) && !not.includes(name)) yes.push(name)
+    if (['finish', 'remove', 'undo'].includes(p.act) && !EACH_TIME.test(plain(p.say))) for (const [name, re] of Object.entries(NAMED)) if (re.test(plain(bare(p.say))) && !not.includes(name)) yes.push(name)
     if (p.act === 'undo') yes.push('delete')
     const heavy = ['finish', 'undo', 'remove', 'run', 'agree', 'hold'].includes(p.act)
     const use = heavy ? null : taught.find((t) => t.heard)
@@ -195,6 +218,8 @@ export function interpret(text, scene = {}) {
       // Going on with the wrong thing costs a little; deleting or publishing it does not come back.
       if (r.choice.length && !r.unknown && !['finish', 'undo', 'remove'].includes(act) && fewer(prefs)) { r.found = r.choice[0]; assumed.push('latest') } else ask ??= { why: r.choice.length ? 'which' : 'what', act, choice: r.choice.slice(0, 4).map(({ id, title }) => ({ id, title })) }
     }
+    // "Thanks" and "I don't like it" ask for nothing that could begin.
+    if (!p.act && !use && REACTION.test(plain(bare(p.say)))) ask ??= { why: 'what', act: null, choice: [] }
     if (!p.act && !use) assumed.push('act')
     return { say: p.say, act, sure: !!(p.act || use), refers: r.found, ...(use ? { learned: use.id } : {}), ...(!use && taught.length && !heavy ? { maybe: taught[0].act } : {}) }
   })
@@ -287,13 +312,13 @@ export function tell(u) {
 /* ---------- what it costs the owner ---------- */
 
 /** What the owner typed in the sessions of this folder: when, for counting. Nothing of it is printed or kept. */
-export function typedIn(lines) {
+export function typedIn(lines, roots = []) {
   const out = { prompts: [], questions: [] }
   for (const l of lines) {
     if (!l.includes('"human"') && !l.includes('AskUserQuestion')) continue
     let r
     try { r = JSON.parse(l) } catch { continue }
-    if (r.isSidechain) continue
+    if (r.isSidechain || foreign(r.cwd, roots)) continue
     if (r.type === 'assistant') { for (const x of r.message?.content ?? []) if (x.type === 'tool_use' && x.name === 'AskUserQuestion') out.questions.push(r.timestamp); continue }
     if (r.type !== 'user' || r.isMeta || r.origin?.kind !== 'human') continue
     out.prompts.push({ at: r.timestamp })
@@ -318,9 +343,10 @@ export function measured({ intents, attempts, prompts, questions, since }) {
     judged: judged.length, wrong: share(judged.filter((x) => x.verdict === 'wrong').length, judged.length), aligned: share(judged.filter((x) => x.verdict === 'right').length, judged.length),
   }
 }
-export function measure(cwd = ROOT, days = 30, dir = sessionsDir(cwd), now = Date.now()) {
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f)).filter((f) => { const s = statSync(f); return daysSince(s.mtime.toISOString(), now) <= days && s.size < 200e6 }) : []
-  const all = files.map((f) => typedIn(readFileSync(f, 'utf8').split('\n')))
+export function measure(cwd = ROOT, days = 30, dir = sessionsDir(cwd), now = Date.now(), c = config()) {
+  // The owner's switch for reading what was typed holds here as well.
+  const files = c.prompting.read && existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f)).filter((f) => { const s = statSync(f); return daysSince(s.mtime.toISOString(), now) <= days && s.size < 200e6 }) : []
+  const all = files.map((f) => typedIn(readFileSync(f, 'utf8').split('\n'), [cwd]))
   return measured({ intents: readLog('intents', cwd), attempts: readLog('attempts', cwd), prompts: all.flatMap((x) => x.prompts).sort((a, b) => a.at.localeCompare(b.at)), questions: all.flatMap((x) => x.questions), since: new Date(now - days * 86_400_000).toISOString() })
 }
 export function measureText(m, days) {

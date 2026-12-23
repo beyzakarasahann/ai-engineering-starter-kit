@@ -89,7 +89,11 @@ test('the server answers only to its own address, page and key', async () => {
       assert.equal((await ask(port, 'GET', `/api/data?part=--help&project=${p.id}`, key)).code, 400)
       for (const name of ['../attempts.jsonl', '..%2Fattempts.jsonl', '%2Fetc%2Fpasswd', 'x.svg']) assert.equal((await ask(port, 'GET', `/api/picture?project=${p.id}&name=${name}`, key)).code, 404, name)
       const ticket = (await ask(port, 'POST', '/api/ticket', key)).json().ticket
-      assert.equal((await ask(port, 'POST', '/api/enter', { body: { ticket } })).json().key, s.key)
+      const page2 = { 'x-kit-key': (await ask(port, 'POST', '/api/enter', { body: { ticket } })).json().key }
+      assert.notEqual(page2['x-kit-key'], s.key)
+      assert.equal((await ask(port, 'GET', '/api/projects', page2)).code, 200)
+      // Scripts of a project are run: what adds one, or hands out tickets, is not for the page.
+      for (const [path, body] of [['/api/projects', { path: r.dir }], ['/api/ticket', {}], ['/api/end', {}]]) assert.equal((await ask(port, 'POST', path, { ...page2, body })).code, 403, path)
       assert.equal((await ask(port, 'POST', '/api/enter', { body: { ticket } })).code, 401, 'a ticket works once')
       assert.equal((await ask(port, 'POST', '/api/enter', { body: { ticket: 'constructor' } })).code, 401)
       assert.throws(() => s.add(tmpdir()), /not installed there/)

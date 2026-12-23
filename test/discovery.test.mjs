@@ -186,6 +186,26 @@ test('installed: look, propose, answer, do; the project stays untouched and noth
   assert.match(hand([{ ...IDEA, title: 'Order can be cancelled' }]).out, /refused[\s\S]*said no: shops want/)
   assert.match(d('next', '--count', '0').out, /--count/)
 }))
+test('installed: a no stays a no; putting off is no way around it', () => using(SHOP, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const d = (...args) => r.node('.ai-kit/discover.mjs', args)
+  const id = /added +(\w{8})/.exec(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([IDEA])).out)[1]
+  d('dismiss', id, '--why', 'not wanted')
+  for (const day of [[], ['--until', '2020-01-01'], ['--until', '2999-01-01']]) assert.match(d('defer', id, '--why', 'later', ...day).out, /is dismissed: that is not put off/)
+  assert.doesNotMatch(d('next').out, /# Cancel an order/)
+}))
+test('one damaged record does not hide the others', () => using(SHOP, (r) => {
+  r.kit('install', '--with', 'intelligence')
+  r.merged()
+  const d = (...args) => r.node('.ai-kit/discover.mjs', args)
+  const id = /added +(\w{8})/.exec(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([IDEA])).out)[1]
+  const at = '.git/ai-kit-learning/opportunities.json'
+  const all = JSON.parse(r.read(at))
+  r.write(at, { ...all, came: { [id]: null }, decisions: { aaaaaaaa: null, bbbbbbbb: { state: 'done', kind: 'bug', title: 'x', at: 'yesterday' } }, ideas: { ...all.ideas, cccccccc: null, dddddddd: { title: 'half' } } })
+  for (const command of [[], ['look'], ['worth'], ['next']]) assert.equal(d(...command).code, 0, command.join())
+  assert.match(d().out, new RegExp(id))
+}))
 test('installed: put off until a day, first and last; a place at the front needs the owner', () => using(SHOP, (r) => {
   r.kit('install', '--with', 'intelligence')
   r.merged()
@@ -197,7 +217,12 @@ test('installed: put off until a day, first and last; a place at the front needs
   d('defer', id, '--why', 'after the season', '--until', '2999-01-01')
   assert.doesNotMatch(d('next').out, /# Cancel an order/)
   assert.match(r.node('.ai-kit/discover.mjs', ['propose', '-'], JSON.stringify([{ ...IDEA, title: 'Order can be cancelled' }])).out, /put off/)
-  d('defer', id, '--why', 'after the season', '--until', '2020-01-01')
+  assert.match(d('defer', id, '--why', 'x', '--until', '2020-01-01').out, /a day after today/)
+  assert.match(d('defer', id, '--why', 'x', '--until', '2998-01-01').out, /Sooner is the owner's decision/)
+  assert.doesNotMatch(d('next').out, /# Cancel an order/, 'putting off again brings nothing forward')
+  const kept = JSON.parse(r.read('.git/ai-kit-learning/opportunities.json'))
+  kept.decisions[id].until = '2020-01-01'
+  r.write('.git/ai-kit-learning/opportunities.json', kept)
   assert.match(d('next').out, /# Cancel an order/, 'its day has come')
   assert.equal(d('prefer', id, 'highest').code, 2)
   const asAgent = spawnSync('node', ['.ai-kit/discover.mjs', 'prefer', id, 'high'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CLAUDECODE: '1' } })

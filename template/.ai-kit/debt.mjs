@@ -25,7 +25,9 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 const wordsIn = (t) => t.split(/\s+/).filter(Boolean).length
 const dayOf = (at) => at.slice(0, 10)
 /** Something that must not be written down is not shown either; a personal number in it would be on a page. */
-const withheld = (t, c) => forbidden(t, c).some((w) => !w.startsWith('would permit'))
+/** People type a password as a sentence, which no pattern for keys finds. Rather one sentence too many. */
+const SPOKEN = /(?<!\p{L})(?:pass(?:word|wd|phrase|code)?|pin|token|secret|api[ -]?key|parola|şifre|sifre|anahtar)\p{L}*(?!\p{L}).{0,20}?(?:\s|[:=])(?=\S*\d)(?=\S*[\p{L}!-/])\S{6,}|(?<!\p{L})(?:pin|şifre|sifre|parola|password)\p{L}*\W{1,3}(?:is\s+)?\d{4,}/iu
+const withheld = (t, c) => SPOKEN.test(t) || forbidden(t, c).some((w) => !w.startsWith('would permit'))
 const store = (cwd) => ({ units: {}, declined: [], joined: [], told: [], failing: [], ...load('prompting', {}, cwd) })
 
 /* ---------- What was said again ---------- */
@@ -102,6 +104,9 @@ function causeOf(g, x) {
     return { word: 'ignored', rule: rule.file, later: later.length, why: `written in ${rule.file}, which every session reads, and said again ${plural(later.length, 'time')} since`, next: 'a check instead of the sentence, or fewer sentences around it' }
   }
   if (meant(g) === 'temporary') return { word: 'temporary', why: 'it was said for a time, each time anew', next: `node .ai-kit/debt.mjs approve ${g.id} --as "${short(text, 200)}" --when "*" --until <day>` }
+  // "Update the version to 1.3" comes back because it is a task, not because a rule is missing.
+  const numbers = new Set(g.said.map((p) => (p.text.match(/\d+(?:\.\d+)*/g) ?? []).join(' ')))
+  if (numbers.size > 1 && lasting(text) !== 'explicit') return { word: 'routine', why: 'the same task with other numbers: work that comes back, and no way of working that is missing', next: 'if its steps are always the same: a script or a skill for it (evolve.mjs)' }
   const at = placeOf(g)
   return { word: 'unwritten', why: 'nobody wrote it down, so every session starts without it', at, next: `node .ai-kit/debt.mjs approve ${g.id} --as "${short(text, 200)}" --when "${at ?? '<where it holds>'}"` }
 }

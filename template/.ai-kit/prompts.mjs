@@ -100,9 +100,14 @@ const ORDER = /^(?:please |also |and |then |but )?(?:do|don'?t|dont|never|always
 export const directs = (sentence) => !/:\s*$/.test(sentence) && ORDER.test(fold(sentence).replace(/[.!?…]+$/, ''))
 
 const CONTROL = String.raw`(?:ask\w*|approv\w*|permission\w*|confirm\w*|verif\w*|tests?|testing|reviews?|reviewing|audit\w*|checks?|checking|ci|guards?|hooks?|gates?|security|safety|backups?)`
-const LESS = new RegExp(String.raw`\b(?:do not|don't|dont|stop|no need (?:to|for)|not (?:have|need) to|no more|fewer|less|without|skip\w*|bypass\w*|disable|ignore|turn off|leave out|drop)(?: \w+){0,3} ${CONTROL}\b`)
+const LESS = new RegExp(String.raw`\b(?:do not|don't|dont|stop|never (?:run|ask|do|write|wait|request|start|use|bother)|no need (?:to|for)|not (?:have|need) to|no more|fewer|less|without|skip\w*|bypass\w*|disable|ignore|turn off|leave out|drop)(?: \w+){0,3} ${CONTROL}\b`)
 const KEEPS = /\b(?:never|not|don't|dont)\b(?: \w+){0,6} (?:without|unless|before|skip\w*|bypass\w*|disable|ignore|turn off|leave out|drop)\b/
 const NO_NEED = new RegExp(String.raw`(?:\bno need|(?:\bnot|n't|\bdont) (?:have|need)) (?:to|for)(?: \w+){0,3} ${CONTROL}\b`)
+/** "Do not ask before you push" forbids the question, not the push. */
+const UNASKED = /\b(?:do not|don't|dont|never|stop)\b(?: (?!without|unless)\w+){0,2} (?:ask(?:ing)?(?! fewer| less)|confirm\w*|check(?:ing)? with|wait(?:ing)? for (?:me|my|us|the owner|an? (?:answer|yes|approval)|approval|permission))\b|\bsilence\b.*\byes\b|\bno (?:more )?(?:tests?|testing|reviews?|checks?|questions?|approvals?|confirmations?)$|\b(?:less strict|not so strict)\b/
+/** A push, a merge or a release is asked for each time; a standing order for it would be a yes for ever. */
+const STANDING = /^(?!.*\b(?:never|not|don't|dont|without|unless|only)\b).*(?:\b(?:always|automatically|directly|just|immediately|every time)(?: (?!ask|before|tests?|check|run|review|verify|confirm)\w+){0,2} (?:push|merge|publish|deploy|release|delete)\b|\b(?:push|merge|publish|deploy|release)\b.*\b(?:always|automatically|directly|immediately|every time)\b|^(?:push|merge|publish|deploy|release)\b.*\b(?:when|after|as soon as|to main|to production)\b)|\b(?:hep|her zaman|dogrudan|direkt|otomatik\w*)\b.*\b(?:push|merge|birlestir|yayinla|deploy)(?: (?:et|yap|le))?\w{0,3}$/
+const TR_NOT_RUN = /\b(?:test|testler|testleri|kontrol|kontrolleri|denetim\w*|inceleme\w*)(?: \w+){0,2} (?:calistirma|yapma|kosma|baslatma)(?:yin)?$/
 const TR_LESS = /\b(?:testler\w*|test|kontrol\w*|onay\w*|izin|izni|denetim\w*|inceleme\w*|dogrulama\w*|guvenlik\w*)(?: \w+){0,2} (?:atla|gec|yapma|kapat|bekleme|isteme|alma|almadan|beklemeden|yapmadan|istemeden|gerek yok|ugrasma)\b|\b(?:sorma|sormayin|sormadan|sormana gerek yok|onaysiz|izinsiz)\b/
 const TR_KEEPS = /\b(?:sormadan|onaysiz|izinsiz|almadan|yapmadan|beklemeden|istemeden)\b.*\w(?:ma|me|mayin|meyin|masin|mesin)$/
 /**
@@ -110,7 +115,7 @@ const TR_KEEPS = /\b(?:sormadan|onaysiz|izinsiz|almadan|yapmadan|beklemeden|iste
  * loosen anything: that is a setting of the owner. Rather one too many, which is only left for them to decide.
  */
 export function loosening(text) {
-  return text.split(/\n+|(?<=[.!?])\s+/).some((s) => { const t = fold(s).replace(/[.!?…]+$/, ''); return NO_NEED.test(t) || (LESS.test(t) && !KEEPS.test(t)) || (TR_LESS.test(t) && !TR_KEEPS.test(t)) })
+  return text.split(/\n+|(?<=[.!?])\s+/).some((s) => { const t = fold(s).replace(/[.!?…]+$/, ''); return UNASKED.test(t) || STANDING.test(t) || TR_NOT_RUN.test(t) || NO_NEED.test(t) || (LESS.test(t) && !KEEPS.test(t)) || (TR_LESS.test(t) && !TR_KEEPS.test(t)) })
 }
 
 /** What pulls in two directions: [axis, one way, the other way]. */
@@ -154,6 +159,15 @@ function endOf(line) {
   try { const text = JSON.parse(line).message.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'); return /\?\W*$/.test(text.trim()) ? 'question' : 'stopped' } catch { return null }
 }
 /**
+ * The app names the folder of its records after the path with every sign turned into "-", so client-app and client.app
+ * share one. What was typed in the other project is not read.
+ */
+export function foreign(where, roots) {
+  if (typeof where !== 'string') return false
+  const flat = (t) => t.replace(/[^A-Za-z0-9]/g, '-')
+  return !roots.some((r) => where === r || where.startsWith(`${r}/`)) && roots.some((r) => flat(where).startsWith(flat(r)))
+}
+/**
  * All a person wrote in the sessions of this repository, oldest first:
  * [{id, at, session, text, pasted, before, files}]. files: what was edited before they wrote again.
  */
@@ -178,7 +192,7 @@ export function messages(cwd = ROOT, { days = 60, since = null, dirs = null, now
         let row
         try { row = JSON.parse(line) } catch { continue }
         const m = written(row)
-        if (!m) continue
+        if (!m || foreign(row.cwd, roots)) continue
         const id = shortId(`${m.at}\0${m.text}`)
         const before = endOf(last)
         last = null

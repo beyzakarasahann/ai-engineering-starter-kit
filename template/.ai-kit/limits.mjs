@@ -1,6 +1,6 @@
 // What a run may do: the owner's "autonomy" settings, narrowed for one run. Asked by autopilot.mjs when it
 // chooses and judges tasks, and by the guard hook before every edit and command of the session that runs.
-import { appendFileSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join as path } from 'node:path'
 import { classify, config, globPattern, isGate, isPrivate, isTest, matches } from './lib.mjs'
 import { minutesIn, scaled, wish } from './time.mjs'
@@ -24,7 +24,7 @@ export function limitsOf(a, o = {}) {
   for (const n of NUMBERS) if (typeof a[n] !== 'number' || !(a[n] >= 0)) throw new Error(`autonomy.${n} is a number`)
   const unknown = Object.keys(o).filter((k) => k !== '_' && !START_OPTIONS.includes(k))
   if (unknown.length || o._?.length) throw new Error(`start knows ${START_OPTIONS.map((k) => `--${k}`).join(', ')}; not ${[...unknown, ...(o._ ?? [])].join(', ')}`)
-  const said = o.say === undefined ? null : wish(o.say)
+  const said = o.say === undefined ? null : wish(o.say, o.for)
   const duration = o.for === undefined ? said?.minutes ?? null : /^\d+$/.test(o.for) ? Number(o.for) : minutesIn(o.for)
   if (o.for !== undefined && !duration) throw new Error('--for: a duration such as 5h or 90 minutes')
   if (duration !== null && !(duration >= 5)) throw new Error('at least 5 minutes: less is no run')
@@ -93,6 +93,10 @@ export function step(cwd, now = Date.now()) {
     if (last !== null && now - last > QUIET) appendFileSync(path(learningDir(cwd), 'autopilot-gaps'), `${last} ${now}\n`)
     appendFileSync(path(learningDir(cwd), 'autopilot-steps'), '.')
   } catch { /* a count is no gate */ }
+}
+/** A long command has ended: the time it took was work and no silence. */
+export function worked(cwd) {
+  try { const now = new Date(); utimesSync(path(learningDir(cwd), 'autopilot-steps'), now, now) } catch { /* no run */ }
 }
 /**
  * Minutes since the start, and those of them in which somebody worked: without the owner's pauses and without long

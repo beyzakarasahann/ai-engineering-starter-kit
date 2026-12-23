@@ -275,6 +275,12 @@ function decideNow(id, state, why, list, by, until) {
   const before = kept.decisions[id]
   const kind = x?.kind ?? kept.ideas[id]?.type ?? before?.kind
   if (!kind) throw new Error(`no entry ${id ?? ''}`)
+  if (state === 'deferred') {
+    // Putting off holds back. It must not be the way around a no, or bring something forward.
+    if (['dismissed', 'done'].includes(before?.state)) throw new Error(`${id} is ${before.state}: that is not put off. Only the owner opens it again: accept`)
+    if (until && until <= new Date().toISOString().slice(0, 10)) throw new Error('--until: a day after today')
+    if (stateOf(before) === 'deferred' && until && !(before.until && until >= before.until)) throw new Error(`${id} is put off ${before.until ? `until ${before.until}` : 'without a day'}. Sooner is the owner's decision: accept`)
+  }
   // Title and place stay, so that the same thing in other words is recognised after the entry is gone.
   kept.decisions[id] = { state, kind, title: x?.title ?? kept.ideas[id]?.title ?? before?.title, files: x?.files ?? before?.files, why, ...(until ? { until } : {}), ...(by && before?.state !== 'accepted' ? { by } : {}), ...(state === 'accepted' || before?.agreed ? { agreed: true } : {}), at: new Date().toISOString() }
   if (['dismissed', 'done'].includes(state)) delete kept.wanted[id]
