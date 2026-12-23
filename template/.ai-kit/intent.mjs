@@ -14,7 +14,7 @@ import { standing } from './flow.mjs'
 import { redact } from './integrity.mjs'
 import { present } from './kit.mjs'
 import { ROOT, config, git, isMain } from './lib.mjs'
-import { lessons, relevant, wordsOf } from './memory.mjs'
+import { lessons, over, relevant, wordsOf } from './memory.mjs'
 import { cli, currentBranch, daysSince, learningDir, load, log, options, readLog, shortId, slug } from './state.mjs'
 import { minutesIn } from './time.mjs'
 
@@ -221,7 +221,7 @@ export function sceneOf(cwd = ROOT, c = config(), now = Date.now()) {
   const b = backlog(cwd)
   const ideas = Object.values(b.ideas).filter((x) => x?.title && [undefined, 'accepted'].includes(stateOf(b.decisions[x.id])))
   const past = readLog('attempts', cwd).filter((a) => a.title && a.state !== 'rejected' && daysSince(a.at, now) <= 14).reverse()
-  const known = lessons(cwd, c).filter((l) => !l.unfit)
+  const known = lessons(cwd, c).filter((l) => !l.unfit && !over(l))
   return {
     open: work.sort((x, y) => y.here - x.here || y.at.localeCompare(x.at)),
     ideas: ideas.sort((x, y) => (stateOf(b.decisions[y.id]) === 'accepted') - (stateOf(b.decisions[x.id]) === 'accepted')).map(({ id, title }) => ({ id, title })),
@@ -286,7 +286,7 @@ export function tell(u) {
 
 /* ---------- what it costs the owner ---------- */
 
-/** What the owner typed in the sessions of this folder: when, and which words, for counting. Nothing of it is printed or kept. */
+/** What the owner typed in the sessions of this folder: when, for counting. Nothing of it is printed or kept. */
 export function typedIn(lines) {
   const out = { prompts: [], questions: [] }
   for (const l of lines) {
@@ -296,9 +296,7 @@ export function typedIn(lines) {
     if (r.isSidechain) continue
     if (r.type === 'assistant') { for (const x of r.message?.content ?? []) if (x.type === 'tool_use' && x.name === 'AskUserQuestion') out.questions.push(r.timestamp); continue }
     if (r.type !== 'user' || r.isMeta || r.origin?.kind !== 'human') continue
-    const body = r.message?.content
-    const text = (typeof body === 'string' ? body : (body ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n')).replace(/<(pasted_content|system-reminder)\b[\s\S]*?<\/\1\b[^>]*>/g, ' ')
-    out.prompts.push({ at: r.timestamp, words: wordsOf(tidy(text)) })
+    out.prompts.push({ at: r.timestamp })
   }
   return out
 }
@@ -311,8 +309,6 @@ export function measured({ intents, attempts, prompts, questions, since }) {
   const judged = [...verdicts.values()]
   const done = attempts.filter((a) => recent(a) && a.state === 'done' && a.minutes >= 0)
   const spans = done.map((a) => { const from = new Date(Date.parse(a.at) - a.minutes * 60_000).toISOString(); return prompts.filter((p) => p.at > from && p.at <= a.at).length })
-  const said = prompts.filter((p) => recent(p) && p.words.size >= 4)
-  const again = said.filter((p, i) => said.slice(0, i).some((q) => { const both = [...p.words].filter((w) => q.words.has(w)).length; return both / Math.max(p.words.size, q.words.size) >= 0.75 })).length
   return {
     finished: done.length,
     // The one that began it was typed before "begin", so it is added to what fell into the time of the work.
@@ -320,7 +316,6 @@ export function measured({ intents, attempts, prompts, questions, since }) {
     withoutIntervention: prompts.length ? share(spans.filter((n) => !n).length, done.length) : null,
     interpreted: asked.length, clarification: share(asked.filter((x) => x.ask).length, asked.length), questions: questions.filter((at) => at >= since).length,
     judged: judged.length, wrong: share(judged.filter((x) => x.verdict === 'wrong').length, judged.length), aligned: share(judged.filter((x) => x.verdict === 'right').length, judged.length),
-    prompts: said.length, repeated: share(again, said.length),
   }
 }
 export function measure(cwd = ROOT, days = 30, dir = sessionsDir(cwd), now = Date.now()) {
@@ -337,7 +332,7 @@ export function measureText(m, days) {
     `sentences where the records called for a question: ${p(m.clarification)} (of ${m.interpreted}); questions really asked in a dialog: ${m.questions}`,
     `taken for something else, in the owner's judgement: ${p(m.wrong)} (of ${m.judged} judged)`,
     `delivered what was meant: ${p(m.aligned)} (of ${m.judged} judged)`,
-    `messages that repeat an earlier one: ${p(m.repeated)} (of ${m.prompts} with four words or more)`,
+    'what was said again, and why: node .ai-kit/debt.mjs',
     ...(m.interpreted && m.judged < 10 ? ['Fewer than ten were judged: these shares say little.'] : []),
   ].join('\n')
 }

@@ -139,7 +139,7 @@ Programs read `node .ai-kit/discover.mjs next --json`: a list of tasks with `ver
 - **Whether to ask**: only if nothing or more than one thing fits. Who has said that they want fewer questions gets the latest thing that fits, named; never for deleting, undoing or finishing.
 - **What was not allowed.** Only an order names a push, a merge, publishing, deleting, sending or paying: "merge it" does, "finish the merge dialog" does not. Neither a guess nor anything learned adds one, and a named one still passes the guard and the checks.
 
-A wrong guess: `was <id> wrong --meant simplify` counts it. It changes later answers only as a wish in `memory.mjs feedback '"nicer" means simplify' --said "..."`, and only if the guard heard the owner say it. `measure` counts messages per finished piece of work, questions, wrong guesses and repeated messages, from the records and from the sessions Claude Code keeps of this folder. The words of a sentence are not kept.
+A wrong guess: `was <id> wrong --meant simplify` counts it. It changes later answers only as a wish in `memory.mjs feedback '"nicer" means simplify' --said "..."`, and only if the guard heard the owner say it. `measure` counts messages per finished piece of work, questions and wrong guesses, from the records and from the sessions Claude Code keeps of this folder. The words of a sentence are not kept.
 
 It knows words, not meaning: what it does not recognise it calls a guess.
 
