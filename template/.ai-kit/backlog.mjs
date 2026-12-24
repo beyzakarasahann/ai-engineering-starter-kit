@@ -4,8 +4,9 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { redact } from './integrity.mjs'
-import { ROOT, config, snapshot, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
+import { ROOT, config, git, snapshot, isCode, isPrivate, isTest, globPattern, matches } from './lib.mjs'
 import { isLivingDoc } from './docs.mjs'
+import { commandsIn } from './hooks/guard.mjs'
 import { REASONS, large, objections } from './judgement.mjs'
 import { wordsOf } from './memory.mjs'
 import { currentBranch, hollow, learningDir, load, runCheck, shortId, views } from './state.mjs'
@@ -121,11 +122,21 @@ export function refusals(x, repo, c = config()) {
 /* ---------- Seen to happen, seen to be gone ---------- */
 
 // What prints a file shows the words that stand in it, not what the program does.
-const PRINTS = /^\s*(cd|cat|head|tail|sed|awk|cut|sort|uniq|tr|grep|rg|ls|find|wc|echo|printf|git)\b/
-const onlyPrints = (command) => command.split(/[|&;\n]+/).filter((p) => p.trim()).every((p) => PRINTS.test(p))
+// A help against mistakes: whoever wants to can still write a command that proves nothing.
+const PRINTS = new Set('cd pwd cat tac nl head tail less more bat sed awk gawk cut sort uniq tr column fold paste diff cmp xxd od strings jq grep egrep fgrep rg ls find stat file wc echo printf git test [ true false exit : sleep export set tee'.split(' '))
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+function onlyPrints(command) {
+  return commandsIn(command).every((words) => {
+    const name = words[0].split('/').pop()
+    // What such a shell runs is in the list by itself.
+    if (name === 'eval' || (SHELLS.has(name) && words.some((w) => /^-\w*c$/.test(w)))) return true
+    const runs = name === 'find' ? words.findIndex((w) => /^-(exec|execdir|ok|okdir)$/.test(w)) : -1
+    return PRINTS.has(name) && (runs < 0 || PRINTS.has((words[runs + 1] ?? 'cat').split('/').pop()))
+  })
+}
 function badRun(e) {
   if (!text(e.run) || !text(e.shows) || flat(e.shows).length < 3) return ['evidence: {"run": "command", "shows": "what it prints because of the fault, 3 characters or more", "then": "what it prints once repaired, if you know", "says"}']
-  if (onlyPrints(e.run) || hollow(e.run)) return [`"${e.run}" shows what stands in a file, not what happens: run the code itself`]
+  if (onlyPrints(e.run)) return [`"${e.run}" shows what stands in a file, not what happens: run the code itself`]
   if (flat(e.run).includes(flat(e.shows))) return [`"${e.shows}" stands in the command itself, so seeing it proves nothing`]
   if (e.then !== undefined && (!text(e.then) || flat(e.then) === flat(e.shows))) return ['"then": what it prints once repaired, other than "shows"']
   return []
@@ -151,12 +162,34 @@ export function unshown(x, cwd = ROOT) {
 }
 /** What came with an import was written elsewhere and nobody here has read it: no script runs it. */
 const UNREAD = 'it came in from another clone, so no script runs it. Read it, then run it yourself'
-/** Whether what an open entry was found by still happens. null: it was not found by a command, or that is not run here. */
-export function happens(idea, cwd = ROOT) {
-  if (idea?.foreign) return null
-  const runs = (idea?.evidence ?? []).filter((e) => e.run).map((e) => ({ e, r: attempt(e, cwd) })).filter((x) => !x.r.refused)
-  return runs.length ? runs.some(({ e, r }) => r.output.includes(flat(e.shows))) : null
+const shows = (look, e) => !!look?.problems?.some((q) => `${q.at} ${q.what}`.includes(e.has))
+const onScreen = (e) => `seen in ${e.seen}`
+const headTree = (cwd) => git(['rev-parse', 'HEAD^{tree}'], { cwd, allowFail: true }).trim()
+/**
+ * What of the evidence does not show the fault when work begins: whatever is seen at the end is then not the merit of
+ * this work. gone: names as in the proof. quiet: no command shows it any more. look: screens nobody saw with this content.
+ */
+export function atBegin(idea, cwd = ROOT) {
+  const out = { gone: [], quiet: false, look: [] }
+  if (!idea) return out
+  const runs = idea.foreign ? [] : idea.evidence.filter((e) => e.run).map((e) => ({ e, r: attempt(e, cwd) })).filter((x) => !x.r.refused)
+  const silent = runs.filter(({ e, r }) => !r.output.includes(flat(e.shows)))
+  out.gone.push(...silent.map(({ e }) => e.run))
+  out.quiet = runs.length > 0 && silent.length === runs.length
+  const screens = idea.evidence.filter((e) => e.seen)
+  if (screens.length) {
+    const now = snapshot({ cwd }).id ?? 'none'
+    const tree = headTree(cwd)
+    for (const e of screens) { const v = views(cwd)[e.seen]; if (!(v?.content === now && v.tree === tree && shows(v, e))) { out.gone.push(onScreen(e)); out.look.push(e.seen) } }
+  }
+  return out
 }
+/** Without the screens on which the fault was seen after all, before the change and since the work began. */
+export const stillGone = (gone, idea, started, cwd = ROOT) => (gone ?? []).filter((how) => !idea?.evidence.some((e) => {
+  if (!e.seen || onScreen(e) !== how) return false
+  const before = load('views', {}, cwd).work?.[currentBranch(cwd)]?.[e.seen]?.before
+  return Date.parse(before?.at) >= Date.parse(started) && shows(before, e)
+}))
 
 /** A picture lies under a name that the next look writes over. The one that proves something is kept apart. */
 function keepPicture(shot, name, cwd) {
@@ -172,25 +205,26 @@ export const pictured = (evidence, id, cwd = ROOT) => evidence.map((e, i) => {
   const v = e.seen && views(cwd)[e.seen]
   if (!v) return e
   const picture = keepPicture(v.shot, `found-${id}-${i + 1}`, cwd)
-  return { ...e, ...(picture ? { picture } : {}), ...(v.problems.some((q) => `${q.at} ${q.what}`.includes(e.has)) ? { measured: true } : {}) }
+  return { ...e, ...(picture ? { picture } : {}), ...(shows(v, e) ? { measured: true } : {}) }
 })
 /**
- * The same ways that showed the fault are gone again at the end. still: it is not repaired.
+ * The same ways that showed the fault are gone again at the end. still: it is not repaired. seen: which ways still show it.
  * look: nobody looked at the screen since. barred: could not be repeated here. doubt: [{why, proof}], it no longer shows,
  * and no script can tell a repair from another fault: that takes somebody's word, and stays one. proof: [{how, was, now, before, after}], kept with the answer.
  * criteria: run the checks of the entry too; a run of /improve does that itself.
  */
 export function ended(idea, { cwd = ROOT, criteria = true } = {}) {
-  const out = { still: [], look: [], barred: [], doubt: [], proof: [] }
+  const out = { still: [], seen: [], look: [], barred: [], doubt: [], proof: [] }
+  const doubt = (e, r, why) => out.doubt.push({ why: `${e.run} no longer prints "${e.shows}", but ${why}, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`, proof: { how: e.run, was: redact(e.shows), unsure: true, now: brief(r.output) } })
   idea.evidence.forEach((e, i) => {
     if (e.run && idea.foreign) out.barred.push(`${e.run}: ${UNREAD}`)
     else if (e.run) {
       const r = attempt(e, cwd)
       if (r.refused) out.barred.push(`${e.run}: ${r.output}`)
-      else if (r.output.includes(flat(e.shows))) out.still.push(`it still happens: ${e.run} prints "${e.shows}"`)
-      else if (e.then && !r.output.includes(flat(e.then))) out.still.push(`${e.run} no longer prints "${e.shows}", but not "${e.then}" either, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`)
+      else if (r.output.includes(flat(e.shows))) { out.still.push(`it still happens: ${e.run} prints "${e.shows}"`); out.seen.push(e.run) }
+      else if (e.then && !r.output.includes(flat(e.then))) doubt(e, r, `not "${e.then}" either`) // "then" was written before the repair: a guess
       // A program may end with an error on purpose, for example when it is used wrongly.
-      else if (!e.then && !r.ok) out.doubt.push({ why: `${e.run} no longer prints "${e.shows}", but it fails, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`, proof: { how: e.run, was: redact(e.shows), unsure: true, now: brief(r.output) } })
+      else if (!e.then && !r.ok) doubt(e, r, 'it fails')
       else out.proof.push({ how: e.run, was: redact(e.shows), now: brief(r.output) })
     } else if (e.seen) {
       const after = load('views', {}, cwd).work?.[currentBranch(cwd)]?.[e.seen]?.after
@@ -198,9 +232,9 @@ export function ended(idea, { cwd = ROOT, criteria = true } = {}) {
       const now = snapshot({ cwd }).id ?? 'none'
       const unseen = load('unseen', {}, cwd)[now]
       if (unseen) out.barred.push(`${e.seen} was not looked at: ${unseen}`)
-      else if (!after?.shot || after.content !== now) out.look.push(`nobody saw ${e.seen} with this content: node .ai-kit/interface.mjs look <address> --view ${view} --widths ${width}${e.seen.includes(':') ? ` --state "${e.seen.slice(e.seen.indexOf(':') + 1)}"` : ''} --when after`)
-      else if (e.measured && after.problems.some((q) => `${q.at} ${q.what}`.includes(e.has))) out.still.push(`it is still seen in ${e.seen}: "${e.has}"`)
-      else out.proof.push({ how: `seen in ${e.seen}`, was: e.has, ...(e.measured ? {} : { unsure: true }), now: e.measured ? 'measured again: gone' : 'a new picture; whether it is gone, the eye decides', before: e.picture ?? null, after: keepPicture(after.shot, `fixed-${idea.id}-${i + 1}`, cwd) })
+      else if (!after?.shot || after.content !== now || (now === 'none' && after.tree !== undefined && after.tree !== headTree(cwd))) out.look.push(`nobody saw ${e.seen} with this content: node .ai-kit/interface.mjs look <address> --view ${view} --widths ${width}${e.seen.includes(':') ? ` --state "${e.seen.slice(e.seen.indexOf(':') + 1)}"` : ''} --when after`)
+      else if (e.measured && shows(after, e)) { out.still.push(`it is still seen in ${e.seen}: "${e.has}"`); out.seen.push(onScreen(e)) }
+      else out.proof.push({ how: onScreen(e), was: e.has, ...(e.measured ? {} : { unsure: true }), now: e.measured ? 'measured again: gone' : 'a new picture; whether it is gone, the eye decides', before: e.picture ?? null, after: keepPicture(after.shot, `fixed-${idea.id}-${i + 1}`, cwd) })
     }
   })
   if (criteria && !out.still.length) for (const k of idea.criteria.filter((x) => x.check)) {
@@ -269,10 +303,14 @@ export const badDrop = (x) => (!text(x.title) || !Object.hasOwn(TYPES, x.type) ?
 const record = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const dated = (at) => at === undefined || !Number.isNaN(Date.parse(at))
 const sound = (all, fits) => Object.fromEntries(Object.entries(record(all) ? all : {}).filter(([, x]) => record(x) && fits(x)))
+/** The note an import leaves at an entry that was answered here. Older imports left no other mark. */
+export const FROM_ELSEWHERE = 'it came in from another clone'
 /** One damaged record must not hide all the others: it is left out. */
 export const backlog = (cwd) => {
   const kept = load('opportunities', {}, cwd)
-  return { ...kept, decisions: sound(kept.decisions, (d) => dated(d.at)), ideas: sound(kept.ideas, (x) => text(x.title) && Array.isArray(x.evidence) && x.evidence.every(record) && Array.isArray(x.files)), looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {}, came: sound(kept.came, (x) => dated(x.at)) }
+  const ideas = sound(kept.ideas, (x) => text(x.title) && Array.isArray(x.evidence) && x.evidence.every(record) && Array.isArray(x.files))
+  for (const [id, x] of Object.entries(ideas)) if (!x.foreign && x.despite?.because === FROM_ELSEWHERE) ideas[id] = { ...x, foreign: true }
+  return { ...kept, decisions: sound(kept.decisions, (d) => dated(d.at)), ideas, looked: kept.looked ?? {}, wanted: kept.wanted ?? {}, first: kept.first ?? {}, came: sound(kept.came, (x) => dated(x.at)) }
 }
 /* ---------- What came of it ---------- */
 // Finished and tested says that something was built. Whether it was worth building is seen later, by using it.

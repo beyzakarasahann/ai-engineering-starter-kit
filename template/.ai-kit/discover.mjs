@@ -17,8 +17,8 @@
 //   node .ai-kit/discover.mjs export | import <file|->  the backlog for another clone; a yes stays where it was given
 // Every answer moves later rankings: kinds that are dismissed or brought nothing sink, the others rise.
 import { readFileSync } from 'node:fs'
-import { ROOT, classify, config, git, isMain, isTest, matches } from './lib.mjs'
-import { BASES, FACTORS, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, twin, unanswered, unfitAnswer, untrue, worth, stateOf, ended, refusals, unshown } from './backlog.mjs'
+import { ROOT, classify, config, git, isCode, isMain, isTest, matches } from './lib.mjs'
+import { BASES, FACTORS, FROM_ELSEWHERE, MISJUDGED, RISK, TYPES, admit, answerWorth, backlog, badDrop, basisOf, delivered, isLarge, locate, misjudgements, proof, twin, unanswered, unfitAnswer, untrue, worth, stateOf, ended, refusals, stillGone, unshown } from './backlog.mjs'
 import { answers } from './context.mjs'
 import { elsewhere, isLivingDoc, tree, wrong } from './docs.mjs'
 import { SOURCE, hygiene, lineAge } from './hygiene.mjs'
@@ -268,38 +268,52 @@ const everything = (s) => {
 /** What to do next: accepted entries first, then by rank. Phase by phase engines start here. */
 export const choose = (list, { count = 1, maxRisk = 'high' } = {}) => [...list.filter((x) => x.state === 'accepted'), ...list.filter((x) => x.state !== 'accepted')].filter((x) => !['blocked', 'deferred'].includes(x.state) && RISK[x.risk] <= RISK[maxRisk]).slice(0, count)
 
+/** What a script said, without what changes by itself: the line, and the age or number behind it. */
+const unplaced = (t) => t.replace(/\s+\[[^\]]*\]$/, '').replace(/:\d+/g, ':')
+// A document can get another name and still say the same.
+const gist = (kind, t) => (kind === 'false statement' ? unplaced(t).replace(/^[^:]*:/, '') : unplaced(t))
 // Found by reading the code as it is now, so looking again says whether it is gone. The others count what happened before.
 const AGAIN = new Set(['untested hotspot', 'skipped test', 'duplicate', 'unused file', 'unused definition', 'unused dependency', 'false statement', 'old marker'])
 /**
  * Whether an entry may be called done, by what was seen and not by what is said. saw: the word of whoever did it, for
  * what no script can repeat; it is kept as that and never outweighs a fault that still happens.
- * gone: it did not happen any more when the work began, so whatever is seen now is not the merit of this work.
+ * gone, started: what did not show the fault when the work began, from atBegin; what is seen of it now is not the merit of this work.
+ * items: how the entry was found, in full.
  * found: a survey that is there already.
  * @returns {{still: string[], look: string[], barred: string[], doubt: object[], todo: string[], proof: object[]}} todo: all that is missing
  */
-export function closing({ id, kind, title = '', files = [], gone = false }, { cwd = ROOT, c = config(), criteria = true, saw = null, found = null } = {}) {
+export function closing({ id, kind, title = '', items = null, files = [], gone = [], started = null }, { cwd = ROOT, c = config(), criteria = true, saw = null, found = null } = {}) {
   const idea = backlog(cwd).ideas[id]
-  let r = { still: [], look: [], barred: [], doubt: [], proof: [] }
+  let r = { still: [], seen: [], look: [], barred: [], doubt: [], proof: [] }
   if (idea) r = ended(idea, { cwd, criteria })
   else if (AGAIN.has(kind)) {
     const s = found ?? survey({ c })
     const x = s.list.find((y) => y.id === id)
     // The id of some kinds holds the line. A line above it makes the same thing another entry, and that repairs nothing.
-    const place = (t) => t.replace(/:\d+/g, ':')
-    const moved = x ? null : s.list.find((y) => y.kind === kind && place(y.title) === place(title))
+    // Work that began before this version kept only the title, which is cut.
+    const said = (items ?? [title.slice(title.indexOf(': ') + 2)]).map((t) => gist(kind, t))
+    const same = (t) => said.some((a) => (items ? gist(kind, t) === a : gist(kind, t).startsWith(a.slice(0, 60))))
+    const moved = x ? null : s.list.find((y) => y.kind === kind && ((files.length && y.files.join() === files.join()) || y.items.some(same)))
+    // Only markers that are old are listed, and every touch makes one young.
+    const marker = kind === 'old marker' ? s.findings.find((f) => ['marker', kind].includes(f.kind) && files.includes(f.path) && said.includes(unplaced(`${f.path}:${f.line} ${f.what}`))) : null
     // Only the hottest are listed, so one can leave the list without a test.
     const hot = kind === 'untested hotspot' ? s.q.hot.find((y) => files.includes(y.path) && !y.tests.length) : null
+    // The words of a marker in a file that is not searched for them, or has another name now.
+    const words = kind === 'old marker' ? said.map((a) => a.replace(/^.*?\b(TODO|FIXME|HACK|XXX): /, '')).filter((a) => a.length >= 8 && a !== '(no text)') : []
+    const lies = words.length ? s.repo.paths.find((p) => isCode(p, c) && words.some((a) => s.repo.text(p).includes(a))) : null
     const search = { how: 'the search that found it', was: 'found', now: 'no longer found' }
-    if (x || hot) r.still.push(`it is still found: ${x ? x.items[0] : `no test names ${hot.path}`}`)
-    else if (moved) r.doubt.push({ why: `the same is found at another place, ${moved.id}: ${moved.items[0]}. If that is another one`, proof: { ...search, unsure: true, now: `not at its place any more; ${moved.id} says the same elsewhere` } })
+    if (x || hot || marker) r.still.push(`it is still found: ${x ? x.items[0] : hot ? `no test names ${hot.path}` : `${marker.path}:${marker.line} ${marker.what}`}`)
+    else if (moved) r.doubt.push({ why: `the same is found at another place, ${moved.id}: ${moved.items[0]}.`, proof: { ...search, unsure: true, now: `not at its place any more; ${moved.id} says the same elsewhere` } })
+    else if (lies) r.doubt.push({ why: `its words still stand in ${lies}.`, proof: { ...search, unsure: true, now: `not listed any more; its words still stand in ${lies}` } })
     else r.proof.push(search)
   }
-  if (gone) r.proof = r.proof.map((p) => (p.was ? { ...p, unsure: true } : p))
-  const need = [...r.still, ...r.look, ...(saw ? [] : [...r.doubt.map((d) => `${d.why}${/[.:]$/.test(d.why) ? '' : '.'} If that is right as it is: --saw "what you did and saw"`), ...r.barred.map((b) => `could not be repeated here: ${b}. Show it another way: --saw "what you did and saw"`), ...(r.proof.length || r.still.length || r.look.length || r.barred.length || r.doubt.length ? [] : ['nothing shows that it is done: --saw "what you did and saw"'])])]
+  const before = stillGone(gone, idea, started, cwd)
+  r.proof = r.proof.map((p) => (before.includes(p.how) ? { ...p, unsure: true } : p))
+  const need = [...r.still, ...r.look, ...(saw ? [] : [...r.doubt.map((d) => `${d.why}${/[.:]$/.test(d.why) ? '' : '.'} If it is repaired all the same: --saw "what you did and saw"`), ...r.barred.map((b) => `could not be repeated here: ${b}. Show it another way: --saw "what you did and saw"`), ...(r.proof.length || r.still.length || r.look.length || r.barred.length || r.doubt.length ? [] : ['nothing shows that it is done: --saw "what you did and saw"'])])]
   return { ...r, todo: need, proof: [...r.proof, ...(saw ? r.doubt.map((d) => d.proof) : []), ...(saw ? [{ how: 'said', was: null, now: redact(saw).replace(/\s+/g, ' ').trim().slice(0, 300) }] : [])] }
 }
 /** In one line, and honest about what is only somebody's word. */
-export const proofText = (proof) => (proof?.length ? proof.map((p) => (p.how === 'said' ? `said, not measured: ${p.now}` : `${p.how}: ${p.was && p.was !== 'found' ? `"${p.was}" before, now ` : ''}${p.now.slice(0, 120)}${p.after ? ` (picture ${p.after})` : ''}`)).join('; ') : 'no proof was kept')
+export const proofText = (proof) => (proof?.length ? proof.map((p) => (p.how === 'said' ? `said, not measured: ${p.now}` : `${p.how}: ${p.was && p.was !== 'found' ? `"${p.was}" before, now ` : ''}${p.now.slice(0, 120)}${p.unsure ? ', which alone is no proof' : ''}${p.after ? ` (picture ${p.after})` : ''}`)).join('; ') : 'no proof was kept')
 
 export const decide = (...args) => locked('opportunities', ROOT, () => decideNow(...args))
 function decideNow(id, state, why, list, by, until, proof) {
@@ -364,7 +378,7 @@ export function carry(text, kept) {
     // Its commands were written elsewhere, and its pictures are not here.
     const x = { ...y, foreign: true, evidence: y.evidence.map(({ picture: _, measured: __, ...e }) => e) }
     const same = twin(x, closed.filter((y) => y.id !== id))
-    kept.ideas[id] = same ? { ...x, despite: { id: same.id, because: 'it came in from another clone' } } : x
+    kept.ideas[id] = same ? { ...x, despite: { id: same.id, because: FROM_ELSEWHERE } } : x
   }
   return { ideas: ideas.length, answers: answers.length }
 }

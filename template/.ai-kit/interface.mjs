@@ -19,7 +19,7 @@ import { browser, foreign, visit } from './browser.mjs'
 import { tree } from './docs.mjs'
 import { keepEvidence } from './evaluate.mjs'
 import { redact } from './integrity.mjs'
-import { ROOT, config, isMain, isPrivate, isTest, matches, snapshot } from './lib.mjs'
+import { ROOT, config, git, isMain, isPrivate, isTest, matches, snapshot } from './lib.mjs'
 import { FACE, cli, currentBranch, learningDir, load, locked, options, save, shortId, slug } from './state.mjs'
 
 const KINDS = {
@@ -241,7 +241,7 @@ export function main(argv, cwd = ROOT, c = config()) {
       shot = { path, hash: createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16) }
     }
     const v = { view: short(o.view, 40), width: d.width, ...(o.state ? { state: short(o.state, 40) } : {}) }
-    const entry = { ...d, ...(shot ? { shot } : {}), at: new Date().toISOString(), content: contentOf(cwd) }
+    const entry = { ...d, ...(shot ? { shot } : {}), at: new Date().toISOString(), content: contentOf(cwd), tree: git(['rev-parse', 'HEAD^{tree}'], { cwd, allowFail: true }).trim() }
     const kept = change((s, w) => {
       const x = w[keyOf(v)] ??= v
       const when = o.when ?? (x.before ? 'after' : 'before')
@@ -249,7 +249,7 @@ export function main(argv, cwd = ROOT, c = config()) {
       if (keepAs) { const path = join(shot.path, '..', `${keepAs}${when}.png`); renameSync(shot.path, path); shot.path = path }
       x[when] = entry
       if (when === 'before') { delete x.after; delete x.judged }
-      s.latest[keyOf(v)] = { ...v, problems: entry.problems, shot, at: entry.at }
+      s.latest[keyOf(v)] = { ...v, problems: entry.problems, shot, at: entry.at, content: entry.content, tree: entry.tree }
       for (const old of Object.keys(s.latest).slice(0, -60)) delete s.latest[old]
       return { x, when }
     })

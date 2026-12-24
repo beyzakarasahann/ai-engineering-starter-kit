@@ -188,7 +188,7 @@ function outcome(x) {
 function proved(proof, name) {
   const way = (p) => (p.how === 'said' ? 'said' : p.how.startsWith('seen in ') ? 'seen' : p.how === 'the search that found it' ? 'search' : p.was ? 'run' : 'check')
   const more = { said: (p) => p.now, seen: (p) => h('code', {}, p.how.slice(8)), run: (p) => [h('code', {}, p.how), `: "${p.was}" → "${p.now}"`], check: (p) => h('code', {}, p.how), search: () => null }
-  return [h('ul', { class: 'said' }, proof.map((p) => h('li', {}, say.solvedBy[way(p)], way(p) !== 'search' && '. ', more[way(p)](p)))),
+  return [h('ul', { class: 'said' }, proof.map((p) => h('li', {}, (p.unsure && say.unsureBy[way(p)]) || say.solvedBy[way(p)], way(p) !== 'search' && '. ', more[way(p)](p)))),
     proof.filter((p) => p.after).map((p) => h('div', { class: 'pictures' }, [[say.before, p.before], [say.afterwards, p.after]].filter(([, file]) => file).map(([w, file]) => h('figure', {}, picture(file, `${w}: ${name}`), h('figcaption', {}, w)))))]
 }
 function discovery(x) {

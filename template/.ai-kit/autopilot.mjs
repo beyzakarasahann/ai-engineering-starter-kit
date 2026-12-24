@@ -16,7 +16,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEPENDENCIES, MANIFESTS, ROOT, config, git, isMain, isTest, needsAudit, readState, snapshot } from './lib.mjs'
-import { backlog, basisOf, happens, isLarge } from './backlog.mjs'
+import { atBegin, backlog, basisOf, isLarge } from './backlog.mjs'
 import { reading, readingText } from './context.mjs'
 import { lacking } from './judgement.mjs'
 import { closing, decide, effortOf, factsOf, failuresAt, look, prompt, sideOf, specification, survey } from './discover.mjs'
@@ -212,7 +212,8 @@ function evaluate(run, t, o) {
   // A bug is gone when what showed it no longer does, whatever the criteria say.
   if (!failures.length) {
     const end = closing(t, { criteria: false, saw: o.saw })
-    const open = [...end.look, ...(o.saw ? [] : end.doubt.map((d) => `${d.why} If that is right as it is: --saw "what you did and saw"`))]
+    const open = [...end.look, ...(o.saw ? [] : end.doubt.map((d) => `${d.why} If it is repaired all the same: --saw "what you did and saw"`))]
+    t.gone = t.gone?.filter((how) => !end.seen.includes(how))
     if (open.length && !end.still.length) return { todo: open, failures, files, lines }
     failures.push(...end.still)
     t.proof = [...criteria.filter((k) => k.how).map((k) => (k.result === 'proved' ? { how: k.how, was: null, now: `passes: ${k.text}` } : k.result === 'seen by the agent' ? { how: 'said', was: null, now: k.how } : null)).filter(Boolean), ...end.proof, ...end.barred.map((b) => ({ how: 'said', was: null, now: `could not be repeated: ${b}` }))]
@@ -390,7 +391,7 @@ function advance(run) {
   const s = survey({ until: run.from })
   const x = pick(s.list, run, s.c)
   if (x) {
-    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, idea: !!x.idea, large: isLarge(x), success: x.idea?.success, notDoing: x.idea?.notDoing, score: x.score, state: 'open', ...(x.idea && happens(x.idea) === false ? { gone: true } : {}), alone: !snapshot().id, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
+    const t = { id: x.id, title: x.title, kind: x.kind, side: sideOf(x.kind), files: x.files, risk: x.risk, effort: factsOf(x, s).effort, expected: expected(effortOf(x), readLog('attempts')).minutes, idea: !!x.idea, large: isLarge(x), success: x.idea?.success, notDoing: x.idea?.notDoing, score: x.score, state: 'open', gone: atBegin(x.idea).gone, items: x.items.slice(0, 20), alone: !snapshot().id, from: git(['rev-parse', 'HEAD']).trim(), started: new Date().toISOString(), attempts: [], criteria: specification(x, s).acceptance.map((k) => ({ ...k, ...(k.check ? { before: runCheck(k.check).ok ? 'passed' : 'failed' } : {}) })) }
     run.tasks.push(t)
     run.open = t.id
     run.idle = 0

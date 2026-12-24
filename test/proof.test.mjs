@@ -28,8 +28,8 @@ test('proof: a line of code is a suspicion and no bug; a bet may say so', () => 
   assert.match(why(QUOTE), /a bug has to be seen happening/)
   assert.equal(refusals({ ...BUG, evidence: [QUOTE], basis: 'speculative', assumes: ['it is called'], test: 'call it' }, repo, DEFAULTS).join(), '')
   assert.match(why(QUOTE, { run: 'cat src/sum.js', shows: 'a - b' }), /what stands in a file, not what happens/)
-  for (const run of ['cat src/sum.js | head -3', 'cd src && cat sum.js']) assert.match(why(QUOTE, { run, shows: 'a - b' }), /what stands in a file/, run)
-  assert.doesNotMatch(why(QUOTE, { run: 'cat src/sum.js | node', shows: 'a - b' }), /what stands in a file/)
+  for (const run of ['cat src/sum.js | head -3', 'cd src && cat sum.js', 'cat src/sum.js && true', 'cat src/sum.js; exit 1', 'grep -E "a|b" src/sum.js', "awk '{ print; }' src/sum.js", '(cat src/sum.js)', '/bin/cat src/sum.js', 'LC_ALL=C cat src/sum.js', 'nl src/sum.js', 'sh -c "cat src/sum.js"']) assert.match(why(QUOTE, { run, shows: 'a - b' }), /what stands in a file/, run)
+  for (const run of ['cat src/sum.js | node', 'echo "$(node say.js)"', 'find . -name say.js -exec node {} \\;', 'cd src && node ../say.js', 'sh -c "node say.js"']) assert.equal(why(QUOTE, { run, shows: 'sum is 0' }), '', run)
   assert.match(why(QUOTE, { run: 'node -e "console.log(\'broken\')"', shows: 'broken' }), /stands in the command itself/)
   assert.match(why(QUOTE, { run: 'node say.js' }), /"shows"/)
 })
@@ -67,7 +67,8 @@ test('proof: "then" has to be printed at the end', () => using(FILES, (r) => {
   const { go, add, id } = setUp(r)
   add({ ...RUN, then: 'sum is 4' })
   r.write('src/sum.js', 'export const sum = (a, b) => a * b * 2\n')
-  assert.match(go('done', id()).out, /but not "sum is 4" either/)
+  assert.match(go('done', id()).out, /not done:[\s\S]*but not "sum is 4" either/)
+  assert.match(go('done', id(), '--saw', 'the guess was wrong').out, /done\.[\s\S]*alone is no proof/, 'it was written before the repair')
 }))
 test('proof: the everyday way asks for the same, and says when a fault is gone already', () => using(FILES, (r) => {
   const { add, id, kept } = setUp(r)
@@ -106,6 +107,33 @@ test('proof: a line above it repairs nothing', () => using({ ...FILES, 'README.m
   r.node('.ai-kit/verify.mjs', ['--quick'])
   assert.match(r.node('.ai-kit/flow.mjs', ['done', '--did', 'x']).out, /^done: [\s\S]*no longer found/)
 }))
+test('proof: long text, another name and a touched line repair nothing', () => using({ ...FILES, 'README.md': `# x\n\n1\n2\n3\n4\n5\nSee \`src/${'very-long-name-'.repeat(8)}.js\`.\n`, 'src/sum.js': `// TODO: handle strings too\n${FILES['src/sum.js']}` }, (r) => {
+  const { go } = setUp(r)
+  const flow = (...a) => r.node('.ai-kit/flow.mjs', a).out
+  const all = (kind) => JSON.parse(go('--all', '--json').out).filter((y) => y.kind === kind)
+  const done = () => { r.node('.ai-kit/verify.mjs', ['--quick']); return flow('done', '--did', 'x') }
+  const [x] = all('false statement')
+  flow('begin', x.id)
+  const said = r.read('README.md')
+  r.write('README.md', `more\n\n${said}`)
+  assert.match(done(), /not done yet:[\s\S]*found at another place/)
+  r.run('mv', 'README.md', 'GUIDE.md')
+  assert.match(done(), /not done yet:[\s\S]*found at another place/)
+  flow('drop', '--why', 'x')
+  r.run('reset', '-q', '--hard')
+  r.run('rm', '-q', '--cached', 'src/sum.js'); r.run('commit', '-qm', 'without')
+  r.run('add', '-A'); r.run('commit', '-qm', 'old', '--date', '2024-01-02T00:00:00Z')
+  const [m] = all('old marker')
+  assert.ok(m, 'the marker is old')
+  flow('begin', m.id)
+  r.write('src/sum.js', `  ${r.read('src/sum.js')}`)
+  r.commit('touched')
+  assert.match(done(), /not done yet:[\s\S]*it is still found: src\/sum\.js:1 TODO: handle strings too/)
+  r.write('say.js', r.read('say.js').replace('./src/sum.js', './src/add.js')); r.run('mv', 'src/sum.js', 'src/add.js')
+  assert.match(done(), /not done yet:[\s\S]*its words still stand in src\/add\.js/)
+  r.write('src/add.js', FILES['src/sum.js'])
+  assert.match(done(), /^done: [\s\S]*no longer found/)
+}))
 test('proof: a repair that somebody else made is not the merit of this work', () => using(FILES, (r) => {
   const { add, id } = setUp(r)
   add()
@@ -135,8 +163,30 @@ test('proof: no script runs a command that came in from another clone', () => us
   r.write('src/sum.js', 'export const sum = (a, b) => a + b // (a, b) => a - b\n')
   r.node('.ai-kit/verify.mjs', ['--quick'])
   assert.match(r.node('.ai-kit/flow.mjs', ['done', '--did', 'x']).out, /could not be repeated here: [\s\S]*no script runs it/)
+  // An entry that an older version brought in has only the note.
+  const older = kept(); delete older.ideas[x.id].foreign; older.ideas[x.id].despite = { id: 'abcdef12', because: 'it came in from another clone' }
+  r.write('.git/ai-kit-learning/opportunities.json', JSON.stringify(older))
+  assert.match(go('done', x.id).out, /no script runs it/)
   assert.match(r.node('.ai-kit/flow.mjs', ['done', '--did', 'x', '--saw', 'ran it: 4']).out, /^done: [\s\S]*said, not measured: ran it: 4/)
   assert.deepEqual([existsSync(join(r.dir, 'RAN')), existsSync(join(r.dir, 'RAN2'))], [false, false])
+}))
+test('proof: a screen that somebody else repaired proves nothing for this work', () => using({ ...FILES, 'src/page.html': '<h1>a</h1>\n' }, (r) => {
+  const { add, id, kept } = setUp(r)
+  const flow = (...a) => r.node('.ai-kit/flow.mjs', a).out
+  const seen = (problems, picture, when) => { r.write('.git/shot.png', picture); const x = r.node('.ai-kit/interface.mjs', ['enter', '-', '--view', 'home', '--shot', '.git/shot.png', '--when', when], JSON.stringify({ version: 1, path: '/', width: 375, height: 800, problems, style: {}, counts: {} })); assert.equal(x.code, 0, x.out) }
+  const fault = [{ kind: 'contrast', at: '#pay', what: '2.0 instead of 4.5' }]
+  const finish = () => { r.write('src/more.js', `export const more = ${Math.random()}\n`); seen([], 'new', 'after'); r.node('.ai-kit/verify.mjs', ['--quick']); assert.match(flow('done', '--did', 'x'), /^done/); return section('solved', r.dir).data.list.find((x) => x.from === 'task').level }
+  seen(fault, 'old', 'before')
+  add({ seen: 'home@375', has: '2.0 instead of 4.5' })
+  const records = r.read('.git/ai-kit-learning/opportunities.json')
+  r.write('src/page.html', '<h1>b</h1>\n'); r.commit('theirs')
+  assert.match(flow('begin', id()), /NOBODY SAW home@375 WITH THIS CONTENT/)
+  assert.notEqual(finish(), 'shown')
+  assert.equal(kept().decisions[id()].proof[0].unsure, true)
+  r.write('.git/ai-kit-learning/opportunities.json', records)
+  flow('begin', id())
+  seen(fault, 'still', 'before')
+  assert.equal(finish(), 'shown', 'seen before the change after all')
 }))
 test('proof: a screen needs a new picture, and both are kept', () => using({ ...FILES, 'src/page.html': '<h1>a</h1>\n' }, (r) => {
   const { go, add, id, kept } = setUp(r)
