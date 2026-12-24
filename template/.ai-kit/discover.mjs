@@ -156,7 +156,7 @@ export function specification(x, { q, repo = null, c = config(), known = [], run
   })
   const learned = relevant(known, { files: x.files, text: `${x.title} ${x.items.join(' ')}`, kind: x.kind, c })
   const checks = c.checks.filter((s) => x.files.some((f) => matches(f.replace(/^new:/, ''), s.when ?? ['**']))).map((s) => `${s.name} (\`${s.run}\`)`)
-  const acceptance = idea ? idea.criteria : k.criteria.map((text) => ({ text }))
+  const acceptance = idea?.foreign ? idea.criteria.map(({ check, ...y }) => (check ? { ...y, manual: `came in from another clone: read "${check}", then run it yourself${y.manual ? `; ${y.manual}` : ''}` } : y)) : idea ? idea.criteria : k.criteria.map((text) => ({ text }))
   return {
     version: 1, id: x.id, title: x.title, type: x.kind, perspective: sideOf(x.kind), score: x.score, risk: x.risk, state: x.state ?? 'open',
     needsOwner: !run && x.state !== 'accepted' && (x.risk === 'high' || !!TYPES[x.kind]?.adds),
@@ -273,19 +273,30 @@ const AGAIN = new Set(['untested hotspot', 'skipped test', 'duplicate', 'unused 
 /**
  * Whether an entry may be called done, by what was seen and not by what is said. saw: the word of whoever did it, for
  * what no script can repeat; it is kept as that and never outweighs a fault that still happens.
- * @returns {{still: string[], look: string[], barred: string[], todo: string[], proof: object[]}} todo: all that is missing
+ * gone: it did not happen any more when the work began, so whatever is seen now is not the merit of this work.
+ * found: a survey that is there already.
+ * @returns {{still: string[], look: string[], barred: string[], doubt: object[], todo: string[], proof: object[]}} todo: all that is missing
  */
-export function closing({ id, kind }, { cwd = ROOT, c = config(), criteria = true, saw = null, list = null } = {}) {
+export function closing({ id, kind, title = '', files = [], gone = false }, { cwd = ROOT, c = config(), criteria = true, saw = null, found = null } = {}) {
   const idea = backlog(cwd).ideas[id]
-  let r = { still: [], look: [], barred: [], proof: [] }
+  let r = { still: [], look: [], barred: [], doubt: [], proof: [] }
   if (idea) r = ended(idea, { cwd, criteria })
   else if (AGAIN.has(kind)) {
-    const x = (list ?? survey({ c }).list).find((y) => y.id === id)
-    if (x) r.still.push(`it is still found: ${x.items[0]}`)
-    else r.proof.push({ how: 'the search that found it', was: 'found', now: 'no longer found' })
+    const s = found ?? survey({ c })
+    const x = s.list.find((y) => y.id === id)
+    // The id of some kinds holds the line. A line above it makes the same thing another entry, and that repairs nothing.
+    const place = (t) => t.replace(/:\d+/g, ':')
+    const moved = x ? null : s.list.find((y) => y.kind === kind && place(y.title) === place(title))
+    // Only the hottest are listed, so one can leave the list without a test.
+    const hot = kind === 'untested hotspot' ? s.q.hot.find((y) => files.includes(y.path) && !y.tests.length) : null
+    const search = { how: 'the search that found it', was: 'found', now: 'no longer found' }
+    if (x || hot) r.still.push(`it is still found: ${x ? x.items[0] : `no test names ${hot.path}`}`)
+    else if (moved) r.doubt.push({ why: `the same is found at another place, ${moved.id}: ${moved.items[0]}. If that is another one`, proof: { ...search, unsure: true, now: `not at its place any more; ${moved.id} says the same elsewhere` } })
+    else r.proof.push(search)
   }
-  const need = [...r.still, ...r.look, ...(saw ? [] : [...r.barred.map((b) => `could not be repeated here: ${b}. Show it another way: --saw "what you did and saw"`), ...(r.proof.length || r.still.length || r.look.length || r.barred.length ? [] : ['nothing shows that it is done: --saw "what you did and saw"'])])]
-  return { ...r, todo: need, proof: [...r.proof, ...(saw ? [{ how: 'said', was: null, now: redact(saw).replace(/\s+/g, ' ').trim().slice(0, 300) }] : [])] }
+  if (gone) r.proof = r.proof.map((p) => (p.was ? { ...p, unsure: true } : p))
+  const need = [...r.still, ...r.look, ...(saw ? [] : [...r.doubt.map((d) => `${d.why}${/[.:]$/.test(d.why) ? '' : '.'} If that is right as it is: --saw "what you did and saw"`), ...r.barred.map((b) => `could not be repeated here: ${b}. Show it another way: --saw "what you did and saw"`), ...(r.proof.length || r.still.length || r.look.length || r.barred.length || r.doubt.length ? [] : ['nothing shows that it is done: --saw "what you did and saw"'])])]
+  return { ...r, todo: need, proof: [...r.proof, ...(saw ? r.doubt.map((d) => d.proof) : []), ...(saw ? [{ how: 'said', was: null, now: redact(saw).replace(/\s+/g, ' ').trim().slice(0, 300) }] : [])] }
 }
 /** In one line, and honest about what is only somebody's word. */
 export const proofText = (proof) => (proof?.length ? proof.map((p) => (p.how === 'said' ? `said, not measured: ${p.now}` : `${p.how}: ${p.was && p.was !== 'found' ? `"${p.was}" before, now ` : ''}${p.now.slice(0, 120)}${p.after ? ` (picture ${p.after})` : ''}`)).join('; ') : 'no proof was kept')
@@ -325,7 +336,7 @@ const readable = (x) => isRecord(x) && Object.hasOwn(TYPES, x.type) && Object.ha
   ['files', 'requirements'].every((k) => listed(x[k], isText)) && ['notDoing', 'assumes'].every((k) => maybe(x[k], (v) => listed(v, isText))) &&
   listed(x.evidence, (e) => (isText(e?.absent) || ((isText(e?.at) || isText(e?.seen)) && isText(e.has)) || (isText(e?.run) && isText(e.shows))) && maybe(e.then, isText) && maybe(e.in, isText)) && listed(x.criteria, (k) => isText(k?.text))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
-const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked', 'deferred'].includes(d.state) && maybe(d.until, (v) => DAY.test(v)) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)))
+const isAnswer = (d) => isRecord(d) && ['accepted', 'done', 'dismissed', 'blocked', 'deferred'].includes(d.state) && maybe(d.until, (v) => DAY.test(v)) && isText(d.kind) && ['title', 'why', 'by'].every((k) => maybe(d[k], (v) => typeof v === 'string')) && maybe(d.files, (v) => listed(v, isText)) && maybe(d.at, (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) && maybe(d.proof, (v) => listed(v, (p) => isRecord(p) && isText(p.how) && isText(p.now) && maybe(p.was, (w) => typeof w === 'string')))
 /** Adds an export of another clone to kept. All of it is read before anything is changed. */
 export function carry(text, kept) {
   const refuse = (why) => { throw new Error(`no export of version 1: ${why}. Nothing was changed`) }
@@ -345,10 +356,13 @@ export function carry(text, kept) {
     if (unfitAnswer(here, d) || (here?.state === 'dismissed' && d.state !== 'dismissed') || (Date.parse(d.at) || 0) > soon) return false
     return d.state !== 'accepted' && here?.state !== 'accepted' && (!here || (Date.parse(d.at) || 0) > (Date.parse(here.at) || 0))
   })
-  for (const [id, { agreed: _, ...d }] of answers) kept.decisions[id] = { ...d, ...(kept.decisions[id]?.agreed ? { agreed: true } : {}) }
+  // What was seen there was not seen here.
+  for (const [id, { agreed: _, proof: seen, ...d }] of answers) kept.decisions[id] = { ...d, ...(seen?.length ? { proof: [{ how: 'said', was: null, now: `in another clone: ${proofText(seen)}`.slice(0, 300) }] } : {}), ...(kept.decisions[id]?.agreed ? { agreed: true } : {}) }
   // What was answered here comes back under another id only for the owner to look at: a run does not take it.
   const closed = Object.entries(kept.decisions).filter(([, d]) => ['dismissed', 'done', 'deferred'].includes(d.state)).map(([id, d]) => ({ ...kept.ideas[id], id, title: d.title || kept.ideas[id]?.title })).filter((y) => y.title)
-  for (const [id, x] of ideas) {
+  for (const [id, y] of ideas) {
+    // Its commands were written elsewhere, and its pictures are not here.
+    const x = { ...y, foreign: true, evidence: y.evidence.map(({ picture: _, measured: __, ...e }) => e) }
     const same = twin(x, closed.filter((y) => y.id !== id))
     kept.ideas[id] = same ? { ...x, despite: { id: same.id, because: 'it came in from another clone' } } : x
   }
@@ -433,7 +447,7 @@ if (isMain(import.meta.url)) cli((argv) => {
     if (command === 'done') {
       const x = [...s.list, ...s.outdated].find((y) => y.id === id)
       if (!x) throw new Error(`no open entry ${id ?? ''}`)
-      const { todo, proof } = closing(x, { c: s.c, saw: o.saw, list: s.list })
+      const { todo, proof } = closing(x, { c: s.c, saw: o.saw, found: s })
       if (todo.length) return { text: `not done:\n${bullets(todo)}`, code: 1 }
       decide(id, 'done', o.why, [x], undefined, undefined, proof)
       return `${id}: done. ${proofText(proof)}`

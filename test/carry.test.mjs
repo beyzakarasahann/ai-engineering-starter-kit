@@ -86,7 +86,8 @@ test('installed: a backlog moves to another clone', () => using({ 'src/a.js': 'e
   assert.match(d(to, ['import', 'moved.json']).out, /1 ideas, 0 answers/)
   assert.equal(JSON.parse(d(to, ['next', '--json']).stdout)[0].needsOwner, true)
   const before = d(to, ['export']).stdout
-  assert.deepEqual(JSON.parse(before).ideas, JSON.parse(out).ideas)
+  // The same entry, marked: nobody here has read its commands.
+  assert.deepEqual(JSON.parse(before).ideas, { [id]: { ...JSON.parse(out).ideas[id], foreign: true } })
   for (const args of [['import', 'gone.json'], ['import', '-']]) {
     const refused = d(to, args, '{"version":2}')
     assert.equal(refused.code, 2)

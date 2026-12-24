@@ -215,12 +215,13 @@ function begin(o, cwd, c) {
   // For the words of the task and the files it names. A list that cannot be made stops nobody.
   let list = null
   try { list = listFor(own) } catch { /* no history, or nothing to read yet */ }
-  save(workOf(cwd), { ...goal, id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], alone: !snapshot({ cwd }).id, from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
+  const gone = !!entry?.idea && happens(entry.idea, cwd) === false
+  save(workOf(cwd), { ...goal, ...(gone ? { gone } : {}), id: x.id, title: x.title, ...(list?.read.length ? { reading: list.read.map((r) => r.path) } : {}), kind: x.kind, ...(tried ? { setting: tried } : {}), files: x.files, risk: x.risk, effort: f.effort, expected: expected(f.effort, before).minutes, ...(o.sure ? { sure: Number(o.sure) } : {}), entry: !!entry, ...(entry?.idea ? { idea: true, large: isLarge(entry), success: entry.idea.success } : {}), asks: !!spec?.needsOwner, criteria: spec?.acceptance, notDoing: entry?.idea?.notDoing, lessons: known.map((l) => l.id), attempts: [], alone: !snapshot({ cwd }).id, from: git(['rev-parse', 'HEAD'], { cwd }).trim(), started: new Date().toISOString() }, cwd)
   used(known.map((l) => l.id), 'given', cwd)
   const past = f.failures ? readLog('attempts', cwd).filter((a) => a.files?.some((p) => x.files.includes(p))).flatMap((a) => (a.tries ?? []).filter((t) => t.failed)).slice(-3).map((t) => `Did not work here before: ${t.did} -> ${t.failed}`) : []
   return [
     ...(entry ? [prompt(x, { ...s, begun: true })] : [`${x.title} (${x.id}), ${x.risk} risk${x.files.length ? '' : '. No --files: what history and lessons say about places is missing'}`, ...known.map((l) => `lesson ${line(l, c)}`), ...past, ...skillLines(f, thinking.level)]),
-    ...(entry?.idea && happens(entry.idea, cwd) === false ? ['IT DOES NOT HAPPEN ANY MORE: the command that showed it no longer does. Find out why before you change anything; if it is repaired already: flow.mjs drop'] : []),
+    ...(gone ? ['IT DOES NOT HAPPEN ANY MORE: the command that showed it no longer does. Find out why before you change anything; if it is repaired already: flow.mjs drop'] : []),
     ...(list?.read.length ? [readingText(list)] : []),
     ...[knownWeak(x.kind, before), o.sure ? soberly(Number(o.sure), before) : ''].filter(Boolean),
     instructions(item, c), ...route(f, item.level),
@@ -293,6 +294,8 @@ export function main(argv, cwd = ROOT, c = config()) {
   // Last, because it runs the code: whatever showed the fault has to show that it is gone.
   const end = w.entry && !todo.length ? closing(w, { cwd, c, saw: o.saw }) : { todo: [], proof: o.saw ? [{ how: 'said', was: null, now: say(o.saw) }] : [] }
   todo.push(...end.todo)
+  // It was seen to happen during this work after all.
+  if (w.gone && end.still?.length) save(workOf(cwd), { ...w, gone: false }, cwd)
   if (todo.length) return { text: `not done yet:\n${todo.map((x) => `- ${x}`).join('\n')}`, code: 1 }
   for (const what of ['helped', 'misled']) used(names(o[what]), what, cwd)
   w.attempts.push({ did: say(o.did) })

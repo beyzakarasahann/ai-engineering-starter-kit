@@ -274,6 +274,17 @@ test('installed: discovery looks, changes nothing and ends; the hooks hold the r
   assert.equal(r.run('status', '--porcelain'), '')
   assert.equal(stop(), '')
 }))
+test('installed: a repair that ends with an error on purpose is asked about and not taken back', () => using({ ...CODE, 'strict.mjs': "import { readFileSync } from 'node:fs'\nconst rude = readFileSync('src/f0.js', 'utf8').includes('go away')\nconsole.log(rude ? 'accepts go away' : 'refused')\nprocess.exit(rude ? 0 : 2)\n" }, (r) => {
+  const { begin, pilot, propose, work, open } = setUp(r, { mode: 'autonomous' })
+  propose([idea(0, { evidence: [idea(0).evidence[0], { run: 'node strict.mjs', shows: 'accepts go' }] })])
+  begin()
+  const id = open()
+  work()
+  const asked = pilot('done', id, '--did', 'politely').out
+  assert.match(asked, /it fails, and what breaks earlier hides a fault too[\s\S]*--saw/)
+  assert.doesNotMatch(asked, /NOT ACCEPTED|taken back/)
+  assert.match(pilot('done', id, '--did', 'politely', '--saw', 'it refuses, as it should').out, /KEPT/)
+}))
 test('installed: the mode assisted does what was accepted before the start, and the owner can halt it', () => using(CODE, (r) => {
   const { begin, pilot, propose, open } = setUp(r, { mode: 'assisted' })
   const id = /added +(\w{8}).*new feature/.exec(propose([idea(0), idea(1, { type: 'new feature', instead: 'nothing', nothing: 'it stays rude', success: 'readers say so', mustNot: ['other words change'], evidence: [idea(1).evidence[0], { absent: 'welcome' }] })]))[1]

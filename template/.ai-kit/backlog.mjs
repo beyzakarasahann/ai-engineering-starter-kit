@@ -121,10 +121,11 @@ export function refusals(x, repo, c = config()) {
 /* ---------- Seen to happen, seen to be gone ---------- */
 
 // What prints a file shows the words that stand in it, not what the program does.
-const PRINTS = /^\s*(cat|head|tail|sed|awk|grep|rg|ls|find|wc|echo|printf|git)\b[^|&;]*$/
+const PRINTS = /^\s*(cd|cat|head|tail|sed|awk|cut|sort|uniq|tr|grep|rg|ls|find|wc|echo|printf|git)\b/
+const onlyPrints = (command) => command.split(/[|&;\n]+/).filter((p) => p.trim()).every((p) => PRINTS.test(p))
 function badRun(e) {
   if (!text(e.run) || !text(e.shows) || flat(e.shows).length < 3) return ['evidence: {"run": "command", "shows": "what it prints because of the fault, 3 characters or more", "then": "what it prints once repaired, if you know", "says"}']
-  if (PRINTS.test(e.run) || hollow(e.run)) return [`"${e.run}" shows what stands in a file, not what happens: run the code itself`]
+  if (onlyPrints(e.run) || hollow(e.run)) return [`"${e.run}" shows what stands in a file, not what happens: run the code itself`]
   if (flat(e.run).includes(flat(e.shows))) return [`"${e.shows}" stands in the command itself, so seeing it proves nothing`]
   if (e.then !== undefined && (!text(e.then) || flat(e.then) === flat(e.shows))) return ['"then": what it prints once repaired, other than "shows"']
   return []
@@ -148,8 +149,11 @@ export function unshown(x, cwd = ROOT) {
   })
   return snapshot({ cwd }).id === before ? out : [...out, 'the command changes files of the project: show the fault with one that only looks']
 }
-/** Whether what an open entry was found by still happens. null: it was not found by a command. */
+/** What came with an import was written elsewhere and nobody here has read it: no script runs it. */
+const UNREAD = 'it came in from another clone, so no script runs it. Read it, then run it yourself'
+/** Whether what an open entry was found by still happens. null: it was not found by a command, or that is not run here. */
 export function happens(idea, cwd = ROOT) {
+  if (idea?.foreign) return null
   const runs = (idea?.evidence ?? []).filter((e) => e.run).map((e) => ({ e, r: attempt(e, cwd) })).filter((x) => !x.r.refused)
   return runs.length ? runs.some(({ e, r }) => r.output.includes(flat(e.shows))) : null
 }
@@ -172,17 +176,21 @@ export const pictured = (evidence, id, cwd = ROOT) => evidence.map((e, i) => {
 })
 /**
  * The same ways that showed the fault are gone again at the end. still: it is not repaired.
- * look: nobody looked at the screen since. barred: could not be repeated here. proof: [{how, was, now, before, after}], kept with the answer.
+ * look: nobody looked at the screen since. barred: could not be repeated here. doubt: [{why, proof}], it no longer shows,
+ * and no script can tell a repair from another fault: that takes somebody's word, and stays one. proof: [{how, was, now, before, after}], kept with the answer.
  * criteria: run the checks of the entry too; a run of /improve does that itself.
  */
 export function ended(idea, { cwd = ROOT, criteria = true } = {}) {
-  const out = { still: [], look: [], barred: [], proof: [] }
+  const out = { still: [], look: [], barred: [], doubt: [], proof: [] }
   idea.evidence.forEach((e, i) => {
-    if (e.run) {
+    if (e.run && idea.foreign) out.barred.push(`${e.run}: ${UNREAD}`)
+    else if (e.run) {
       const r = attempt(e, cwd)
       if (r.refused) out.barred.push(`${e.run}: ${r.output}`)
       else if (r.output.includes(flat(e.shows))) out.still.push(`it still happens: ${e.run} prints "${e.shows}"`)
-      else if (e.then ? !r.output.includes(flat(e.then)) : !r.ok) out.still.push(`${e.run} no longer prints "${e.shows}", but ${e.then ? `not "${e.then}" either` : 'it fails'}, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`)
+      else if (e.then && !r.output.includes(flat(e.then))) out.still.push(`${e.run} no longer prints "${e.shows}", but not "${e.then}" either, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`)
+      // A program may end with an error on purpose, for example when it is used wrongly.
+      else if (!e.then && !r.ok) out.doubt.push({ why: `${e.run} no longer prints "${e.shows}", but it fails, and what breaks earlier hides a fault too. It printed: ${brief(r.output)}`, proof: { how: e.run, was: redact(e.shows), unsure: true, now: brief(r.output) } })
       else out.proof.push({ how: e.run, was: redact(e.shows), now: brief(r.output) })
     } else if (e.seen) {
       const after = load('views', {}, cwd).work?.[currentBranch(cwd)]?.[e.seen]?.after
@@ -196,6 +204,7 @@ export function ended(idea, { cwd = ROOT, criteria = true } = {}) {
     }
   })
   if (criteria && !out.still.length) for (const k of idea.criteria.filter((x) => x.check)) {
+    if (idea.foreign) { out.barred.push(`${k.check}: ${UNREAD}`); continue }
     const r = runCheck(k.check, { cwd })
     if (r.refused) out.barred.push(`${k.check}: ${flat(r.output)}`)
     else if (!r.ok) out.still.push(`"${k.text}" is not met: ${k.check} fails. ${brief(flat(r.output))}`)
